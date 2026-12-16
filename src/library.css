@@ -59,3 +59,13 @@
 .library-filters select option{color:#344058;font-weight:500;text-transform:none;letter-spacing:0}
 .filters-reset{align-self:flex-end;padding-bottom:10px}
 @media(max-width:600px){.library-filters{padding:12px}.library-filters select{min-width:0;flex:1 1 140px}}
+
+/* Filter v2: segmented pills untuk status + select ramping, tanpa kartu */
+.library-filters{align-items:center;gap:10px;margin:-8px 0 22px;padding:0;background:none;border:0;box-shadow:none}
+.library-filters label{flex-direction:row;align-items:center;gap:7px;flex-wrap:nowrap;font-size:11px;font-weight:600;letter-spacing:0;text-transform:none;color:#566078}
+.filter-pills{display:flex;gap:2px;padding:3px;background:#f1f2f8;border:1px solid #e6e8f2;border-radius:10px}
+.filter-pills button{border:0;background:transparent;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:600;color:#566078;transition:background-color .15s ease,color .15s ease,box-shadow .15s ease}
+.filter-pills button:hover{color:#344058}
+.filter-pills button.active{background:#fff;color:#3226ec;box-shadow:0 1px 3px #26325124}
+.library-filters select{min-width:0;padding:8px 28px 8px 10px;font-size:12px;border-radius:8px}
+.filters-reset{padding:8px 4px;align-self:center}
