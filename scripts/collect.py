@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Copy sanitized Playwright report data into the local Replay library."""
-import base64, hashlib, json, os, re, shutil, sys
+import base64, hashlib, json, os, re, shutil, sys, zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from trace_capture import capture
 
 SENSITIVE = re.compile(r'password|authorization|token|cookie|secret', re.I)
 def scrub(value):
@@ -38,6 +39,15 @@ def read_timeline(attempt, evidence):
         elapsed += max(0, step.get('duration', 0))
     return events, True
 
+def read_trace(attempt, evidence):
+    for a in attempt.get('attachments', []):
+        if a.get('name') != 'trace' or not a.get('path'): continue
+        p=Path(a['path']).resolve()
+        if p.is_file() and p.is_relative_to(evidence):
+            try: return capture(p)
+            except (OSError, ValueError, KeyError, zipfile.BadZipFile): pass
+    return None
+
 def collect(report, project, title):
     data = json.loads(report.read_text()); evidence = report.parent.resolve(); project = project.resolve()
     root = Path(__file__).resolve().parents[1] / 'recordings'; project_id = hashlib.sha256(str(project).encode()).hexdigest()[:16]
@@ -49,13 +59,17 @@ def collect(report, project, title):
        for idx, attempt in enumerate(test.get('results', [])):
         run_id = hashlib.sha256(f'{report}:{name}:{test.get("projectName")}:{idx}'.encode()).hexdigest()[:20]
         folder=runs/run_id; folder.mkdir(exist_ok=True)
-        events, inferred = read_timeline(attempt,evidence); video=None
+        events, inferred = read_timeline(attempt,evidence); trace=read_trace(attempt,evidence); video=None
+        if trace:
+            recorded=trace['events']; steps=[x for x in recorded if x.get('langkah')]
+            if not steps: recorded.extend(x for x in events if x.get('langkah'))
+            events=scrub(recorded); inferred=not bool(trace.get('videoStart'))
         for a in attempt.get('attachments', []):
             if not a.get('contentType','').startswith('video/') or not a.get('path'): continue
             p=Path(a['path']).resolve()
             if p.is_file() and p.is_relative_to(evidence) and p.suffix.lower() in ('.webm','.mp4'):
                 video='video'+p.suffix.lower(); shutil.copyfile(p,folder/video); break
-        meta={'id':run_id,'projectId':project_id,'title':name,'reportTitle':title,'status':attempt.get('status','unknown'),'startedAt':attempt.get('startTime'),'duration':attempt.get('duration'),'approximate':inferred,'video':f'/replay-files/{project_id}/{run_id}/{video}' if video else None,'events':events}
+        meta={'id':run_id,'projectId':project_id,'title':name,'reportTitle':title,'status':attempt.get('status','unknown'),'startedAt':attempt.get('startTime'),'duration':attempt.get('duration'),'approximate':inferred,'videoStart':trace.get('videoStart') if trace else None,'video':f'/replay-files/{project_id}/{run_id}/{video}' if video else None,'events':events}
         (folder/'run.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2)); count+=1
     return count
 if __name__=='__main__':

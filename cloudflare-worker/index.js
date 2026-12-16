@@ -1,0 +1,18 @@
+// Only forward the public share service's allowlisted routes. The local Replay
+// management server is never available through this binding.
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const permitted = /^\/(?:s|api\/shared|video)\/[A-Za-z0-9_-]{43}$/.test(url.pathname)
+      || url.pathname === '/share.js' || url.pathname === '/share.css';
+    if ((request.method !== 'GET' && request.method !== 'HEAD') || !permitted) {
+      return new Response('Not found', {status: 404});
+    }
+    const upstream = new URL(url.pathname + url.search, 'http://127.0.0.1:4179');
+    try {
+      return await env.REPLAY_ORIGIN.fetch(new Request(upstream, request));
+    } catch {
+      return new Response('Replay sedang tidak terhubung.', {status: 503, headers: {'Cache-Control': 'no-store'}});
+    }
+  },
+};

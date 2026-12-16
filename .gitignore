@@ -7,3 +7,7 @@ recordings/
 __pycache__/
 *.py[cod]
 .DS_Store
+.share-tunnel.json
+.share-tunnel.log
+.share-public-url
+cloudflare-worker/.wrangler/

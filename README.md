@@ -30,3 +30,11 @@ Video dan event network/console hanya tersedia jika tes merekamnya. Jika timelin
 Pada kartu rekaman, pilih tombol `⋯` untuk mengubah nama, memindahkan ke folder proyek lain yang sudah ada, mengarsipkan, atau menghapus. Rekaman yang diarsipkan tersedia di tab **Arsip** dan dapat dipulihkan. Hapus memindahkan berkas ke `recordings/.trash/`; pemulihan dari tempat sampah belum tersedia melalui antarmuka.
 
 Untuk pengujian yang dijalankan dari direktori sementara, tentukan proyek yang diuji dengan `--project-root /path/ke/proyek` sebelum pemisah `--` pada perintah skill. Jika tidak ditentukan, direktori kerja Playwright digunakan sebagai folder proyek.
+
+## Berbagi rekaman melalui Cloudflare Tunnel
+
+Jalankan Replay dengan `npm run dev` dan, di terminal lain, jalankan `npm run share`. Perintah kedua memerlukan `cloudflared` dan menjalankan server berbagi terpisah yang hanya menyajikan rekaman dengan tautan publik; API pengelolaan dan daftar proyek tidak dibuka melalui tunnel.
+
+Pada kartu rekaman pilih `⋯` → **Bagikan**. **Private** hanya tersedia melalui Replay lokal dan mencabut tautan publik sebelumnya. **Public** membuat tautan acak; siapa pun yang memilikinya dapat melihat video dan data aktivitas pada rekaman itu. Membuat tautan baru mencabut tautan sebelumnya. Mengarsipkan rekaman juga mencabut tautan publiknya.
+
+Quick Tunnel bersifat sementara dan alamatnya berubah setiap kali dijalankan ulang; buat tautan baru setelah restart. Link hanya berfungsi selama `npm run share` dan komputer tetap aktif. Private dibatasi pada localhost, bukan sistem login multi-pengguna; siapa pun yang memiliki akses lokal ke akun komputer dapat membuka Replay. Periksa isi video dan log sebelum membagikannya.

@@ -1,0 +1,9 @@
+name = "replay-share"
+main = "index.js"
+compatibility_date = "2026-12-16"
+workers_dev = true
+
+[[vpc_services]]
+binding = "REPLAY_ORIGIN"
+service_id = "01a27de9-a26f-78b3-824e-e2e0c6508dba"
+remote = true
