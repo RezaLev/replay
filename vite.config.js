@@ -5,15 +5,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash } from 'node:crypto';
 const root=path.join(path.dirname(fileURLToPath(import.meta.url)),'recordings');
-async function library(){const projects=[];for(const id of await readdir(root).catch(()=>[])){if(!/^[a-f0-9]{16}$/.test(id))continue;try{const project=JSON.parse(await readFile(path.join(root,id,'project.json'),'utf8'));const runs=[];for(const run of await readdir(path.join(root,id))){if(!/^[a-f0-9]{20}$/.test(run))continue;try{const {events,share,...summary}=JSON.parse(await readFile(path.join(root,id,run,'run.json'),'utf8'));runs.push({...summary,shareVisibility:share?.visibility==='public'?'public':'private',shareExpiresAt:share?.expiresAt||null})}catch{}}runs.sort((a,b)=>(b.startedAt||'').localeCompare(a.startedAt||''));const trash=[];for(const run of await readdir(path.join(root,'.trash',id)).catch(()=>[])){if(!/^[a-f0-9]{20}$/.test(run))continue;try{const {events,share,...summary}=JSON.parse(await readFile(path.join(root,'.trash',id,run,'run.json'),'utf8'));trash.push({...summary,deleted:true})}catch{}}projects.push({...project,runs,trash})}catch{}}return projects.sort((a,b)=>a.name.localeCompare(b.name))}
+let libraryCache={at:0,data:null};
+async function library(){if(libraryCache.data&&Date.now()-libraryCache.at<1500)return libraryCache.data;const projects=[];for(const id of await readdir(root).catch(()=>[])){if(!/^[a-f0-9]{16}$/.test(id))continue;try{const project=JSON.parse(await readFile(path.join(root,id,'project.json'),'utf8'));const runs=[];for(const run of await readdir(path.join(root,id))){if(!/^[a-f0-9]{20}$/.test(run))continue;try{const {events,share,...summary}=JSON.parse(await readFile(path.join(root,id,run,'run.json'),'utf8'));runs.push({...summary,eventCount:Array.isArray(events)?events.length:0,noteCount:summary.annotations?Object.keys(summary.annotations).length:0,shareVisibility:share?.visibility==='public'?'public':'private',shareExpiresAt:share?.expiresAt||null})}catch{}}runs.sort((a,b)=>(b.startedAt||'').localeCompare(a.startedAt||''));const trash=[];for(const run of await readdir(path.join(root,'.trash',id)).catch(()=>[])){if(!/^[a-f0-9]{20}$/.test(run))continue;try{const {events,share,...summary}=JSON.parse(await readFile(path.join(root,'.trash',id,run,'run.json'),'utf8'));trash.push({...summary,deleted:true})}catch{}}projects.push({...project,runs,trash})}catch{}}const sorted=projects.sort((a,b)=>a.name.localeCompare(b.name));libraryCache={at:Date.now(),data:sorted};return sorted}
 async function manage(req,res){
+  libraryCache.at=0;
   const reply=(status,data)=>{res.statusCode=status;res.setHeader('Content-Type','application/json');res.end(JSON.stringify(data));};
   if(req.method!=='POST')return reply(405,{error:'Metode tidak didukung.'});
   const origin=req.headers.origin;if(origin && origin!==`http://${req.headers.host}` && origin!==`https://${req.headers.host}`)return reply(403,{error:'Asal permintaan tidak diizinkan.'});
   if(!req.headers['content-type']?.startsWith('application/json'))return reply(415,{error:'Format permintaan tidak didukung.'});
   try {
     let body='';for await(const chunk of req){body+=chunk;if(body.length>16384)return reply(413,{error:'Permintaan terlalu besar.'})}
-    const {action,projectId,runId,title,destinationId,expiresIn}=JSON.parse(body);
+    const {action,projectId,runId,title,destinationId,expiresIn,index,note}=JSON.parse(body);
     if(!/^[a-f0-9]{16}$/.test(projectId||'')||!/^[a-f0-9]{20}$/.test(runId||''))return reply(400,{error:'Identitas rekaman tidak valid.'});
     const folder=action==='restore'?path.join(root,'.trash',projectId,runId):path.join(root,projectId,runId), metaPath=path.join(folder,'run.json');
     const record=JSON.parse(await readFile(metaPath,'utf8'));let shareLink=null;
@@ -24,6 +26,7 @@ async function manage(req,res){
     else if(action==='rename') {if(typeof title!=='string'||!title.trim()||title.trim().length>200)return reply(400,{error:'Nama wajib diisi dan maksimal 200 karakter.'});record.title=title.trim();}
     else if(action==='archive'){record.archivedAt=new Date().toISOString();delete record.share;}
     else if(action==='unarchive')delete record.archivedAt;
+    else if(action==='annotate'){if(!Number.isInteger(index)||index<0||index>9999||typeof note!=='string'||note.length>2000)return reply(400,{error:'Catatan tidak valid.'});record.annotations??={};if(note.trim())record.annotations[index]=note.trim();else delete record.annotations[index];if(!Object.keys(record.annotations).length)delete record.annotations;}
     else if(action==='delete'){
       const trash=path.join(root,'.trash',projectId);await mkdir(trash,{recursive:true});const target=path.join(trash,runId);
       try{await access(target);return reply(409,{error:'Rekaman sudah ada di tempat sampah.'})}catch(e){if(e.code!=='ENOENT')throw e}

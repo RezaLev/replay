@@ -23,6 +23,7 @@ function ShareApp() {
     savedLabel="Rekaman bersama"
     crumb="Rekaman bersama"
     events={data.events || []}
+    annotations={data.annotations || {}}
     videoSrc={data.hasVideo ? `/video/${token}` : null}
     videoStart={data.videoStart || null}
     approximate={!!data.approximate}

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>id.reza.test-replay.share</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/rezafahlevi/.nvm/versions/node/v24.22.1/bin/node</string>
+    <string>/Users/rezafahlevi/Project/test-replay/scripts/share-server.mjs</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/rezafahlevi/Project/test-replay</string>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>StandardOutPath</key><string>/tmp/replay-share.log</string>
+  <key>StandardErrorPath</key><string>/tmp/replay-share.log</string>
+</dict>
+</plist>

@@ -30,20 +30,27 @@ function App() {
     try {
       const r = await fetch(`/replay-files/${project.id}/${run.id}/run.json`); if (!r.ok) throw Error();
       const data = await r.json();
+      history.replaceState(null, '', location.pathname);
       setRecording({
         title: data.title, subtitle: `${project.name} · ${data.reportTitle || 'Hasil pengujian'}`,
         status: data.status, demo: false, projectPill: project.name, savedLabel: 'Berkas lokal',
-        events: data.events || [], videoSrc: data.video, videoStart: data.videoStart || null, approximate: !!data.approximate,
+        events: data.events || [], annotations: data.annotations || {}, meta: { projectId: project.id, runId: run.id }, videoSrc: data.video, videoStart: data.videoStart || null, approximate: !!data.approximate,
       });
       setView('player');
     } catch { setLibraryError('Rekaman tidak dapat dibuka.') }
   }
 
-  const showDemo = () => setRecording(demoRecording);
+  const showDemo = () => { history.replaceState(null, '', location.pathname); setRecording(demoRecording); };
+
+  async function annotate(index, note, meta) {
+    const res = await fetch('/api/replay/recordings/action', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action: 'annotate', projectId: meta.projectId, runId: meta.runId, index, note }) });
+    const result = await res.json(); if (!res.ok) throw Error(result.error || 'Catatan gagal disimpan.');
+    setRecording(r => { const a = { ...(r.annotations || {}) }; if (note.trim()) a[index] = note.trim(); else delete a[index]; return { ...r, annotations: a }; });
+  }
 
   return <>
     {view === 'library' && <Library projects={projects} loading={libraryLoading} error={libraryError} onRefresh={openLibrary} onOpen={openRun} onDemo={showDemo} />}
-    {view === 'player' && recording && <Player {...recording} onBack={() => setView('library')} />}
+    {view === 'player' && recording && <Player {...recording} onAnnotate={recording.demo ? null : (i, n) => annotate(i, n, recording.meta)} onBack={() => setView('library')} />}
   </>;
 }
 

@@ -48,9 +48,9 @@ def read_trace(attempt, evidence):
             except (OSError, ValueError, KeyError, zipfile.BadZipFile): pass
     return None
 
-def collect(report, project, title):
+def collect(report, project, title, root=None):
     data = json.loads(report.read_text()); evidence = report.parent.resolve(); project = project.resolve()
-    root = Path(__file__).resolve().parents[1] / 'recordings'; project_id = hashlib.sha256(str(project).encode()).hexdigest()[:16]
+    root = Path(root) if root else Path(__file__).resolve().parents[1] / 'recordings'; project_id = hashlib.sha256(str(project).encode()).hexdigest()[:16]
     runs = root / project_id; runs.mkdir(parents=True, exist_ok=True)
     (runs / 'project.json').write_text(json.dumps({'id':project_id,'name':project.name,'path':str(project)}, ensure_ascii=False))
     count=0
@@ -69,7 +69,13 @@ def collect(report, project, title):
             p=Path(a['path']).resolve()
             if p.is_file() and p.is_relative_to(evidence) and p.suffix.lower() in ('.webm','.mp4'):
                 video='video'+p.suffix.lower(); shutil.copyfile(p,folder/video); break
+        annotations=None
+        try:
+            previous=json.loads((folder/'run.json').read_text())
+            if isinstance(previous.get('annotations'),dict):annotations=previous['annotations']
+        except (OSError,ValueError):pass
         meta={'id':run_id,'projectId':project_id,'title':name,'reportTitle':title,'status':attempt.get('status','unknown'),'startedAt':attempt.get('startTime'),'duration':attempt.get('duration'),'approximate':inferred,'videoStart':trace.get('videoStart') if trace else None,'video':f'/replay-files/{project_id}/{run_id}/{video}' if video else None,'events':events}
+        if annotations:meta['annotations']=annotations
         (folder/'run.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2)); count+=1
     return count
 if __name__=='__main__':
