@@ -1,0 +1,279 @@
+[
+  {
+    "waktu": "2026-12-16T03:49:05.526Z",
+    "metode": "GET",
+    "url": "http://localhost:8080/core/v1/users?page=1&limit=25&is_active=true",
+    "status": 200,
+    "payload": null,
+    "response": {
+      "data": [],
+      "message": "Users retrieved successfully",
+      "meta": {
+        "pagination": {
+          "page": 1,
+          "limit": 25,
+          "total": 9,
+          "total_pages": 1
+        }
+      }
+    }
+  },
+  {
+    "waktu": "2026-12-16T03:49:05.555Z",
+    "metode": "GET",
+    "url": "http://localhost:8080/core/v1/users?page=1&limit=25&is_active=true",
+    "status": 200,
+    "payload": null,
+    "response": {
+      "data": [],
+      "message": "Users retrieved successfully",
+      "meta": {
+        "pagination": {
+          "page": 1,
+          "limit": 25,
+          "total": 9,
+          "total_pages": 1
+        }
+      }
+    }
+  },
+  {
+    "langkah": "Login owner",
+    "waktu": "2026-12-16T03:49:02.397Z",
+    "selesai": "2026-12-16T03:49:06.026Z"
+  },
+  {
+    "waktu": "2026-12-16T03:49:06.759Z",
+    "metode": "POST",
+    "url": "http://localhost:8080/core/v1/users",
+    "status": 201,
+    "payload": {
+      "email": "tes_pw_c40b15e2@example.com",
+      "username": "tes_pw_c40b15e2",
+      "password": "[disembunyikan]",
+      "full_name": "Tes Playwright c40b15e2",
+      "company_ids": [
+        "99999999-0000-0000-0000-0000000000c1"
+      ],
+      "branch_ids": []
+    },
+    "response": {
+      "data": {
+        "id": "a78a021d-6b30-461d-b54d-f1e6bb7631d3",
+        "email": "tes_pw_c40b15e2@example.com",
+        "username": "tes_pw_c40b15e2",
+        "full_name": "Tes Playwright c40b15e2",
+        "is_active": true,
+        "is_email_verified": true,
+        "is_owner": false,
+        "has_active_session": false,
+        "created_at": "2026-12-16T03:49:06.665096Z",
+        "updated_at": "2026-12-16T03:49:06.665096Z"
+      },
+      "message": "User created successfully"
+    }
+  },
+  {
+    "waktu": "2026-12-16T03:49:06.779Z",
+    "metode": "GET",
+    "url": "http://localhost:8080/core/v1/users?page=1&limit=25&is_active=true",
+    "status": 200,
+    "payload": null,
+    "response": {
+      "data": [
+        {
+          "id": "a78a021d-6b30-461d-b54d-f1e6bb7631d3",
+          "email": "tes_pw_c40b15e2@example.com",
+          "username": "tes_pw_c40b15e2",
+          "full_name": "Tes Playwright c40b15e2",
+          "is_active": true,
+          "is_email_verified": true,
+          "is_owner": false,
+          "companies": [
+            {
+              "company_id": "99999999-0000-0000-0000-0000000000c1",
+              "company_name": "BCA",
+              "is_owner": false
+            }
+          ],
+          "has_active_session": false,
+          "created_at": "2026-12-16T03:49:06.665096Z",
+          "updated_at": "2026-12-16T03:49:06.665096Z"
+        }
+      ],
+      "message": "Users retrieved successfully",
+      "meta": {
+        "pagination": {
+          "page": 1,
+          "limit": 25,
+          "total": 10,
+          "total_pages": 1
+        }
+      }
+    }
+  },
+  {
+    "waktu": "2026-12-16T03:49:07.540Z",
+    "metode": "GET",
+    "url": "http://localhost:8080/core/v1/users?page=1&limit=25&search=tes_pw_c40b15e2&is_active=true",
+    "status": 200,
+    "payload": null,
+    "response": {
+      "data": [
+        {
+          "id": "a78a021d-6b30-461d-b54d-f1e6bb7631d3",
+          "email": "tes_pw_c40b15e2@example.com",
+          "username": "tes_pw_c40b15e2",
+          "full_name": "Tes Playwright c40b15e2",
+          "is_active": true,
+          "is_email_verified": true,
+          "is_owner": false,
+          "companies": [
+            {
+              "company_id": "99999999-0000-0000-0000-0000000000c1",
+              "company_name": "BCA",
+              "is_owner": false
+            }
+          ],
+          "has_active_session": false,
+          "created_at": "2026-12-16T03:49:06.665096Z",
+          "updated_at": "2026-12-16T03:49:06.665096Z"
+        }
+      ],
+      "message": "Users retrieved successfully",
+      "meta": {
+        "pagination": {
+          "page": 1,
+          "limit": 25,
+          "total": 1,
+          "total_pages": 1
+        }
+      }
+    }
+  },
+  {
+    "langkah": "Buat pengguna uji",
+    "waktu": "2026-12-16T03:49:06.027Z",
+    "selesai": "2026-12-16T03:49:07.607Z"
+  },
+  {
+    "langkah": "Baca detail pengguna",
+    "waktu": "2026-12-16T03:49:07.608Z",
+    "selesai": "2026-12-16T03:49:07.816Z"
+  },
+  {
+    "waktu": "2026-12-16T03:49:09.007Z",
+    "metode": "PUT",
+    "url": "http://localhost:8080/core/v1/users/a78a021d-6b30-461d-b54d-f1e6bb7631d3",
+    "status": 200,
+    "payload": {
+      "email": "tes_pw_c40b15e2@example.com",
+      "username": "tes_pw_c40b15e2",
+      "full_name": "Tes Playwright c40b15e2 Diubah",
+      "is_active": true,
+      "company_ids": [
+        "99999999-0000-0000-0000-0000000000c1"
+      ],
+      "branch_ids": []
+    },
+    "response": {
+      "data": {
+        "id": "a78a021d-6b30-461d-b54d-f1e6bb7631d3",
+        "email": "tes_pw_c40b15e2@example.com",
+        "username": "tes_pw_c40b15e2",
+        "full_name": "Tes Playwright c40b15e2 Diubah",
+        "is_active": true,
+        "is_email_verified": true,
+        "is_owner": false,
+        "has_active_session": false,
+        "created_at": "2026-12-16T03:49:06.665096Z",
+        "updated_at": "2026-12-16T03:49:08.945025Z"
+      },
+      "message": "User updated successfully"
+    }
+  },
+  {
+    "waktu": "2026-12-16T03:49:09.035Z",
+    "metode": "GET",
+    "url": "http://localhost:8080/core/v1/users?page=1&limit=25&search=tes_pw_c40b15e2&is_active=true",
+    "status": 200,
+    "payload": null,
+    "response": {
+      "data": [
+        {
+          "id": "a78a021d-6b30-461d-b54d-f1e6bb7631d3",
+          "email": "tes_pw_c40b15e2@example.com",
+          "username": "tes_pw_c40b15e2",
+          "full_name": "Tes Playwright c40b15e2 Diubah",
+          "is_active": true,
+          "is_email_verified": true,
+          "is_owner": false,
+          "companies": [
+            {
+              "company_id": "99999999-0000-0000-0000-0000000000c1",
+              "company_name": "BCA",
+              "is_owner": false
+            }
+          ],
+          "has_active_session": false,
+          "created_at": "2026-12-16T03:49:06.665096Z",
+          "updated_at": "2026-12-16T03:49:08.945025Z"
+        }
+      ],
+      "message": "Users retrieved successfully",
+      "meta": {
+        "pagination": {
+          "page": 1,
+          "limit": 25,
+          "total": 1,
+          "total_pages": 1
+        }
+      }
+    }
+  },
+  {
+    "langkah": "Ubah nama pengguna",
+    "waktu": "2026-12-16T03:49:07.816Z",
+    "selesai": "2026-12-16T03:49:09.388Z"
+  },
+  {
+    "waktu": "2026-12-16T03:49:14.881Z",
+    "metode": "DELETE",
+    "url": "http://localhost:8080/core/v1/users/a78a021d-6b30-461d-b54d-f1e6bb7631d3",
+    "status": 200,
+    "payload": null,
+    "response": {
+      "data": null,
+      "message": "User deleted successfully"
+    }
+  },
+  {
+    "waktu": "2026-12-16T03:49:14.912Z",
+    "metode": "GET",
+    "url": "http://localhost:8080/core/v1/users?page=1&limit=25&search=tes_pw_c40b15e2&is_active=true",
+    "status": 200,
+    "payload": null,
+    "response": {
+      "data": [],
+      "message": "Users retrieved successfully",
+      "meta": {
+        "pagination": {
+          "page": 1,
+          "limit": 25,
+          "total": 0,
+          "total_pages": 0
+        }
+      }
+    }
+  },
+  {
+    "langkah": "Hapus pengguna uji",
+    "waktu": "2026-12-16T03:49:09.388Z",
+    "selesai": "2026-12-16T03:49:14.969Z"
+  },
+  {
+    "langkah": "Logout owner",
+    "waktu": "2026-12-16T03:49:14.969Z",
+    "selesai": "2026-12-16T03:49:15.458Z"
+  }
+]

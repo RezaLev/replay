@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+"""Copy sanitized Playwright report data into the local Replay library."""
+import base64, hashlib, json, os, re, shutil, sys
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+SENSITIVE = re.compile(r'password|authorization|token|cookie|secret', re.I)
+def scrub(value):
+    if isinstance(value, dict): return {k: '[disembunyikan]' if SENSITIVE.search(k) else scrub(v) for k, v in value.items()}
+    if isinstance(value, list): return [scrub(v) for v in value]
+    return value
+
+def walk(suite, prefix=()):
+    name = suite.get('title', '')
+    prefix = (*prefix, name) if name else prefix
+    for spec in suite.get('specs', []):
+        for test in spec.get('tests', []):
+            yield ' › '.join((*prefix, spec.get('title', 'Pengujian'))), test
+    for child in suite.get('suites', []): yield from walk(child, prefix)
+
+def read_timeline(attempt, evidence):
+    for a in attempt.get('attachments', []):
+        if a.get('contentType') != 'application/json' or not re.search(r'linimasa|timeline|replay', a.get('name', ''), re.I): continue
+        try:
+            if a.get('body'): value = json.loads(base64.b64decode(a['body']))
+            else:
+                p = Path(a['path']).resolve()
+                if not p.is_relative_to(evidence): continue
+                value = json.loads(p.read_text())
+            value = value.get('events', []) if isinstance(value, dict) else value
+            if isinstance(value, list): return scrub(value), False
+        except (ValueError, OSError, KeyError, TypeError): pass
+    try: start = datetime.fromisoformat(attempt['startTime'].replace('Z', '+00:00'))
+    except (KeyError, ValueError): start = datetime.now(timezone.utc)
+    elapsed = 0; events = []
+    for step in attempt.get('steps', []):
+        events.append({'langkah': step.get('title', 'Langkah'), 'waktu': (start + timedelta(milliseconds=elapsed)).isoformat(), 'perkiraan': True})
+        elapsed += max(0, step.get('duration', 0))
+    return events, True
+
+def collect(report, project, title):
+    data = json.loads(report.read_text()); evidence = report.parent.resolve(); project = project.resolve()
+    root = Path(__file__).resolve().parents[1] / 'recordings'; project_id = hashlib.sha256(str(project).encode()).hexdigest()[:16]
+    runs = root / project_id; runs.mkdir(parents=True, exist_ok=True)
+    (runs / 'project.json').write_text(json.dumps({'id':project_id,'name':project.name,'path':str(project)}, ensure_ascii=False))
+    count=0
+    for suite in data.get('suites', []):
+      for name, test in walk(suite):
+       for idx, attempt in enumerate(test.get('results', [])):
+        run_id = hashlib.sha256(f'{report}:{name}:{test.get("projectName")}:{idx}'.encode()).hexdigest()[:20]
+        folder=runs/run_id; folder.mkdir(exist_ok=True)
+        events, inferred = read_timeline(attempt,evidence); video=None
+        for a in attempt.get('attachments', []):
+            if not a.get('contentType','').startswith('video/') or not a.get('path'): continue
+            p=Path(a['path']).resolve()
+            if p.is_file() and p.is_relative_to(evidence) and p.suffix.lower() in ('.webm','.mp4'):
+                video='video'+p.suffix.lower(); shutil.copyfile(p,folder/video); break
+        meta={'id':run_id,'projectId':project_id,'title':name,'reportTitle':title,'status':attempt.get('status','unknown'),'startedAt':attempt.get('startTime'),'duration':attempt.get('duration'),'approximate':inferred,'video':f'/replay-files/{project_id}/{run_id}/{video}' if video else None,'events':events}
+        (folder/'run.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2)); count+=1
+    return count
+if __name__=='__main__':
+    try: print(f'Replay: {collect(Path(sys.argv[1]).resolve(),Path(sys.argv[2]),sys.argv[3])} rekaman disimpan',file=sys.stderr)
+    except (OSError,ValueError,KeyError,TypeError,IndexError) as e: print(f'Replay: gagal menyimpan hasil: {e}',file=sys.stderr);sys.exit(1)
