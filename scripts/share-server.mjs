@@ -6,7 +6,8 @@ import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','recordings');
-const assets=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','share');
+const dist=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'..','dist');
+const assetTypes={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.json':'application/json','.webm':'video/webm','.mp4':'video/mp4','.png':'image/png','.svg':'image/svg+xml','.ico':'image/x-icon','.woff2':'font/woff2'};
 const port=Number(process.env.REPLAY_SHARE_PORT||4179);
 const secretKey=/password|authorization|token|cookie|secret|api[_-]?key/i;
 function redact(value){
@@ -38,12 +39,14 @@ http.createServer(async(req,res)=>{
  for(const [key,value] of Object.entries(headers))res.setHeader(key,value);
  if(req.method!=='GET'&&req.method!=='HEAD'){res.writeHead(405).end();return}
  const url=new URL(req.url,'http://localhost');
- if(url.pathname==='/share.js'||url.pathname==='/share.css'){
-  try{const data=await readFile(path.join(assets,url.pathname.slice(1)));res.setHeader('Content-Type',url.pathname.endsWith('.js')?'text/javascript; charset=utf-8':'text/css; charset=utf-8');res.end(req.method==='HEAD'?undefined:data)}catch{res.writeHead(404).end()}return;
+ const asset=url.pathname.match(/^\/assets\/([A-Za-z0-9_.-]+)$/);
+ if(asset){
+  try{const file=path.join(dist,'assets',asset[1]),info=await stat(file);if(!info.isFile())throw Error();res.setHeader('Content-Type',assetTypes[path.extname(file)]||'application/octet-stream');res.setHeader('Content-Length',info.size);if(req.method==='HEAD')res.end();else createReadStream(file).pipe(res)}catch{res.writeHead(404).end()}
+  return;
  }
  const match=url.pathname.match(/^\/(s|api\/shared|video)\/([A-Za-z0-9_-]{43})$/);if(!match){res.writeHead(404).end('Tidak ditemukan');return}
  const found=await lookup(match[2]);if(!found){res.writeHead(404).end('Rekaman tidak tersedia');return}
- if(match[1]==='s'){const data=await readFile(path.join(assets,'index.html'));res.setHeader('Content-Type','text/html; charset=utf-8');res.end(req.method==='HEAD'?undefined:data);return}
+ if(match[1]==='s'){const data=await readFile(path.join(dist,'share.html'));res.setHeader('Content-Type','text/html; charset=utf-8');res.end(req.method==='HEAD'?undefined:data);return}
  if(match[1]==='api/shared'){const {record}=found;let projectName='';try{const project=JSON.parse(await readFile(path.join(root,found.project,'project.json'),'utf8'));projectName=project.name||''}catch{}res.setHeader('Content-Type','application/json; charset=utf-8');res.end(JSON.stringify({title:record.title,projectName,reportTitle:record.reportTitle,status:record.status,startedAt:record.startedAt,events:redact(record.events||[]),hasVideo:!!record.video,videoStart:record.videoStart||null,approximate:record.approximate}));return}
  const name=path.basename(found.record.video||'');if(!/^video\.(webm|mp4)$/.test(name)){res.writeHead(404).end();return}
  try{const file=path.join(root,found.project,found.run,name),info=await stat(file);res.setHeader('Content-Type',name.endsWith('.webm')?'video/webm':'video/mp4');res.setHeader('Accept-Ranges','bytes');const range=req.headers.range;
