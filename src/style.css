@@ -58,3 +58,17 @@ dialog[open]{animation:dialog-in .18s cubic-bezier(.2,.8,.3,1)}
 .steps{max-height:540px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#c9cede transparent;padding-right:8px}
 .steps::-webkit-scrollbar{width:8px}
 .steps::-webkit-scrollbar-thumb{background:#d8dbe8;border-radius:8px}
+
+/* Catatan inline per langkah */
+.step-item{display:flex;flex-wrap:wrap;align-items:flex-start;gap:2px}
+.step-item .step{flex:1;min-width:0;width:auto}
+.step-note-toggle{flex:none;width:32px;height:32px;margin-top:10px;border:0;border-radius:8px;background:transparent;color:#8b80f0;display:grid;place-items:center;opacity:.5;transition:background-color .15s ease,color .15s ease,opacity .15s ease}
+.step-note-toggle:hover{background:#f5f4ff;opacity:1}
+.step-note-toggle.has-note{color:#5b48d6;opacity:1}
+.step-note-toggle:focus-visible{outline:2px solid #b2aaf8;outline-offset:1px}
+.step-note-edit{flex:1 1 100%;margin:2px 8px 10px;padding:10px 12px;border:1px solid #e3e6f0;border-radius:9px;background:#fbfaff}
+.step-note-edit textarea{width:100%;border:1px solid #e3e6f0;border-radius:8px;padding:9px 11px;font:inherit;font-size:12px;line-height:1.5;resize:vertical;background:#fff;color:#344058}
+.step-note-edit textarea:focus{outline:2px solid #b2aaf8;outline-offset:1px}
+.note-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:8px}
+.step-note-text{flex:1 1 100%;margin:2px 8px 10px;padding:10px 12px;border-left:3px solid #cfc8f5;background:#f8f7ff;border-radius:0 8px 8px 0;font-size:12px;line-height:1.5;color:#3c4560;white-space:pre-wrap}
+@media(max-width:540px){.step-note-toggle{margin-top:8px;width:30px;height:30px}}

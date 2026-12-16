@@ -49,3 +49,13 @@
   .skeleton-thumb{animation:none}
   .record-preview video,.record-play{transition:none}
 }
+
+/* ── Filter bar: field bertingkat + select custom ────────────────────── */
+.library-filters{align-items:flex-end;gap:14px;margin:-8px 0 25px;padding:14px 16px;background:#fff;border:1px solid #ececf5;border-radius:12px;box-shadow:0 2px 10px #26325108}
+.library-filters label{display:flex;flex-direction:column;gap:5px;flex-wrap:nowrap;color:#566078;font-size:10px;font-weight:700;letter-spacing:.05em;text-transform:uppercase}
+.library-filters select{appearance:none;-webkit-appearance:none;min-width:132px;border:1px solid #e2e5f0;border-radius:9px;background:#fff url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="%23566078" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6"/></svg>') no-repeat right 10px center;color:#344058;font:inherit;font-size:12px;font-weight:600;padding:9px 30px 9px 11px;cursor:pointer;transition:border-color .15s ease,box-shadow .15s ease}
+.library-filters select:hover{border-color:#b9b4ef}
+.library-filters select:focus-visible{outline:2px solid #b2aaf8;outline-offset:1px;border-color:#a7a1ef}
+.library-filters select option{color:#344058;font-weight:500;text-transform:none;letter-spacing:0}
+.filters-reset{align-self:flex-end;padding-bottom:10px}
+@media(max-width:600px){.library-filters{padding:12px}.library-filters select{min-width:0;flex:1 1 140px}}
