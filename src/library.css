@@ -3,3 +3,49 @@
 .share-choices{display:grid;gap:9px;margin:15px 0}.share-choices label{display:flex;align-items:flex-start;gap:11px;border:1px solid #e5e7f1;border-radius:9px;padding:13px;margin:0;cursor:pointer}.share-choices label:has(input:checked){border-color:#8c81f2;background:#f8f7ff}.share-choices input{width:auto;display:block;margin:2px 0 0;accent-color:#6156e8}.share-choices strong,.share-choices small{display:block}.share-choices strong{font-size:13px}.share-choices small{margin-top:5px;color:#828ba0;font-weight:400}.share-link{margin-top:18px;padding:12px;border-radius:9px;background:#f6f6fc}.share-link label{margin:0 0 10px}.share-link input{font-size:11px}.share-link button{font-size:12px}
 .record-visibility{position:absolute;top:11px;left:11px;border-radius:7px;padding:5px 8px;background:#ffffffed;color:#69728e;font-size:10px;font-weight:700}.record-visibility.public{background:#eeedff;color:#5144dc}
 .library-filters{display:flex;flex-wrap:wrap;gap:10px;margin:-8px 0 25px}.library-filters label{display:flex;align-items:center;gap:7px;color:#828aa5;font-size:11px;font-weight:600}.library-filters select{border:1px solid #e5e7f0;background:white;border-radius:8px;color:#505a7d;font:inherit;padding:8px 25px 8px 9px}.record-card-open:disabled{cursor:default;opacity:.72}.record-card-open:disabled .record-play{display:none}@media(max-width:600px){.library-filters{margin-top:0}.library-filters label{flex-wrap:wrap}}
+
+/* ── UI/UX polish: kontras AA, skeleton, hover, feedback ────────────── */
+/* Teks sekunder: >= 4.5:1 (sebelumnya 2.3–4.2:1) */
+.library-kicker,.library-subtitle,.library-section-head p,.library-section-head>span,
+.library-tabs button,.library-tabs button span,.folder-breadcrumb,.folder-card p,
+.folder-card-footer,.folder-card-top,.record-project,.record-meta,.record-placeholder,
+.library-state,.manage-form p,.manage-form small,.share-choices small,.library-filters label,
+.library-query,.sidebar-bottom small,.side-link,.library-note{color:#566078}
+.library-note{color:#5660a8}
+.library-tabs button.selected{color:#3629ea}
+.library-tabs button.selected span{color:#5b48d6}
+.empty-icon{color:#5b48d6}
+.manage-options button span{color:#566078}
+.record-result{color:#1f6b47}
+.record-result.failed{color:#9e3742}
+.record-result.neutral{color:#5d6478}
+.library-state strong{color:#2b3350}
+
+/* Interaksi */
+.library-tabs button,.side-link,.library-upload,.folder-card,.record-card,
+.record-manage,.manage-options button,.library-note button,.filters-reset,
+.library-filters select,.manage-form input,.manage-form select,.share-choices label{
+  transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .15s ease,transform .15s ease}
+.record-preview video{transition:transform .3s ease}
+.record-card:hover .record-preview video{transform:scale(1.04)}
+.record-card:hover .record-play{transform:scale(1.08)}
+.record-play{transition:transform .18s ease}
+.record-manage{width:36px;height:36px;right:12px;bottom:13px;font-size:18px}
+.folder-card:active,.record-card:active{transform:translateY(0)}
+
+/* Skeleton loading */
+.skeleton-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(245px,1fr));gap:18px}
+.skeleton-card{background:#fff;border:1px solid #ececf5;border-radius:14px;overflow:hidden}
+.skeleton-thumb{aspect-ratio:16/9;background:linear-gradient(100deg,#edf0f9 40%,#f8f9fe 50%,#edf0f9 60%);background-size:200% 100%;animation:shimmer 1.3s linear infinite}
+.skeleton-line{height:12px;border-radius:6px;margin:14px 16px 0;background:#eef1f8}
+.skeleton-line.short{width:55%}
+.skeleton-line.mid{width:75%;margin-top:9px}
+@keyframes shimmer{to{background-position:-200% 0}}
+
+.filters-reset{border:0;background:none;color:#5b50de;font-size:11px;font-weight:700;padding:8px 4px;white-space:nowrap}
+.filters-reset:hover{text-decoration:underline}
+
+@media (prefers-reduced-motion:reduce){
+  .skeleton-thumb{animation:none}
+  .record-preview video,.record-play{transition:none}
+}

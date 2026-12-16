@@ -12,8 +12,8 @@ function ShareApp() {
       .then(setData).catch(e => setError(e.message));
   }, [token]);
 
-  if (error) return <main className="share-state"><div className="video-empty" style={{ maxWidth: '420px', margin: '80px auto' }}><h1>Rekaman tidak tersedia</h1><p>{error}</p></div></main>;
-  if (!data) return <main className="share-state"><p className="subtitle" style={{ textAlign: 'center', marginTop: '80px' }}>Memuat rekaman…</p></main>;
+  if (error) return <main className="share-state"><div className="share-card"><span className="share-card-icon">▶</span><h1>Rekaman tidak tersedia</h1><p>{error}</p><small>Tautan mungkin sudah dicabut, kedaluwarsa, atau salah ketik.</small></div></main>;
+  if (!data) return <main className="share-state"><div className="share-card"><span className="spinner"/><p>Memuat rekaman…</p></div></main>;
 
   return <Player
     title={data.title}

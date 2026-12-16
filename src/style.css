@@ -5,3 +5,56 @@
 /* A clearer hierarchy for reviewing a recording and its evidence. */
 .heading h1{max-width:900px;overflow-wrap:anywhere;line-height:1.22}.badge-failed{background:#fff0f0;color:#b94450}.badge-neutral{background:#f0f2f6;color:#677187}.workspace{grid-template-columns:minmax(0,1fr) minmax(360px,420px)}.recording,.inspector{box-shadow:0 8px 28px #2632510b}.video-wrap{background:#171c2a}.step{min-height:52px;padding:10px 12px}.step-icon{font-size:11px;font-weight:700;background:#f3f4f9;border-color:#e6e9f2;color:#7d8799}.step.active .step-icon{font-size:9px}.step:disabled,.log-seek:disabled{cursor:not-allowed;opacity:.68}.step:disabled:hover{background:transparent}.step-name{font-size:13px;line-height:1.45}.log-view{color:#747e93}.log-seek{min-height:58px}.path{font-size:12px}.library-search input{width:100%;margin:8px 0 14px;padding:12px 14px;border:1px solid #e3e6f0;border-radius:9px;font:inherit;font-size:13px;background:#f8f9fc}.library-search input:focus{outline:2px solid #b2aaf8;outline-offset:1px}.project-group{padding:18px 0}.library-run{border:1px solid #eef0f6;margin-top:7px;padding:13px}.library-run:hover{border-color:#d8d4fa}.library-run strong{overflow-wrap:anywhere;line-height:1.45}.video-empty{max-width:260px}.badge{white-space:nowrap}@media(max-width:920px){.workspace{grid-template-columns:1fr}}@media(max-width:540px){.heading h1{font-size:21px}.step{grid-template-columns:27px minmax(0,1fr);gap:4px 10px}.step-time{grid-column:2}.small-pill{max-width:160px;overflow:hidden;text-overflow:ellipsis}.header-actions .button{font-size:10px;padding:9px 7px}}
 .step-note{font-style:normal;font-weight:400;color:#8b80f0;font-size:10px;margin-left:6px}.step.has-note .step-name{color:#4a3fd6}.notes-body{max-height:70vh;overflow:auto}.note-row{border-top:1px solid #eceef5;padding:12px 0}.note-head{display:flex;align-items:center;justify-content:space-between;gap:10px}.note-seek{background:none;border:0;text-align:left;font:600 13px inherit;color:#344058;padding:4px 0;cursor:pointer}.note-seek:hover{color:#6156e8}.note-badge{font-size:10px;color:#318963;background:#e5f7ef;border-radius:12px;padding:3px 8px}.note-row textarea{width:100%;margin:8px 0;border:1px solid #e3e6f0;border-radius:8px;padding:9px 11px;font:inherit;font-size:12px;resize:vertical}.note-row textarea:focus{outline:2px solid #b2aaf8;outline-offset:1px}.note-text{font-size:12px;color:#5a6478;margin:6px 0 0;white-space:pre-wrap}.header-actions{align-items:center}
+
+/* ── UI/UX polish: kontras AA, motion, feedback ─────────────────────── */
+:root{color-scheme:light}
+::selection{background:#dcd8ff}
+
+/* Teks sekunder: semua >= 4.5:1 di permukaan terang (sebelumnya 2–3.7:1) */
+.muted,.subtitle,.section-head p,.scenario-head p,.inspector-title p,
+.crumb,.saved,.aside-foot,.eyebrow,.hint,.under-video,.step-time,.log-time,
+.tab,.tab span,.small-pill,.empty,.log-view,.project-path,.library-run small,
+.video-empty,.icon-button,.search-wrap input::placeholder,.dialog-body .hint{color:#566078}
+.step-icon{color:#2f7a55}
+.status{color:#227347}
+.status.bad{color:#9e3742}
+.method.POST{color:#96601a}
+.method.PUT{color:#2f6cb8}
+.method.DELETE{color:#b8434f}
+.badge{color:#276f4c}
+.badge-failed{color:#9e3742}
+.badge-neutral{color:#4b5563}
+.step-note{color:#5b48d6}
+
+/* Feedback & motion */
+.button,.icon-button,.tab,.step,.log-seek,.log-view,.note-seek,.manage-back,
+.share-link button,.note-row textarea{transition:background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .15s ease}
+.button:active,.icon-button:active{transform:translateY(1px)}
+.step{scroll-margin:90px}
+input:focus-visible,select:focus-visible,textarea:focus-visible{outline:2px solid #b2aaf8;outline-offset:1px}
+
+dialog[open]{animation:dialog-in .18s cubic-bezier(.2,.8,.3,1)}
+@keyframes dialog-in{from{opacity:0;transform:translateY(10px) scale(.985)}}
+
+.logs,.notes-body,pre,.dialog-body{scrollbar-width:thin;scrollbar-color:#c9cede transparent}
+.logs::-webkit-scrollbar,.notes-body::-webkit-scrollbar,pre::-webkit-scrollbar,.dialog-body::-webkit-scrollbar{width:8px;height:8px}
+.logs::-webkit-scrollbar-thumb,.notes-body::-webkit-scrollbar-thumb,pre::-webkit-scrollbar-thumb,.dialog-body::-webkit-scrollbar-thumb{background:#d8dbe8;border-radius:8px}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.01ms!important;scroll-behavior:auto!important}
+}
+
+/* Share page states */
+.share-state{min-height:100vh;display:grid;place-items:center;padding:24px}
+.share-card{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;max-width:400px}
+.share-card h1{font-size:20px;margin:6px 0 0}
+.share-card p{color:#566078;font-size:13px;margin:0}
+.share-card small{color:#566078;font-size:11px}
+.share-card-icon{display:grid;place-items:center;width:44px;height:44px;border-radius:12px;background:#6156e8;color:#fff;font-size:14px}
+.spinner{width:22px;height:22px;border:2px solid #e4e2fb;border-top-color:#5b4dec;border-radius:50%;animation:spin .9s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+
+/* Daftar langkah menjadi area scroll sendiri agar auto-follow tidak menggerakkan halaman */
+.steps{max-height:540px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:#c9cede transparent;padding-right:8px}
+.steps::-webkit-scrollbar{width:8px}
+.steps::-webkit-scrollbar-thumb{background:#d8dbe8;border-radius:8px}
