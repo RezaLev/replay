@@ -5,6 +5,7 @@ import './style.css';
 import Library from './Library.jsx';
 import Player from './Player.jsx';
 import Settings from './Settings.jsx';
+import Sidebar from './Sidebar.jsx';
 
 const demoRecording = {
   title: 'CRUD pengguna', subtitle: 'Rekaman contoh · 16 Desember 2026',
@@ -19,6 +20,7 @@ function App() {
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState('');
   const [recording, setRecording] = useState(null);
+  const [folderId, setFolderId] = useState(null);
 
   async function openLibrary() {
     setView('library'); setLibraryError(''); setLibraryLoading(true);
@@ -62,9 +64,9 @@ function App() {
   if (authUser === undefined) return null;
 
   return <>
-    {view === 'library' && <Library projects={projects} loading={libraryLoading} error={libraryError} onRefresh={openLibrary} onOpen={openRun} onDemo={showDemo} onSettings={() => setView('settings')} user={authUser} />}
+    {view === 'library' && <Library projects={projects} loading={libraryLoading} error={libraryError} onRefresh={openLibrary} onOpen={openRun} onDemo={showDemo} onSettings={() => setView('settings')} user={authUser} folderId={folderId} onFolderChange={setFolderId} />}
     {view === 'settings' && <Settings user={authUser} onLogout={logout} onBack={() => setView('library')} />}
-    {view === 'player' && recording && <Player {...recording} onAnnotate={recording.demo ? null : (i, n) => annotate(i, n, recording.meta)} onBack={() => setView('library')} />}
+    {view === 'player' && recording && <div className="library-app"><Sidebar projects={projects} selected={projects.find(p => p.id === folderId) || null} onSelect={p => { setFolderId(p.id); setView('library'); }} onShowAll={() => { setFolderId(null); setView('library'); }} onSettings={() => setView('settings')} user={authUser} /><div className="player-col"><Player {...recording} onAnnotate={recording.demo ? null : (i, n) => annotate(i, n, recording.meta)} onBack={() => setView('library')} /></div></div>}
   </>;
 }
 
