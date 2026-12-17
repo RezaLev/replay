@@ -79,6 +79,7 @@ export interface WorkerEnv {
   R2_BUCKET_NAME?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
+  R2_MAX_BYTES?: string;
 }
 
 export interface ExecutionContext {

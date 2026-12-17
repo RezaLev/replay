@@ -19,6 +19,7 @@ const PERIODS: Record<string, number | null> = { '1d': 86400000, '7d': 604800000
 const UPLOAD_TTL_MS = 10 * 60 * 1000;
 export const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
 const FREE_R2_LIMIT_BYTES = 10 * 1024 * 1024 * 1024;
+const DEFAULT_FREE_UPLOAD_CAP_BYTES = Math.floor(9.5 * 1024 * 1024 * 1024);
 
 export const validIds = (projectId?: string, runId?: string) => ID_RE.test(projectId || '') && RUN_RE.test(runId || '');
 export const validProjectId = (projectId?: string) => ID_RE.test(projectId || '');
@@ -586,6 +587,13 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput) {
   const { DB: db } = env;
   const now = Date.now();
   await db.prepare('DELETE FROM pending_uploads WHERE expires_at <= ?').bind(now).run();
+
+  const parsedCap = Number(env.R2_MAX_BYTES || 0);
+  const uploadCapBytes = parsedCap > 0 && Number.isFinite(parsedCap) ? parsedCap : DEFAULT_FREE_UPLOAD_CAP_BYTES;
+  const usage = await db.prepare('SELECT COALESCE(SUM(video_bytes), 0) AS total_bytes FROM runs').first<{ total_bytes: number }>();
+  if (Number(usage?.total_bytes || 0) >= uploadCapBytes) {
+    throw httpError(507, 'Batas aman paket gratis R2 tercapai. Hapus rekaman lama sebelum mengunggah lagi.');
+  }
 
   const cleanTitle = typeof input.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 200) : '';
   if (!cleanTitle) throw httpError(400, 'Judul rekaman wajib diisi.');

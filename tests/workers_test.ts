@@ -391,6 +391,17 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     assert.equal(signedUrl.searchParams.get('X-Amz-Algorithm'), 'AWS4-HMAC-SHA256');
     assert.equal(signedUrl.searchParams.get('X-Amz-SignedHeaders'), 'host');
     assert.match(signedUrl.searchParams.get('X-Amz-Signature') || '', /^[a-f0-9]{64}$/);
+
+    // 7. Free-tier storage cap guard (507 when stored bytes >= R2_MAX_BYTES)
+    const cappedRes = await appWorker.fetch(
+      new Request('https://app.example.workers.dev/api/replay/upload/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rwKey.key}` },
+        body: JSON.stringify({ title: 'Over Quota', projectName: 'web-app' }),
+      }),
+      { ...env, R2_MAX_BYTES: '10' },
+    );
+    assert.equal(cappedRes.status, 507);
   } finally {
     sqlite.close();
   }
