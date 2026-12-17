@@ -19,13 +19,15 @@ export const clock = (e: ReplayEvent): string =>
 export const displayJson = (value: unknown): string =>
   value == null ? 'Tidak ada' : typeof value === 'string' ? value : JSON.stringify(sanitize(value), null, 2);
 
-export function playerHeading(title: string, reportTitle?: string, projectName?: string): { title: string; subtitle: string } {
+export function playerHeading(title: string, projectName?: string): { title: string; subtitle: string } {
   const cleanTitle = (title || '').trim();
-  const cleanReport = (reportTitle || '').trim();
-  const hasReport = Boolean(cleanReport && cleanReport !== cleanTitle);
+  const sep = cleanTitle.indexOf(' › ');
+  const hasSpecPrefix = sep > 0 && sep + 3 < cleanTitle.length;
+  const heading = hasSpecPrefix ? cleanTitle.slice(sep + 3).trim() : cleanTitle;
+  const specFile = hasSpecPrefix ? cleanTitle.slice(0, sep).trim() : '';
   return {
-    title: hasReport ? cleanReport : cleanTitle,
-    subtitle: [projectName?.trim(), hasReport ? cleanTitle : ''].filter(Boolean).join(' · '),
+    title: heading,
+    subtitle: [projectName?.trim(), specFile].filter(Boolean).join(' · '),
   };
 }
 

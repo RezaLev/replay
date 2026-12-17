@@ -15,7 +15,6 @@ import type { AuthUser, FolderModalTarget, Project, ReplayEvent, RunSummary } fr
 interface ActiveRecording extends PlayerProps {
   meta?: { projectId: string; runId: string };
   rawTitle?: string;
-  rawReportTitle?: string;
 }
 
 const demoRecording: ActiveRecording = {
@@ -107,12 +106,11 @@ function App() {
       .then(data => {
         if (cancelled) return;
         const proj = projects.find(p => p.id === projectId);
-        const heading = playerHeading(data.title, data.reportTitle, proj?.name);
+        const heading = playerHeading(data.title, proj?.name);
         setRecording({
           title: heading.title,
           subtitle: heading.subtitle || 'Hasil pengujian',
           rawTitle: data.title,
-          rawReportTitle: data.reportTitle,
           status: data.status,
           demo: false,
           projectPill: proj?.name || '',
@@ -143,7 +141,7 @@ function App() {
     if (!proj) return;
     setRecording(r => {
       if (!r) return r;
-      const heading = playerHeading(r.rawTitle || r.title, r.rawReportTitle, proj.name);
+      const heading = playerHeading(r.rawTitle || r.title, proj.name);
       return { ...r, projectPill: proj.name, subtitle: heading.subtitle || proj.name };
     });
   }, [projects, route, recording]);

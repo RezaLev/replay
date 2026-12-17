@@ -31,7 +31,7 @@ function ShareApp() {
   if (error) return <main className="share-state"><div className="share-card"><span className="share-card-icon">▶</span><h1>Rekaman tidak tersedia</h1><p>{error}</p><small>Tautan mungkin sudah dicabut, kedaluwarsa, atau salah ketik.</small></div></main>;
   if (!data) return <main className="share-state"><div className="share-card"><span className="spinner" /><p>Memuat rekaman…</p></div></main>;
 
-  const heading = playerHeading(data.title, data.reportTitle, data.projectName);
+  const heading = playerHeading(data.title, data.projectName);
   return <Player
     title={heading.title}
     subtitle={heading.subtitle || 'Rekaman bersama'}
