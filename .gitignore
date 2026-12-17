@@ -11,4 +11,7 @@ __pycache__/
 .share-tunnel.log
 .share-public-url
 cloudflare-worker/.wrangler/
+.wrangler/
+workers/.wrangler/
+workers/seed.sql
 data/

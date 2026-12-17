@@ -1,0 +1,91 @@
+-- Cloudflare D1 schema for Replay (replay-app & replay-share).
+-- Apply locally:  wrangler d1 execute replay-db --local --file=workers/schema.sql
+-- Apply remotely: wrangler d1 execute replay-db --remote --file=workers/schema.sql
+
+CREATE TABLE IF NOT EXISTS users (
+  id TEXT PRIMARY KEY,
+  email TEXT NOT NULL UNIQUE,
+  salt TEXT NOT NULL,
+  password_hash TEXT NOT NULL,
+  iterations INTEGER NOT NULL DEFAULT 100000,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
+
+CREATE TABLE IF NOT EXISTS api_keys (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  name TEXT NOT NULL,
+  prefix TEXT NOT NULL,
+  key_hash TEXT NOT NULL UNIQUE,
+  scopes TEXT NOT NULL,
+  last_used_at TEXT,
+  revoked_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_api_keys_user ON api_keys(user_id);
+
+CREATE TABLE IF NOT EXISTS projects (
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL,
+  path TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS runs (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  report_title TEXT,
+  status TEXT NOT NULL DEFAULT 'unknown',
+  started_at TEXT,
+  duration REAL,
+  approximate INTEGER NOT NULL DEFAULT 0,
+  video_start TEXT,
+  video_key TEXT,
+  video_ext TEXT,
+  video_bytes INTEGER NOT NULL DEFAULT 0,
+  event_count INTEGER NOT NULL DEFAULT 0,
+  note_count INTEGER NOT NULL DEFAULT 0,
+  annotations TEXT,
+  archived_at TEXT,
+  deleted_at TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at DESC);
+CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
+
+CREATE TABLE IF NOT EXISTS shares (
+  token_hash TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  visibility TEXT NOT NULL DEFAULT 'public',
+  expires_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_shares_run ON shares(project_id, run_id);
+
+CREATE TABLE IF NOT EXISTS pending_uploads (
+  token_hash TEXT PRIMARY KEY,
+  project_id TEXT NOT NULL,
+  project_name TEXT NOT NULL,
+  project_path TEXT NOT NULL DEFAULT '',
+  run_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  report_title TEXT,
+  status TEXT NOT NULL DEFAULT 'passed',
+  started_at TEXT NOT NULL,
+  duration REAL,
+  video_ext TEXT,
+  video_key TEXT,
+  expires_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_pending_uploads_expires ON pending_uploads(expires_at);

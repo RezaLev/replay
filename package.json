@@ -6,10 +6,11 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.workers.json --noEmit",
     "preview": "vite preview",
     "share": "node scripts/start-share.ts",
-    "test": "python3 -m unittest discover -s tests -v"
+    "migrate:r2": "node scripts/migrate-to-r2.ts",
+    "test": "python3 -m unittest discover -s tests -v && node --test tests/workers_test.ts"
   },
   "dependencies": {
     "react": "^19.2.0",

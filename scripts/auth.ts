@@ -10,6 +10,7 @@ interface StoredUser {
   email: string;
   salt: string;
   passwordHash: string;
+  iterations?: number;
   createdAt: string;
 }
 
@@ -52,7 +53,8 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const file = process.env.REPLAY_AUTH_FILE || path.join(root, 'data', 'auth.json');
 const SESSION_TTL = 30 * 24 * 60 * 60 * 1000;
 const KEY_SCOPES = new Set<ApiScope>(['read', 'write', 'share']);
-const ITERATIONS = 210000;
+const ITERATIONS = 100000;
+const LEGACY_ITERATIONS = 210000;
 
 let cache: AuthDb | null = null;
 async function load(): Promise<AuthDb> {
@@ -82,8 +84,8 @@ const publicKey = (k: StoredKey): PublicKey => ({
   revokedAt: k.revokedAt,
   createdAt: k.createdAt,
 });
-async function hashPassword(password: string, salt: string): Promise<string> {
-  return (await pbkdf2(String(password), salt, ITERATIONS, 32, 'sha256')).toString('hex');
+async function hashPassword(password: string, salt: string, iterations = ITERATIONS): Promise<string> {
+  return (await pbkdf2(String(password), salt, iterations, 32, 'sha256')).toString('hex');
 }
 
 export async function authStatus(): Promise<{ setup: boolean }> {
@@ -102,7 +104,8 @@ export async function register(email: unknown, password: unknown): Promise<Publi
     id: token(),
     email: cleanEmail,
     salt,
-    passwordHash: await hashPassword(password, salt),
+    passwordHash: await hashPassword(password, salt, ITERATIONS),
+    iterations: ITERATIONS,
     createdAt: new Date().toISOString(),
   };
   db.users.push(user);
@@ -114,10 +117,18 @@ export async function login(email: unknown, password: unknown): Promise<{ token:
   const db = await load();
   const cleanEmail = String(email || '').trim().toLowerCase();
   const user = db.users.find((u) => u.email === cleanEmail);
-  const hash = await hashPassword(typeof password === 'string' && password ? password : 'x', user ? user.salt : '0'.repeat(32));
+  const iters = user ? user.iterations || LEGACY_ITERATIONS : ITERATIONS;
+  const hash = await hashPassword(typeof password === 'string' && password ? password : 'x', user ? user.salt : '0'.repeat(32), iters);
   const a = Buffer.from(hash, 'hex');
   const b = Buffer.from(user?.passwordHash || '0'.repeat(64), 'hex');
   if (!user || a.length !== b.length || !timingSafeEqual(a, b)) throw httpError(401, 'Email atau kata sandi salah.');
+  if (iters !== ITERATIONS) {
+    // Re-hash under 100k iterations so local accounts migrate cleanly to Cloudflare Workers.
+    const nextSalt = randomBytes(16).toString('hex');
+    user.salt = nextSalt;
+    user.passwordHash = await hashPassword(password as string, nextSalt, ITERATIONS);
+    user.iterations = ITERATIONS;
+  }
   const t = token();
   db.sessions = db.sessions.filter((s) => s.expiresAt > Date.now());
   db.sessions.push({ tokenHash: sha256(t), userId: user.id, expiresAt: Date.now() + SESSION_TTL });
@@ -205,13 +216,14 @@ export async function changePassword(
   if (typeof newPassword !== 'string' || newPassword.length < 8 || newPassword.length > 200) {
     throw httpError(400, 'Kata sandi baru minimal 8 karakter.');
   }
-  const currentHash = await hashPassword(currentPassword, user.salt);
+  const currentHash = await hashPassword(currentPassword, user.salt, user.iterations || LEGACY_ITERATIONS);
   const a = Buffer.from(currentHash, 'hex');
   const b = Buffer.from(user.passwordHash, 'hex');
   if (a.length !== b.length || !timingSafeEqual(a, b)) throw httpError(401, 'Kata sandi saat ini salah.');
   const salt = randomBytes(16).toString('hex');
   user.salt = salt;
-  user.passwordHash = await hashPassword(newPassword, salt);
+  user.passwordHash = await hashPassword(newPassword, salt, ITERATIONS);
+  user.iterations = ITERATIONS;
   const keepHash = keepToken ? sha256(keepToken) : null;
   db.sessions = db.sessions.filter((s) => s.userId !== userId || (keepHash !== null && s.tokenHash === keepHash));
   await persist();

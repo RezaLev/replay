@@ -1,0 +1,459 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
+import { fileURLToPath } from 'node:url';
+import appWorker from '../workers/app.ts';
+import shareWorker from '../workers/share.ts';
+import type {
+  D1Database,
+  D1PreparedStatement,
+  D1Result,
+  Fetcher,
+  R2Bucket,
+  R2GetOptions,
+  R2HTTPMetadata,
+  R2Object,
+  R2ObjectBody,
+  R2PutOptions,
+  WorkerEnv,
+} from '../workers/env.d.ts';
+import { buildMigrationPlan } from '../scripts/migrate-to-r2.ts';
+
+const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+function createMockD1(sqlite: DatabaseSync): D1Database {
+  const makeStmt = (sql: string, bound: SQLInputValue[] = []): D1PreparedStatement => ({
+    bind(...values: unknown[]) {
+      return makeStmt(
+        sql,
+        values.map((v) => (v === undefined ? null : (v as SQLInputValue))),
+      );
+    },
+    async first<T = Record<string, unknown>>(colName?: string): Promise<T | null> {
+      const stmt = sqlite.prepare(sql);
+      const row = stmt.get(...bound) as Record<string, unknown> | undefined;
+      if (!row) return null;
+      if (colName) return (row[colName] as T) ?? null;
+      return row as T;
+    },
+    async all<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+      const stmt = sqlite.prepare(sql);
+      const results = stmt.all(...bound) as T[];
+      return { results, success: true };
+    },
+    async run<T = Record<string, unknown>>(): Promise<D1Result<T>> {
+      const stmt = sqlite.prepare(sql);
+      const info = stmt.run(...bound);
+      return {
+        results: [] as T[],
+        success: true,
+        meta: { changes: Number(info.changes), last_row_id: Number(info.lastInsertRowid) },
+      };
+    },
+  });
+
+  return {
+    prepare(query: string) {
+      return makeStmt(query);
+    },
+    async batch<T = Record<string, unknown>>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]> {
+      const results: D1Result<T>[] = [];
+      sqlite.exec('BEGIN');
+      try {
+        for (const s of statements) results.push(await s.run<T>());
+        sqlite.exec('COMMIT');
+      } catch (err) {
+        sqlite.exec('ROLLBACK');
+        throw err;
+      }
+      return results;
+    },
+  };
+}
+
+function createMockR2(): R2Bucket {
+  const objects = new Map<string, { data: Uint8Array; httpMetadata?: R2HTTPMetadata }>();
+
+  const makeMeta = (key: string, data: Uint8Array, httpMetadata?: R2HTTPMetadata): R2Object => ({
+    key,
+    size: data.byteLength,
+    httpMetadata,
+  });
+
+  return {
+    async head(key: string) {
+      const entry = objects.get(key);
+      return entry ? makeMeta(key, entry.data, entry.httpMetadata) : null;
+    },
+    async get(key: string, options?: R2GetOptions): Promise<R2ObjectBody | null> {
+      const entry = objects.get(key);
+      if (!entry) return null;
+      let slice = entry.data;
+      if (options?.range && 'offset' in options.range) {
+        const offset = options.range.offset ?? 0;
+        const length = options.range.length ?? entry.data.byteLength - offset;
+        slice = entry.data.subarray(offset, offset + length);
+      }
+      const copy = new Uint8Array(slice);
+      return {
+        ...makeMeta(key, slice, entry.httpMetadata),
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(copy);
+            controller.close();
+          },
+        }),
+        async text() {
+          return new TextDecoder().decode(copy);
+        },
+        async json<T = unknown>() {
+          return JSON.parse(new TextDecoder().decode(copy)) as T;
+        },
+        async arrayBuffer() {
+          return copy.buffer.slice(copy.byteOffset, copy.byteOffset + copy.byteLength);
+        },
+      };
+    },
+    async put(key: string, value, options?: R2PutOptions) {
+      let bytes: Uint8Array;
+      if (value === null) bytes = new Uint8Array(0);
+      else if (typeof value === 'string') bytes = new TextEncoder().encode(value);
+      else if (value instanceof ArrayBuffer) bytes = new Uint8Array(value);
+      else if (ArrayBuffer.isView(value)) bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+      else bytes = new Uint8Array(await new Response(value).arrayBuffer());
+
+      const stored = new Uint8Array(bytes);
+      objects.set(key, { data: stored, httpMetadata: options?.httpMetadata });
+      return makeMeta(key, stored, options?.httpMetadata);
+    },
+    async delete(keys: string | string[]) {
+      for (const k of Array.isArray(keys) ? keys : [keys]) objects.delete(k);
+    },
+  };
+}
+
+function createMockAssets(): Fetcher {
+  return {
+    async fetch(input: Request | string | URL) {
+      const req = input instanceof Request ? input : new Request(input);
+      const url = new URL(req.url);
+      if (url.pathname === '/share.html') {
+        return new Response('<!doctype html><div id="share"></div>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html; charset=utf-8' },
+        });
+      }
+      if (url.pathname === '/assets/style.css') {
+        return new Response('body{}', { status: 200, headers: { 'Content-Type': 'text/css; charset=utf-8' } });
+      }
+      return new Response('<!doctype html><div id="app"></div>', {
+        status: 200,
+        headers: { 'Content-Type': 'text/html; charset=utf-8' },
+      });
+    },
+  };
+}
+
+async function setupEnv(extra: Partial<WorkerEnv> = {}): Promise<{ sqlite: DatabaseSync; env: WorkerEnv }> {
+  const sqlite = new DatabaseSync(':memory:');
+  sqlite.exec('PRAGMA foreign_keys = ON;');
+  sqlite.exec(await readFile(path.join(rootDir, 'workers', 'schema.sql'), 'utf8'));
+  const env: WorkerEnv = {
+    DB: createMockD1(sqlite),
+    BUCKET: createMockR2(),
+    ASSETS: createMockAssets(),
+    SHARE_PUBLIC_URL: 'https://replay-share.example.workers.dev',
+    ...extra,
+  };
+  return { sqlite, env };
+}
+
+test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range streaming, and public share', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    // 1. Register & login
+    const status0 = await appWorker.fetch(new Request('https://app.example.workers.dev/api/auth/status'), env);
+    assert.deepEqual(await status0.json(), { setup: true });
+
+    const reg = await appWorker.fetch(
+      new Request('https://app.example.workers.dev/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: 'https://app.example.workers.dev' },
+        body: JSON.stringify({ email: 'reza@example.com', password: 'password123' }),
+      }),
+      env,
+    );
+    assert.equal(reg.status, 200);
+
+    const reg2 = await appWorker.fetch(
+      new Request('https://app.example.workers.dev/api/auth/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'other@example.com', password: 'password123' }),
+      }),
+      env,
+    );
+    assert.equal(reg2.status, 403);
+
+    const login = await appWorker.fetch(
+      new Request('https://app.example.workers.dev/api/auth/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: 'reza@example.com', password: 'password123' }),
+      }),
+      env,
+    );
+    assert.equal(login.status, 200);
+    const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+    assert.ok(cookie.startsWith('replay_session='));
+
+    // 2. Create API keys (read-only & write+share)
+    const readKey = (await (
+      await appWorker.fetch(
+        new Request('https://app.example.workers.dev/api/auth/keys', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({ name: 'reader', scopes: ['read'] }),
+        }),
+        env,
+      )
+    ).json()) as { key: string };
+
+    const rwKey = (await (
+      await appWorker.fetch(
+        new Request('https://app.example.workers.dev/api/auth/keys', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie },
+          body: JSON.stringify({ name: 'agent', scopes: ['read', 'write', 'share'] }),
+        }),
+        env,
+      )
+    ).json()) as { key: string };
+
+    // Read-only key cannot init upload
+    const denied = await appWorker.fetch(
+      new Request('https://app.example.workers.dev/api/replay/upload/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${readKey.key}` },
+        body: JSON.stringify({ title: 'Denied' }),
+      }),
+      env,
+    );
+    assert.equal(denied.status, 403);
+
+    // 3. Fallback PUT upload via Worker into R2 + MCP commit_recording
+    const initMcp = await appWorker.fetch(
+      new Request('https://app.example.workers.dev/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rwKey.key}` },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 1,
+          method: 'tools/call',
+          params: {
+            name: 'request_upload',
+            arguments: { title: 'Checkout Flow', projectName: 'web-app', projectPath: '/work/web-app', status: 'passed' },
+          },
+        }),
+      }),
+      env,
+    );
+    const initJson = JSON.parse(((await initMcp.json()) as { result: { content: { text: string }[] } }).result.content[0].text);
+    assert.ok(initJson.uploadUrl.startsWith('https://app.example.workers.dev/api/replay/upload/'));
+
+    const payload = new TextEncoder().encode('0123456789WEBM');
+    const putRes = await appWorker.fetch(
+      new Request(initJson.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'video/webm' }, body: payload }),
+      env,
+    );
+    assert.equal(putRes.status, 200);
+
+    const commitMcp = await appWorker.fetch(
+      new Request('https://app.example.workers.dev/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rwKey.key}` },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 2,
+          method: 'tools/call',
+          params: {
+            name: 'commit_recording',
+            arguments: {
+              uploadToken: initJson.uploadToken,
+              events: [
+                {
+                  langkah: 'Login',
+                  metode: 'POST',
+                  url: 'https://api.test/auth?token=abc',
+                  headers: { authorization: 'Bearer topsecret123' },
+                },
+              ],
+            },
+          },
+        }),
+      }),
+      env,
+    );
+    const commitJson = JSON.parse(((await commitMcp.json()) as { result: { content: { text: string }[] } }).result.content[0].text);
+    assert.equal(commitJson.ok, true);
+
+    // 4. Range streaming on /replay-files/
+    const videoRes = await appWorker.fetch(
+      new Request(`https://app.example.workers.dev/replay-files/${initJson.projectId}/${initJson.runId}/video.webm`, {
+        headers: { Authorization: `Bearer ${readKey.key}`, Range: 'bytes=10-13' },
+      }),
+      env,
+    );
+    assert.equal(videoRes.status, 206);
+    assert.equal(videoRes.headers.get('content-range'), `bytes 10-13/${payload.byteLength}`);
+    assert.equal(await videoRes.text(), 'WEBM');
+
+    // 5. Public share link + replay-share worker + redaction + revocation
+    const shareMcp = await appWorker.fetch(
+      new Request('https://app.example.workers.dev/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rwKey.key}` },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 3,
+          method: 'tools/call',
+          params: { name: 'get_share_link', arguments: { projectId: initJson.projectId, runId: initJson.runId, expiresIn: '7d' } },
+        }),
+      }),
+      env,
+    );
+    const shareInfo = JSON.parse(((await shareMcp.json()) as { result: { content: { text: string }[] } }).result.content[0].text);
+    assert.ok(shareInfo.link.startsWith('https://replay-share.example.workers.dev/s/'));
+    const token = shareInfo.link.split('/').pop()!;
+
+    const shareHtml = await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/s/${token}`), env);
+    assert.equal(shareHtml.status, 200);
+    assert.equal(shareHtml.headers.get('x-frame-options'), 'DENY');
+
+    const shareApi = await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/api/shared/${token}`), env);
+    assert.equal(shareApi.status, 200);
+    const shareData = (await shareApi.json()) as { events: { headers: { authorization: string }; url: string }[] };
+    assert.equal(shareData.events[0].headers.authorization, '[disembunyikan]');
+    assert.ok(!shareData.events[0].url.includes('abc'));
+
+    const shareVid = await shareWorker.fetch(
+      new Request(`https://replay-share.example.workers.dev/video/${token}`, { headers: { Range: 'bytes=0-3' } }),
+      env,
+    );
+    assert.equal(shareVid.status, 206);
+    assert.equal(await shareVid.text(), '0123');
+
+    const blockedLogin = await shareWorker.fetch(new Request('https://replay-share.example.workers.dev/login.html'), env);
+    assert.equal(blockedLogin.status, 404);
+
+    // Revoke share -> 404 immediately
+    await appWorker.fetch(
+      new Request('https://app.example.workers.dev/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rwKey.key}` },
+        body: JSON.stringify({
+          jsonrpc: '2.0',
+          id: 4,
+          method: 'tools/call',
+          params: { name: 'manage_recording', arguments: { action: 'revoke-share', projectId: initJson.projectId, runId: initJson.runId } },
+        }),
+      }),
+      env,
+    );
+    const shareGone = await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/api/shared/${token}`), env);
+    assert.equal(shareGone.status, 404);
+
+    // 6. R2 SigV4 Presigned PUT URL mode (when R2 S3 credentials are configured)
+    const r2Env: WorkerEnv = {
+      ...env,
+      R2_ACCOUNT_ID: 'acct123456',
+      R2_BUCKET_NAME: 'replay-recordings',
+      R2_ACCESS_KEY_ID: 'r2keyid123',
+      R2_SECRET_ACCESS_KEY: 'r2secret123',
+    };
+    const signedInit = await appWorker.fetch(
+      new Request('https://app.example.workers.dev/api/replay/upload/init', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rwKey.key}` },
+        body: JSON.stringify({ title: 'Presigned R2 Upload', projectName: 'web-app' }),
+      }),
+      r2Env,
+    );
+    assert.equal(signedInit.status, 200);
+    const signedJson = (await signedInit.json()) as { uploadUrl: string; projectId: string; runId: string };
+    const signedUrl = new URL(signedJson.uploadUrl);
+    assert.equal(signedUrl.hostname, 'acct123456.r2.cloudflarestorage.com');
+    assert.equal(signedUrl.pathname, `/replay-recordings/recordings/${signedJson.projectId}/${signedJson.runId}/video.webm`);
+    assert.equal(signedUrl.searchParams.get('X-Amz-Algorithm'), 'AWS4-HMAC-SHA256');
+    assert.equal(signedUrl.searchParams.get('X-Amz-SignedHeaders'), 'host');
+    assert.match(signedUrl.searchParams.get('X-Amz-Signature') || '', /^[a-f0-9]{64}$/);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('migrate-to-r2 generates valid D1 SQL compatible with Cloudflare Worker queries', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'replay-migrate-'));
+  const { sqlite, env } = await setupEnv();
+  try {
+    const recRoot = path.join(tmp, 'recordings');
+    const authPath = path.join(tmp, 'auth.json');
+    const projectId = 'a1b2c3d4e5f60708';
+    const runId = '0123456789abcdef0123';
+    const runDir = path.join(recRoot, projectId, runId);
+    await mkdir(runDir, { recursive: true });
+    await writeFile(path.join(recRoot, projectId, 'project.json'), JSON.stringify({ id: projectId, name: 'demo-proj', path: '/tmp/demo' }));
+
+    const rawShareToken = 'B'.repeat(43);
+    const tokenHash = createHash('sha256').update(rawShareToken).digest('hex');
+    await writeFile(
+      path.join(runDir, 'run.json'),
+      JSON.stringify({
+        id: runId,
+        projectId,
+        title: "Migrated 'quoted' run",
+        status: 'failed',
+        startedAt: '2026-12-17T05:00:00Z',
+        video: `/replay-files/${projectId}/${runId}/video.webm`,
+        events: [{ langkah: 'Open page' }],
+        share: { visibility: 'public', tokenHash, expiresAt: null },
+      }),
+    );
+    await writeFile(path.join(runDir, 'video.webm'), Buffer.from('VIDEO_BYTES'));
+    await writeFile(
+      authPath,
+      JSON.stringify({
+        users: [{ id: 'u1', email: 'reza@example.com', salt: '00'.repeat(16), passwordHash: '11'.repeat(32), iterations: 100000, createdAt: '2026-12-17T00:00:00Z' }],
+        sessions: [],
+        keys: [],
+      }),
+    );
+
+    const plan = await buildMigrationPlan(recRoot, authPath);
+    assert.equal(plan.warnings.length, 0);
+    assert.equal(plan.counts.projects, 1);
+    assert.equal(plan.counts.runs, 1);
+    assert.equal(plan.counts.shares, 1);
+    assert.equal(plan.uploads.length, 2);
+
+    // Execute generated SQL + upload objects into mock D1/R2
+    sqlite.exec(plan.sql);
+    for (const u of plan.uploads) {
+      await env.BUCKET.put(u.key, await readFile(u.filePath), { httpMetadata: { contentType: u.contentType } });
+    }
+
+    const shareRes = await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/api/shared/${rawShareToken}`), env);
+    assert.equal(shareRes.status, 200);
+    const shareJson = (await shareRes.json()) as { title: string; projectName: string; hasVideo: boolean };
+    assert.equal(shareJson.title, "Migrated 'quoted' run");
+    assert.equal(shareJson.projectName, 'demo-proj');
+    assert.equal(shareJson.hasVideo, true);
+  } finally {
+    sqlite.close();
+    await rm(tmp, { recursive: true, force: true });
+  }
+});

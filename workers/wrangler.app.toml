@@ -1,0 +1,31 @@
+name = "replay-app"
+main = "app.ts"
+compatibility_date = "2026-12-16"
+workers_dev = true
+
+[assets]
+directory = "../dist"
+binding = "ASSETS"
+html_handling = "auto-trailing-slash"
+not_found_handling = "single-page-application"
+run_worker_first = ["/api/*", "/mcp", "/replay-files/*"]
+
+[vars]
+# Isi URL Worker publik (replay-share) untuk menghasilkan tautan berbagi (/s/<token>).
+SHARE_PUBLIC_URL = "https://replay-share.<subdomain>.workers.dev"
+# Isi jika ingin request_upload menerbitkan R2 Presigned PUT URL langsung ke R2:
+# R2_ACCOUNT_ID = "<cloudflare-account-id>"
+# R2_BUCKET_NAME = "replay-recordings"
+# Simpan R2_ACCESS_KEY_ID & R2_SECRET_ACCESS_KEY lewat `wrangler secret put`:
+#   wrangler secret put R2_ACCESS_KEY_ID -c workers/wrangler.app.toml
+#   wrangler secret put R2_SECRET_ACCESS_KEY -c workers/wrangler.app.toml
+
+[[d1_databases]]
+binding = "DB"
+database_name = "replay-db"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+migrations_dir = "."
+
+[[r2_buckets]]
+binding = "BUCKET"
+bucket_name = "replay-recordings"
