@@ -6,7 +6,7 @@
   <key>ProgramArguments</key>
   <array>
     <string>/Users/rezafahlevi/.nvm/versions/node/v24.22.1/bin/node</string>
-    <string>/Users/rezafahlevi/Project/test-replay/scripts/share-server.mjs</string>
+    <string>/Users/rezafahlevi/Project/test-replay/scripts/share-server.ts</string>
   </array>
   <key>WorkingDirectory</key><string>/Users/rezafahlevi/Project/test-replay</string>
   <key>RunAtLoad</key><true/>

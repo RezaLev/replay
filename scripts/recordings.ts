@@ -1,0 +1,727 @@
+import { readFile, writeFile, rename, mkdir, access, readdir, rm, stat } from 'node:fs/promises';
+import { createWriteStream } from 'node:fs';
+import type { IncomingMessage } from 'node:http';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { randomBytes, createHash } from 'node:crypto';
+import { errCode, httpError, type ProjectMeta, type ProjectWithRuns, type RunRecord, type RunSummary } from './types.ts';
+
+export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'recordings');
+const ID = /^[a-f0-9]{16}$/;
+const RUN = /^[a-f0-9]{20}$/;
+export const validIds = (projectId?: string, runId?: string) => ID.test(projectId || '') && RUN.test(runId || '');
+export const validProjectId = (projectId?: string) => ID.test(projectId || '');
+
+let libraryCache: { at: number; data: ProjectWithRuns[] | null } = { at: 0, data: null };
+export function invalidateLibrary(): void {
+  libraryCache.at = 0;
+}
+
+export async function library(): Promise<ProjectWithRuns[]> {
+  if (libraryCache.data && Date.now() - libraryCache.at < 1500) return libraryCache.data;
+  const projects: ProjectWithRuns[] = [];
+  for (const id of await readdir(root).catch(() => [] as string[])) {
+    if (!ID.test(id)) continue;
+    try {
+      const project = JSON.parse(await readFile(path.join(root, id, 'project.json'), 'utf8')) as ProjectMeta;
+      const runs: RunSummary[] = [];
+      for (const run of await readdir(path.join(root, id))) {
+        if (!RUN.test(run)) continue;
+        try {
+          const { events, share, ...summary } = JSON.parse(await readFile(path.join(root, id, run, 'run.json'), 'utf8')) as RunRecord;
+          runs.push({
+            ...summary,
+            eventCount: Array.isArray(events) ? events.length : 0,
+            noteCount: summary.annotations ? Object.keys(summary.annotations).length : 0,
+            shareVisibility: share?.visibility === 'public' ? 'public' : 'private',
+            shareExpiresAt: share?.expiresAt || null,
+          });
+        } catch {}
+      }
+      runs.sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
+      const trash: RunSummary[] = [];
+      for (const run of await readdir(path.join(root, '.trash', id)).catch(() => [] as string[])) {
+        if (!RUN.test(run)) continue;
+        try {
+          const { events: _e, share: _s, ...summary } = JSON.parse(await readFile(path.join(root, '.trash', id, run, 'run.json'), 'utf8')) as RunRecord;
+          trash.push({ ...summary, deleted: true });
+        } catch {}
+      }
+      projects.push({ ...project, runs, trash });
+    } catch {}
+  }
+  const sorted = projects.sort((a, b) => a.name.localeCompare(b.name));
+  libraryCache = { at: Date.now(), data: sorted };
+  return sorted;
+}
+
+export async function readRun(projectId: string, runId: string, { trash = false } = {}): Promise<{ record: RunRecord; dir: string }> {
+  const dir = trash ? path.join(root, '.trash', projectId, runId) : path.join(root, projectId, runId);
+  const record = JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8')) as RunRecord;
+  if (record.id !== runId || record.projectId !== projectId) throw httpError(409, 'Identitas rekaman tidak sesuai.');
+  return { record, dir };
+}
+
+export async function writeRun(dir: string, record: RunRecord): Promise<void> {
+  const tmp = path.join(dir, `.run-${process.pid}-${Date.now()}.tmp`);
+  await writeFile(tmp, JSON.stringify(record, null, 2));
+  await rename(tmp, path.join(dir, 'run.json'));
+}
+
+export async function shareBaseUrl(): Promise<string> {
+  let base = '';
+  try {
+    base = (await readFile(path.join(root, '..', '.share-public-url'), 'utf8')).trim();
+  } catch {}
+  if (/^https:\/\/[a-z0-9.-]+\.workers\.dev$/.test(base)) return base;
+  try {
+    const tunnel = JSON.parse(await readFile(path.join(root, '..', '.share-tunnel.json'), 'utf8')) as { url: string; pid: number };
+    if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(tunnel.url) || !Number.isInteger(tunnel.pid)) throw 0;
+    process.kill(tunnel.pid, 0);
+    const ready = await fetch('http://127.0.0.1:20241/ready', { signal: AbortSignal.timeout(2000) });
+    if (!ready.ok) throw 0;
+    return tunnel.url;
+  } catch {
+    throw httpError(503, 'Server berbagi belum terhubung. Jalankan npm run share terlebih dahulu.');
+  }
+}
+
+const PERIODS: Record<string, number | null> = { '1d': 86400000, '7d': 604800000, '30d': 2592000000, never: null };
+export async function createShareLink(record: RunRecord, expiresIn = '7d'): Promise<{ link: string; expiresAt: string | null }> {
+  if (record.archivedAt) throw httpError(409, 'Pulihkan rekaman dari arsip sebelum membagikannya.');
+  if (!Object.hasOwn(PERIODS, expiresIn)) throw httpError(400, 'Masa berlaku tidak valid.');
+  const token = randomBytes(32).toString('base64url');
+  const ttl = PERIODS[expiresIn];
+  record.share = {
+    visibility: 'public',
+    tokenHash: createHash('sha256').update(token).digest('hex'),
+    expiresAt: ttl === null ? null : new Date(Date.now() + ttl).toISOString(),
+  };
+  return { link: `${await shareBaseUrl()}/s/${token}`, expiresAt: record.share.expiresAt };
+}
+
+export async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
+  const tmp = path.join(path.dirname(filePath), `.tmp-${process.pid}-${Date.now()}`);
+  await writeFile(tmp, JSON.stringify(data, null, 2));
+  await rename(tmp, filePath);
+}
+
+function cleanFolderName(name: unknown): string {
+  if (typeof name !== 'string' || !name.trim() || name.trim().length > 100) {
+    throw httpError(400, 'Nama folder wajib diisi dan maksimal 100 karakter.');
+  }
+  return name.trim();
+}
+
+export async function createProject(name: unknown, projectPath: unknown = ''): Promise<ProjectWithRuns> {
+  invalidateLibrary();
+  const cleanName = cleanFolderName(name);
+  const rawPath = typeof projectPath === 'string' ? projectPath.trim() : '';
+  if (rawPath.length > 300) throw httpError(400, 'Path proyek maksimal 300 karakter.');
+  const cleanPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
+  const id = cleanPath ? createHash('sha256').update(cleanPath).digest('hex').slice(0, 16) : randomBytes(8).toString('hex');
+  const dir = path.join(root, id);
+  try {
+    await access(path.join(dir, 'project.json'));
+    throw httpError(409, 'Folder untuk path tersebut sudah ada.');
+  } catch (e) {
+    if (errCode(e) !== 'ENOENT') throw e;
+  }
+  await mkdir(dir, { recursive: true });
+  const project: ProjectMeta = { id, name: cleanName, path: cleanPath };
+  await writeJsonAtomic(path.join(dir, 'project.json'), project);
+  invalidateLibrary();
+  return { ...project, runs: [], trash: [] };
+}
+
+export async function renameProject(projectId: unknown, name: unknown): Promise<ProjectMeta> {
+  invalidateLibrary();
+  if (typeof projectId !== 'string' || !validProjectId(projectId)) throw httpError(400, 'Identitas folder tidak valid.');
+  const cleanName = cleanFolderName(name);
+  const metaPath = path.join(root, projectId, 'project.json');
+  let project: ProjectMeta;
+  try {
+    project = JSON.parse(await readFile(metaPath, 'utf8')) as ProjectMeta;
+  } catch (e) {
+    throw httpError(errCode(e) === 'ENOENT' ? 404 : 400, 'Folder tidak ditemukan.');
+  }
+  project.name = cleanName;
+  await writeJsonAtomic(metaPath, project);
+  invalidateLibrary();
+  return project;
+}
+
+export async function deleteProject(projectId: unknown, destinationId: unknown = ''): Promise<{ ok: true }> {
+  invalidateLibrary();
+  if (typeof projectId !== 'string' || !validProjectId(projectId)) throw httpError(400, 'Identitas folder tidak valid.');
+  const srcDir = path.join(root, projectId);
+  try {
+    await access(path.join(srcDir, 'project.json'));
+  } catch (e) {
+    throw httpError(errCode(e) === 'ENOENT' ? 404 : 400, 'Folder tidak ditemukan.');
+  }
+
+  if (destinationId) {
+    if (typeof destinationId !== 'string' || !validProjectId(destinationId) || destinationId === projectId) {
+      throw httpError(400, 'Pilih folder tujuan yang berbeda.');
+    }
+    try {
+      await access(path.join(root, destinationId, 'project.json'));
+    } catch (e) {
+      throw httpError(errCode(e) === 'ENOENT' ? 404 : 400, 'Folder tujuan tidak ditemukan.');
+    }
+    for (const runId of await readdir(srcDir)) {
+      if (!RUN.test(runId)) continue;
+      const from = path.join(srcDir, runId);
+      const to = path.join(root, destinationId, runId);
+      try {
+        await access(to);
+        throw httpError(409, 'Terdapat rekaman dengan identitas sama di folder tujuan.');
+      } catch (e) {
+        if (errCode(e) !== 'ENOENT') throw e;
+      }
+      const metaPath = path.join(from, 'run.json');
+      try {
+        const record = JSON.parse(await readFile(metaPath, 'utf8')) as RunRecord;
+        const prev = JSON.stringify(record);
+        record.projectId = destinationId;
+        if (record.video) record.video = record.video.replace(`/replay-files/${projectId}/${runId}/`, `/replay-files/${destinationId}/${runId}/`);
+        await writeJsonAtomic(metaPath, record);
+        try {
+          await rename(from, to);
+        } catch (err) {
+          await writeFile(metaPath, prev);
+          throw err;
+        }
+      } catch (err) {
+        if (errCode(err) !== 'ENOENT') throw err;
+        await rename(from, to);
+      }
+    }
+  }
+
+  await rm(srcDir, { recursive: true, force: true });
+  await rm(path.join(root, '.trash', projectId), { recursive: true, force: true });
+  invalidateLibrary();
+  return { ok: true };
+}
+
+export async function emptyTrash(): Promise<{ ok: true }> {
+  invalidateLibrary();
+  const trashRoot = path.join(root, '.trash');
+  for (const id of await readdir(trashRoot).catch(() => [] as string[])) {
+    if (!ID.test(id)) continue;
+    await rm(path.join(trashRoot, id), { recursive: true, force: true });
+  }
+  await rm(trashRoot, { recursive: true, force: true }).catch(() => {});
+  invalidateLibrary();
+  return { ok: true };
+}
+
+export interface ManageRunInput {
+  action?: string;
+  projectId?: string;
+  runId?: string;
+  title?: string;
+  destinationId?: string;
+  expiresIn?: string;
+  index?: number;
+  note?: string;
+}
+
+export async function manageRunAction(input: ManageRunInput): Promise<{ ok: true; link?: string; expiresAt?: string | null }> {
+  invalidateLibrary();
+  const { action, projectId, runId, title, destinationId, expiresIn, index, note } = input;
+  if (action === 'empty-trash') return emptyTrash();
+  if (!validIds(projectId, runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
+
+  const folder = action === 'restore' || action === 'purge' ? path.join(root, '.trash', projectId!, runId!) : path.join(root, projectId!, runId!);
+  const metaPath = path.join(folder, 'run.json');
+  let record: RunRecord;
+  try {
+    record = JSON.parse(await readFile(metaPath, 'utf8')) as RunRecord;
+  } catch (e) {
+    throw httpError(errCode(e) === 'ENOENT' ? 404 : 400, errCode(e) === 'ENOENT' ? 'Rekaman atau folder tidak ditemukan.' : 'Permintaan tidak dapat diselesaikan.');
+  }
+  if (record.id !== runId || record.projectId !== projectId) throw httpError(409, 'Identitas rekaman tidak sesuai.');
+
+  if (action === 'restore') {
+    const destination = path.join(root, projectId!, runId!);
+    try {
+      await access(destination);
+      throw httpError(409, 'Rekaman dengan identitas yang sama sudah ada.');
+    } catch (e) {
+      if (errCode(e) !== 'ENOENT') throw e;
+    }
+    try {
+      await access(path.join(root, projectId!, 'project.json'));
+    } catch (e) {
+      throw httpError(errCode(e) === 'ENOENT' ? 404 : 400, 'Folder proyek asal tidak ditemukan.');
+    }
+    await rename(folder, destination);
+    invalidateLibrary();
+    return { ok: true };
+  }
+  if (action === 'purge' || action === 'delete') {
+    await rm(folder, { recursive: true });
+    invalidateLibrary();
+    return { ok: true };
+  }
+  if (action === 'move') {
+    if (!validProjectId(destinationId) || destinationId === projectId) throw httpError(400, 'Pilih folder tujuan yang berbeda.');
+    try {
+      await access(path.join(root, destinationId!, 'project.json'));
+    } catch (e) {
+      throw httpError(errCode(e) === 'ENOENT' ? 404 : 400, 'Folder tujuan tidak ditemukan.');
+    }
+    const target = path.join(root, destinationId!, runId!);
+    try {
+      await access(target);
+      throw httpError(409, 'Rekaman sudah ada di folder tujuan.');
+    } catch (e) {
+      if (errCode(e) !== 'ENOENT') throw e;
+    }
+    const previous = JSON.stringify(record);
+    record.projectId = destinationId!;
+    if (record.video) record.video = record.video.replace(`/replay-files/${projectId}/${runId}/`, `/replay-files/${destinationId}/${runId}/`);
+    await writeJsonAtomic(metaPath, record);
+    try {
+      await rename(folder, target);
+    } catch (e) {
+      await writeFile(metaPath, previous);
+      throw e;
+    }
+    invalidateLibrary();
+    return { ok: true };
+  }
+
+  let share: { link: string; expiresAt: string | null } | null = null;
+  if (action === 'share-public') {
+    share = await createShareLink(record, expiresIn || '7d');
+  } else if (action === 'share-private') {
+    delete record.share;
+  } else if (action === 'rename') {
+    if (typeof title !== 'string' || !title.trim() || title.trim().length > 200) {
+      throw httpError(400, 'Nama wajib diisi dan maksimal 200 karakter.');
+    }
+    record.title = title.trim();
+  } else if (action === 'archive') {
+    record.archivedAt = new Date().toISOString();
+    delete record.share;
+  } else if (action === 'unarchive') {
+    delete record.archivedAt;
+  } else if (action === 'annotate') {
+    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 9999 || typeof note !== 'string' || note.length > 2000) {
+      throw httpError(400, 'Catatan tidak valid.');
+    }
+    record.annotations ??= {};
+    if (note.trim()) record.annotations[index] = note.trim();
+    else delete record.annotations[index];
+    if (!Object.keys(record.annotations).length) delete record.annotations;
+  } else {
+    throw httpError(400, 'Aksi tidak dikenal.');
+  }
+
+  await writeRun(folder, record);
+  invalidateLibrary();
+  return share ? { ok: true, link: share.link, expiresAt: share.expiresAt } : { ok: true };
+}
+
+async function dirSize(dirPath: string): Promise<number> {
+  let total = 0;
+  for (const entry of await readdir(dirPath, { withFileTypes: true }).catch(() => [])) {
+    const full = path.join(dirPath, entry.name);
+    if (entry.isDirectory()) total += await dirSize(full);
+    else if (entry.isFile()) {
+      const s = await stat(full).catch(() => null);
+      if (s) total += s.size;
+    }
+  }
+  return total;
+}
+
+export interface StorageStats {
+  totalBytes: number;
+  activeBytes: number;
+  trashBytes: number;
+  recordingCount: number;
+  trashCount: number;
+  limitBytes: number;
+  projects: { id: string; name: string; bytes: number; count: number }[];
+}
+
+export async function storageStats(): Promise<StorageStats> {
+  const projects = await library();
+  const perProject: { id: string; name: string; bytes: number; count: number }[] = [];
+  let activeBytes = 0;
+  let recordingCount = 0;
+  let trashCount = 0;
+  for (const p of projects) {
+    const bytes = await dirSize(path.join(root, p.id));
+    activeBytes += bytes;
+    recordingCount += p.runs.length;
+    trashCount += p.trash.length;
+    perProject.push({ id: p.id, name: p.name, bytes, count: p.runs.length });
+  }
+  perProject.sort((a, b) => b.bytes - a.bytes);
+  const trashBytes = await dirSize(path.join(root, '.trash'));
+  return {
+    totalBytes: activeBytes + trashBytes,
+    activeBytes,
+    trashBytes,
+    recordingCount,
+    trashCount,
+    limitBytes: 10 * 1024 * 1024 * 1024,
+    projects: perProject,
+  };
+}
+
+interface RawEventLike {
+  langkah?: string;
+  waktu?: string;
+  timestamp?: string;
+  time?: string;
+  metode?: string;
+  url?: string;
+  status?: number;
+  payload?: unknown;
+  response?: unknown;
+  type?: string;
+  jenis?: string;
+  level?: string;
+  message?: string;
+  pesan?: string;
+}
+
+function summarizeRunFailure(projectName: string, record: RunRecord) {
+  const raw = (Array.isArray(record.events) ? record.events : []) as RawEventLike[];
+  const annotations = record.annotations || {};
+  const steps = raw
+    .filter((e) => typeof e?.langkah === 'string')
+    .map((e, index) => ({
+      index,
+      langkah: e.langkah!,
+      waktu: e.waktu || e.timestamp || e.time || null,
+      ...(annotations[index] ? { note: annotations[index] } : {}),
+    }));
+  const network = raw.filter((e) => e?.metode && e?.url);
+  const failedRequests = network
+    .filter((e) => (e.status ?? 0) >= 400)
+    .map((e) => ({
+      metode: e.metode,
+      url: e.url,
+      status: e.status,
+      waktu: e.waktu || e.timestamp || e.time || null,
+      payload: e.payload ?? null,
+      response: e.response ?? null,
+    }));
+  const consoleLogs = raw.filter((e) => e?.type === 'console' || e?.jenis === 'console');
+  const consoleErrors = consoleLogs
+    .filter((e) => e.level === 'error' || e.level === 'warning')
+    .map((e) => ({
+      level: e.level || 'error',
+      message: e.message || e.pesan || '',
+      waktu: e.waktu || e.timestamp || e.time || null,
+    }));
+  return {
+    projectId: record.projectId,
+    projectName,
+    runId: record.id,
+    title: record.title,
+    status: record.status,
+    startedAt: record.startedAt || null,
+    duration: record.duration ?? null,
+    annotations,
+    steps,
+    failedRequests,
+    consoleErrors,
+    stats: {
+      totalSteps: steps.length,
+      totalNetwork: network.length,
+      failedRequestCount: failedRequests.length,
+      totalConsole: consoleLogs.length,
+      consoleErrorCount: consoleErrors.length,
+    },
+  };
+}
+
+export async function getFailureSummary({
+  projectId,
+  runId,
+  limit = 5,
+}: {
+  projectId?: string;
+  runId?: string;
+  limit?: number;
+} = {}) {
+  const projects = await library();
+  if (projectId && runId) {
+    if (!validIds(projectId, runId)) throw httpError(400, 'projectId/runId tidak valid.');
+    const { record } = await readRun(projectId, runId);
+    const projName = projects.find((p) => p.id === projectId)?.name || '';
+    return summarizeRunFailure(projName, record);
+  }
+  if (projectId && !validProjectId(projectId)) throw httpError(400, 'projectId tidak valid.');
+  const failed = projects
+    .filter((p) => !projectId || p.id === projectId)
+    .flatMap((p) => p.runs.filter((r) => !r.archivedAt && r.status === 'failed').map((r) => ({ project: p, run: r })))
+    .sort((a, b) => (b.run.startedAt || '').localeCompare(a.run.startedAt || ''))
+    .slice(0, Math.min(Math.max(1, limit), 20));
+  const results = [];
+  for (const item of failed) {
+    try {
+      const { record } = await readRun(item.project.id, item.run.id);
+      results.push(summarizeRunFailure(item.project.name, record));
+    } catch {}
+  }
+  return results;
+}
+
+const SECRET_KEY = /password|authorization|token|cookie|secret|api[_-]?key|session/i;
+function scrubUploaded(value: unknown): unknown {
+  if (Array.isArray(value)) return value.slice(0, 2000).map(scrubUploaded);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [k, SECRET_KEY.test(k) ? '[disembunyikan]' : scrubUploaded(v)]),
+    );
+  }
+  if (typeof value === 'string') return value.slice(0, 16384);
+  return value;
+}
+
+interface PendingUpload {
+  tokenHash: string;
+  projectId: string;
+  projectName: string;
+  projectPath: string;
+  runId: string;
+  title: string;
+  reportTitle?: string;
+  status: string;
+  startedAt: string;
+  duration?: number;
+  videoExt: 'webm' | 'mp4' | null;
+  uploaded: boolean;
+  expiresAt: number;
+}
+
+const pendingUploads = new Map<string, PendingUpload>();
+const UPLOAD_TTL_MS = 10 * 60 * 1000;
+const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+
+function pruneUploads(): void {
+  const now = Date.now();
+  for (const [k, v] of pendingUploads) {
+    if (v.expiresAt <= now) pendingUploads.delete(k);
+  }
+  if (pendingUploads.size > 500) pendingUploads.clear();
+}
+
+export interface InitUploadInput {
+  projectId?: string;
+  projectName?: string;
+  projectPath?: string;
+  runId?: string;
+  title?: string;
+  reportTitle?: string;
+  status?: string;
+  startedAt?: string;
+  duration?: number;
+  hasVideo?: boolean;
+  videoExt?: string;
+  baseUrl?: string;
+}
+
+export async function initUpload(input: InitUploadInput) {
+  pruneUploads();
+  const cleanTitle = typeof input.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 200) : '';
+  if (!cleanTitle) throw httpError(400, 'Judul rekaman wajib diisi.');
+
+  let projectId = typeof input.projectId === 'string' && validProjectId(input.projectId) ? input.projectId : '';
+  const rawPath = typeof input.projectPath === 'string' ? input.projectPath.trim().slice(0, 300) : '';
+  const cleanPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
+  const cleanProjectName = typeof input.projectName === 'string' && input.projectName.trim()
+    ? input.projectName.trim().slice(0, 100)
+    : cleanPath ? path.basename(cleanPath) : 'Unggahan';
+
+  if (projectId) {
+    try {
+      await access(path.join(root, projectId, 'project.json'));
+    } catch {
+      if (!input.projectName) throw httpError(404, 'Folder proyek tidak ditemukan.');
+    }
+  } else {
+    const seed = cleanPath || `manual:${cleanProjectName}`;
+    projectId = createHash('sha256').update(seed).digest('hex').slice(0, 16);
+  }
+
+  const runId = typeof input.runId === 'string' && RUN.test(input.runId)
+    ? input.runId
+    : randomBytes(10).toString('hex');
+
+  const hasVideo = input.hasVideo !== false;
+  let videoExt: 'webm' | 'mp4' | null = null;
+  if (hasVideo) {
+    const ext = (input.videoExt || 'webm').toLowerCase().replace(/^\./, '');
+    if (ext !== 'webm' && ext !== 'mp4') throw httpError(400, 'Format video harus webm atau mp4.');
+    videoExt = ext;
+  }
+
+  const status = typeof input.status === 'string' && ['passed', 'failed', 'skipped', 'unknown'].includes(input.status)
+    ? input.status
+    : 'passed';
+  const startedAt = typeof input.startedAt === 'string' && Number.isFinite(Date.parse(input.startedAt))
+    ? input.startedAt
+    : new Date().toISOString();
+  const duration = typeof input.duration === 'number' && Number.isFinite(input.duration) && input.duration >= 0
+    ? input.duration
+    : undefined;
+
+  const uploadToken = randomBytes(32).toString('base64url');
+  const tokenHash = createHash('sha256').update(uploadToken).digest('hex');
+  const expiresAt = Date.now() + UPLOAD_TTL_MS;
+
+  pendingUploads.set(tokenHash, {
+    tokenHash,
+    projectId,
+    projectName: cleanProjectName,
+    projectPath: cleanPath,
+    runId,
+    title: cleanTitle,
+    reportTitle: typeof input.reportTitle === 'string' ? input.reportTitle.trim().slice(0, 200) : undefined,
+    status,
+    startedAt,
+    duration,
+    videoExt,
+    uploaded: !hasVideo,
+    expiresAt,
+  });
+
+  const base = (input.baseUrl || '').replace(/\/+$/, '');
+  return {
+    uploadToken,
+    uploadUrl: hasVideo ? `${base}/api/replay/upload/${uploadToken}` : null,
+    method: hasVideo ? 'PUT' : null,
+    contentType: videoExt === 'mp4' ? 'video/mp4' : videoExt === 'webm' ? 'video/webm' : null,
+    expiresAt: new Date(expiresAt).toISOString(),
+    projectId,
+    runId,
+  };
+}
+
+function getPendingUpload(uploadToken: string): PendingUpload {
+  pruneUploads();
+  if (!/^[A-Za-z0-9_-]{43}$/.test(uploadToken || '')) throw httpError(401, 'Token upload tidak valid atau kedaluwarsa.');
+  const tokenHash = createHash('sha256').update(uploadToken).digest('hex');
+  const entry = pendingUploads.get(tokenHash);
+  if (!entry || entry.expiresAt <= Date.now()) {
+    pendingUploads.delete(tokenHash);
+    throw httpError(401, 'Token upload tidak valid atau kedaluwarsa.');
+  }
+  return entry;
+}
+
+export async function writeUploadedVideo(uploadToken: string, req: IncomingMessage): Promise<{ ok: true; bytes: number }> {
+  const entry = getPendingUpload(uploadToken);
+  if (!entry.videoExt) throw httpError(400, 'Sesi upload ini tidak menerima file video.');
+  const contentLength = Number(req.headers['content-length'] || 0);
+  if (contentLength > MAX_VIDEO_BYTES) throw httpError(413, 'Ukuran video melebihi batas 250 MB.');
+
+  const dir = path.join(root, entry.projectId, entry.runId);
+  await mkdir(dir, { recursive: true });
+  const target = path.join(dir, `video.${entry.videoExt}`);
+  const tmp = path.join(dir, `.video-${process.pid}-${Date.now()}.tmp`);
+
+  let bytes = 0;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const ws = createWriteStream(tmp);
+      let settled = false;
+      const fail = (err: Error) => {
+        if (settled) return;
+        settled = true;
+        ws.destroy();
+        reject(err);
+      };
+      req.on('data', (chunk: Buffer) => {
+        bytes += chunk.length;
+        if (bytes > MAX_VIDEO_BYTES) fail(httpError(413, 'Ukuran video melebihi batas 250 MB.'));
+      });
+      req.on('error', (err) => fail(err));
+      ws.on('error', (err) => fail(err));
+      ws.on('finish', () => {
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      });
+      req.pipe(ws);
+    });
+    if (bytes === 0) throw httpError(400, 'File video kosong.');
+    await rename(tmp, target);
+    entry.uploaded = true;
+    return { ok: true, bytes };
+  } catch (err) {
+    await rm(tmp, { force: true }).catch(() => {});
+    throw err;
+  }
+}
+
+export async function commitUpload(input: {
+  uploadToken?: string;
+  events?: unknown[];
+  videoStart?: string | null;
+  approximate?: boolean;
+}) {
+  const entry = getPendingUpload(String(input.uploadToken || ''));
+  const dir = path.join(root, entry.projectId, entry.runId);
+  if (entry.videoExt) {
+    const videoFile = path.join(dir, `video.${entry.videoExt}`);
+    try {
+      await access(videoFile);
+    } catch {
+      throw httpError(400, 'File video belum diunggah ke uploadUrl.');
+    }
+  }
+
+  const projectDir = path.join(root, entry.projectId);
+  await mkdir(dir, { recursive: true });
+  const projectFile = path.join(projectDir, 'project.json');
+  try {
+    await access(projectFile);
+  } catch {
+    await writeJsonAtomic(projectFile, { id: entry.projectId, name: entry.projectName, path: entry.projectPath });
+  }
+
+  let annotations: Record<string, string> | undefined;
+  try {
+    const prev = JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8')) as RunRecord;
+    if (prev.annotations && typeof prev.annotations === 'object') annotations = prev.annotations;
+  } catch {}
+
+  const events = Array.isArray(input.events) ? (scrubUploaded(input.events) as unknown[]) : [];
+  const record: RunRecord = {
+    id: entry.runId,
+    projectId: entry.projectId,
+    title: entry.title,
+    ...(entry.reportTitle ? { reportTitle: entry.reportTitle } : {}),
+    status: entry.status,
+    startedAt: entry.startedAt,
+    ...(entry.duration !== undefined ? { duration: entry.duration } : {}),
+    approximate: Boolean(input.approximate),
+    videoStart: typeof input.videoStart === 'string' ? input.videoStart : null,
+    video: entry.videoExt ? `/replay-files/${entry.projectId}/${entry.runId}/video.${entry.videoExt}` : null,
+    events,
+    ...(annotations ? { annotations } : {}),
+  };
+
+  await writeRun(dir, record);
+  pendingUploads.delete(entry.tokenHash);
+  invalidateLibrary();
+  return {
+    ok: true,
+    projectId: entry.projectId,
+    runId: entry.runId,
+    url: `/recordings/${entry.projectId}/${entry.runId}`,
+  };
+}

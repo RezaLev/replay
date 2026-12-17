@@ -1,19 +1,34 @@
-import React, { useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
-import Player from './Player.jsx';
+import Player from './Player.tsx';
+import type { ReplayEvent } from './types';
+
+interface SharedRecording {
+  title: string;
+  projectName?: string;
+  reportTitle?: string;
+  status?: string;
+  events?: ReplayEvent[];
+  annotations?: Record<string, string>;
+  hasVideo?: boolean;
+  videoStart?: string | null;
+  approximate?: boolean;
+}
 
 function ShareApp() {
   const token = location.pathname.split('/').pop();
-  const [data, setData] = useState(null);
+  const [data, setData] = useState<SharedRecording | null>(null);
   const [error, setError] = useState('');
   useEffect(() => {
-    fetch(`/api/shared/${token}`).then(r => { if (!r.ok) throw Error('Rekaman tidak tersedia atau tautan sudah tidak aktif.'); return r.json() })
-      .then(setData).catch(e => setError(e.message));
+    fetch(`/api/shared/${token}`)
+      .then(r => { if (!r.ok) throw Error('Rekaman tidak tersedia atau tautan sudah tidak aktif.'); return r.json(); })
+      .then(setData)
+      .catch(e => setError(e instanceof Error ? e.message : 'Rekaman tidak tersedia.'));
   }, [token]);
 
   if (error) return <main className="share-state"><div className="share-card"><span className="share-card-icon">▶</span><h1>Rekaman tidak tersedia</h1><p>{error}</p><small>Tautan mungkin sudah dicabut, kedaluwarsa, atau salah ketik.</small></div></main>;
-  if (!data) return <main className="share-state"><div className="share-card"><span className="spinner"/><p>Memuat rekaman…</p></div></main>;
+  if (!data) return <main className="share-state"><div className="share-card"><span className="spinner" /><p>Memuat rekaman…</p></div></main>;
 
   return <Player
     title={data.title}
@@ -31,4 +46,4 @@ function ShareApp() {
   />;
 }
 
-createRoot(document.getElementById('root')).render(<ShareApp />);
+createRoot(document.getElementById('root')!).render(<ShareApp />);

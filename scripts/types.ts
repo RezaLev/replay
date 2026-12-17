@@ -1,0 +1,72 @@
+export type ApiScope = 'read' | 'write' | 'share';
+
+export interface PublicUser {
+  id: string;
+  email: string;
+}
+
+export interface AuthCredential {
+  user: PublicUser;
+  scopes: ApiScope[];
+  keyId?: string;
+  via: 'key' | 'session';
+}
+
+export interface ShareRecord {
+  visibility: 'public' | 'private';
+  tokenHash: string;
+  expiresAt: string | null;
+}
+
+export interface RunRecord {
+  id: string;
+  projectId: string;
+  title: string;
+  reportTitle?: string;
+  status: string;
+  startedAt?: string;
+  duration?: number;
+  approximate?: boolean;
+  videoStart?: string | null;
+  video?: string | null;
+  events?: unknown[];
+  annotations?: Record<string, string>;
+  archivedAt?: string;
+  share?: ShareRecord;
+}
+
+export interface RunSummary extends Omit<RunRecord, 'events' | 'share'> {
+  eventCount?: number;
+  noteCount?: number;
+  shareVisibility?: 'public' | 'private';
+  shareExpiresAt?: string | null;
+  deleted?: boolean;
+}
+
+export interface ProjectMeta {
+  id: string;
+  name: string;
+  path: string;
+}
+
+export interface ProjectWithRuns extends ProjectMeta {
+  runs: RunSummary[];
+  trash: RunSummary[];
+}
+
+export interface HttpError extends Error {
+  status?: number;
+  code?: string;
+}
+
+export function httpError(status: number, message: string): HttpError {
+  return Object.assign(new Error(message), { status });
+}
+
+export function errCode(err: unknown): string | undefined {
+  return (err as { code?: string } | null)?.code;
+}
+
+export function errStatus(err: unknown): number | undefined {
+  return (err as { status?: number } | null)?.status;
+}

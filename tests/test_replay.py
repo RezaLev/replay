@@ -91,12 +91,17 @@ class CollectTest(unittest.TestCase):
             self.assertTrue(meta['video'].endswith('video.webm'))
             self.assertTrue((run_dirs[0] / 'video.webm').exists())
             self.assertTrue(meta['videoStart'])
-            # simulate user annotation then recollect
+            # simulate user annotation and custom folder rename then recollect
             meta['annotations'] = {'0': 'perhatian di sini'}
             (run_dirs[0] / 'run.json').write_text(json.dumps(meta))
+            proj_file = run_dirs[0].parent / 'project.json'
+            proj_data = json.loads(proj_file.read_text())
+            proj_data['name'] = 'Folder Kustom'
+            proj_file.write_text(json.dumps(proj_data))
             collect.collect(report_path, project, 'Judul', root=root)
             meta2 = json.loads((run_dirs[0] / 'run.json').read_text())
             self.assertEqual(meta2['annotations'], {'0': 'perhatian di sini'})
+            self.assertEqual(json.loads(proj_file.read_text())['name'], 'Folder Kustom')
 
 
 if __name__ == '__main__':

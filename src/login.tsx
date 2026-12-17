@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './style.css';
 
 function Login() {
-  const [status, setStatus] = useState('loading');
+  const [status, setStatus] = useState<'loading' | 'ready'>('loading');
   const [setup, setSetup] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -21,7 +21,7 @@ function Login() {
       .catch(() => setStatus('ready'));
   }, []);
 
-  async function submit(e) {
+  async function submit(e: React.FormEvent) {
     e.preventDefault();
     setPending(true); setError('');
     try {
@@ -32,8 +32,11 @@ function Login() {
       const d = await r.json();
       if (!r.ok) throw Error(d.error || 'Permintaan gagal.');
       location.href = '/';
-    } catch (err) { setError(err.message || 'Permintaan gagal.'); }
-    finally { setPending(false); }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Permintaan gagal.');
+    } finally {
+      setPending(false);
+    }
   }
 
   if (status === 'loading') return <div className="auth-wrap"><div className="auth-card"><span className="spinner" /></div></div>;
@@ -51,4 +54,4 @@ function Login() {
   </div>;
 }
 
-createRoot(document.getElementById('root')).render(<Login />);
+createRoot(document.getElementById('root')!).render(<Login />);

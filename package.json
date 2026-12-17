@@ -6,8 +6,9 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "preview": "vite preview",
-    "share": "node scripts/start-share.mjs",
+    "share": "node scripts/start-share.ts",
     "test": "python3 -m unittest discover -s tests -v"
   },
   "dependencies": {
@@ -15,6 +16,10 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "typescript": "^7.0.2",
     "vite": "^6.4.1"
   }
 }

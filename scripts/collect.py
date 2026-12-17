@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Copy sanitized Playwright report data into the local Replay library."""
-import base64, hashlib, json, os, re, shutil, sys, zipfile
+import base64, hashlib, json, os, re, shutil, sys, urllib.error, urllib.request, zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from trace_capture import capture
@@ -48,11 +48,46 @@ def read_trace(attempt, evidence):
             except (OSError, ValueError, KeyError, zipfile.BadZipFile): pass
     return None
 
+def upload_remote(base_url, api_key, project_meta, meta, video_path):
+    base = base_url.rstrip('/')
+    headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
+    ext = video_path.suffix.lstrip('.').lower() if video_path else None
+    init_body = json.dumps({
+        'projectName': project_meta['name'], 'projectPath': project_meta['path'],
+        'runId': meta['id'], 'title': meta['title'], 'reportTitle': meta.get('reportTitle'),
+        'status': meta.get('status'), 'startedAt': meta.get('startedAt'), 'duration': meta.get('duration'),
+        'hasVideo': bool(video_path), 'videoExt': ext or 'webm',
+    }).encode()
+    req = urllib.request.Request(f'{base}/api/replay/upload/init', data=init_body, headers=headers, method='POST')
+    with urllib.request.urlopen(req, timeout=30) as resp:
+        init_res = json.loads(resp.read().decode())
+    if video_path and init_res.get('uploadUrl'):
+        put_headers = {'Content-Type': init_res.get('contentType') or ('video/mp4' if ext == 'mp4' else 'video/webm')}
+        put_req = urllib.request.Request(init_res['uploadUrl'], data=video_path.read_bytes(), headers=put_headers, method='PUT')
+        with urllib.request.urlopen(put_req, timeout=120) as _:
+            pass
+    commit_body = json.dumps({
+        'uploadToken': init_res['uploadToken'],
+        'events': meta.get('events', []),
+        'videoStart': meta.get('videoStart'),
+        'approximate': meta.get('approximate', False),
+    }).encode()
+    c_req = urllib.request.Request(f'{base}/api/replay/upload/commit', data=commit_body, headers=headers, method='POST')
+    with urllib.request.urlopen(c_req, timeout=30) as _:
+        pass
+
 def collect(report, project, title, root=None):
     data = json.loads(report.read_text()); evidence = report.parent.resolve(); project = project.resolve()
     root = Path(root) if root else Path(__file__).resolve().parents[1] / 'recordings'; project_id = hashlib.sha256(str(project).encode()).hexdigest()[:16]
     runs = root / project_id; runs.mkdir(parents=True, exist_ok=True)
-    (runs / 'project.json').write_text(json.dumps({'id':project_id,'name':project.name,'path':str(project)}, ensure_ascii=False))
+    project_meta = {'id': project_id, 'name': project.name, 'path': str(project)}
+    try:
+        prev_proj = json.loads((runs / 'project.json').read_text())
+        if isinstance(prev_proj.get('name'), str) and prev_proj['name'].strip():
+            project_meta['name'] = prev_proj['name'].strip()
+    except (OSError, ValueError):
+        pass
+    (runs / 'project.json').write_text(json.dumps(project_meta, ensure_ascii=False))
     count=0
     for suite in data.get('suites', []):
       for name, test in walk(suite):
@@ -77,6 +112,12 @@ def collect(report, project, title, root=None):
         meta={'id':run_id,'projectId':project_id,'title':name,'reportTitle':title,'status':attempt.get('status','unknown'),'startedAt':attempt.get('startTime'),'duration':attempt.get('duration'),'approximate':inferred,'videoStart':trace.get('videoStart') if trace else None,'video':f'/replay-files/{project_id}/{run_id}/{video}' if video else None,'events':events}
         if annotations:meta['annotations']=annotations
         (folder/'run.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2)); count+=1
+        remote_url, remote_key = os.environ.get('REPLAY_URL'), os.environ.get('REPLAY_API_KEY')
+        if remote_url and remote_key:
+            try:
+                upload_remote(remote_url, remote_key, project_meta, meta, folder / video if video else None)
+            except (OSError, urllib.error.URLError, ValueError, KeyError) as err:
+                print(f'Replay: gagal unggah ke {remote_url} ({err}); tersimpan lokal.', file=sys.stderr)
     return count
 if __name__=='__main__':
     try: print(f'Replay: {collect(Path(sys.argv[1]).resolve(),Path(sys.argv[2]),sys.argv[3])} rekaman disimpan',file=sys.stderr)

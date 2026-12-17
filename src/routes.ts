@@ -1,0 +1,30 @@
+export type LibraryTab = 'recordings' | 'archive' | 'trash';
+
+export type AppRoute =
+  | { view: 'library'; tab: LibraryTab; folderId: string | null }
+  | { view: 'settings' }
+  | { view: 'player'; projectId: string; runId: string }
+  | { view: 'demo' };
+
+export function parseRoute(pathname: string): AppRoute {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
+  if (path === '/settings') return { view: 'settings' };
+  if (path === '/archive') return { view: 'library', tab: 'archive', folderId: null };
+  if (path === '/trash') return { view: 'library', tab: 'trash', folderId: null };
+  if (path === '/demo') return { view: 'demo' };
+  const folder = path.match(/^\/folders\/([a-f0-9]{16})$/);
+  if (folder) return { view: 'library', tab: 'recordings', folderId: folder[1] };
+  const rec = path.match(/^\/recordings\/([a-f0-9]{16})\/([a-f0-9]{20})$/);
+  if (rec) return { view: 'player', projectId: rec[1], runId: rec[2] };
+  return { view: 'library', tab: 'recordings', folderId: null };
+}
+
+export function routePath(route: AppRoute): string {
+  if (route.view === 'settings') return '/settings';
+  if (route.view === 'demo') return '/demo';
+  if (route.view === 'player') return `/recordings/${route.projectId}/${route.runId}`;
+  if (route.folderId) return `/folders/${route.folderId}`;
+  if (route.tab === 'archive') return '/archive';
+  if (route.tab === 'trash') return '/trash';
+  return '/';
+}

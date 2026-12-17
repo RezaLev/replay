@@ -117,20 +117,30 @@ sama bentuknya, sehingga kode API tidak berubah saat migrasi.
 1. **Skema D1** — `users`, `sessions`, `api_keys`, `projects`, `runs`,
    `shares` (tokenHash sha256 — kompatibel dengan data lama), `trash`.
    Events JSON tetap di R2 (limit row D1 2 MB).
-2. **Worker `replay-app`** — port endpoint `/api/replay/*`, `/api/auth/*`,
-   `/mcp` dari server lokal; static assets `dist/`; auth session+key.
+2. **Worker `replay-app`** — port endpoint `/api/replay/*` (termasuk
+   `/api/replay/projects/action` & `empty-trash`), `/api/auth/*` (termasuk
+   `/api/auth/password`), `/mcp` dari `vite.config.ts` & `scripts/*.ts`;
+   static assets `dist/`; auth session+key.
 3. **Worker `replay-share`** — port `lookup()`/`redact()`/rate limit
-   `share-server.mjs` ke `/s/`, `/api/shared/`, `/video/` (publik,
+   `share-server.ts` ke `/s/`, `/api/shared/`, `/video/` (publik,
    tanpa auth — token 256-bit tetap satu-satunya kunci).
-4. **Migrasi data** — `scripts/migrate-to-r2.mjs`: upload `recordings/`
+4. **Migrasi data** — `scripts/migrate-to-r2.ts`: upload `recordings/`
    → R2 (layout `recordings/<project>/<run>/…`) + isi index D1 +
    `data/auth.json` → tabel auth.
-5. **Deploy SPA** — `dist/` via Workers Static Assets.
+5. **Deploy SPA** — `dist/` via Workers Static Assets dengan SPA fallback
+   ke `index.html` untuk route `/`, `/archive`, `/trash`, `/settings`,
+   `/demo`, `/folders/*`, `/recordings/*` (tetap melayani `/login.html`
+   dan mengecualikan `/api/*`, `/mcp`, `/replay-files/*`).
 6. **Opsional** — Cloudflare Access di depan `replay-app` sebagai lapis
    kedua (gratis ≤50 user).
-7. **`collect.py`** — upload run baru ke R2 via S3-compatible API
-   (env `R2_ACCESS_KEY_ID`/`R2_SECRET_ACCESS_KEY`, tidak di-commit);
-   mode lokal tetap jalan tanpa upload.
+7. **`collect.py` & MCP upload** — upload lewat API Key `rk_…` (scope
+   `write`) via `POST /api/replay/upload/init` / MCP `request_upload`:
+   Worker menerbitkan **R2 Presigned PUT URL** sekali pakai (10 menit, 1
+   objek saja — tanpa membocorkan `R2_ACCESS_KEY_ID`/`SECRET` permanen dan
+   **nol bandwidth video melewati Worker**), lalu agent `PUT` video langsung
+   ke R2 dan panggil `commit` (`POST /api/replay/upload/commit` / MCP
+   `commit_recording`) untuk menulis `run.json` ke R2 + index D1. Mode lokal
+   tetap berjalan jika `REPLAY_URL`/`REPLAY_API_KEY` tidak diset.
 8. **Cleanup** — nonaktifkan launchd share-server + tunnel setelah
    verifikasi e2e; update README (mode hosted vs lokal).
 

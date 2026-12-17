@@ -1,0 +1,266 @@
+import { useEffect, useRef, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import demoEvents from './demo-data.json';
+import './style.css';
+import Library from './Library.tsx';
+import Player, { type PlayerProps } from './Player.tsx';
+import Settings from './Settings.tsx';
+import Sidebar from './Sidebar.tsx';
+import FolderDialog from './FolderDialog.tsx';
+import Toast, { type ToastMessage } from './Toast.tsx';
+import { parseRoute, routePath, type AppRoute } from './routes.ts';
+import type { AuthUser, FolderModalTarget, Project, ReplayEvent, RunSummary } from './types';
+
+interface ActiveRecording extends PlayerProps {
+  meta?: { projectId: string; runId: string };
+}
+
+const demoRecording: ActiveRecording = {
+  title: 'CRUD pengguna',
+  subtitle: 'Rekaman contoh · 16 Desember 2026',
+  status: 'passed',
+  demo: true,
+  projectPill: 'Contoh',
+  savedLabel: 'Rekaman contoh',
+  events: demoEvents as ReplayEvent[],
+  videoSrc: '/assets/demo.webm',
+  videoStart: null,
+  approximate: true,
+};
+
+function App() {
+  const [route, setRoute] = useState<AppRoute>(() => parseRoute(location.pathname));
+  const [authUser, setAuthUser] = useState<AuthUser | null | undefined>(undefined);
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryError, setLibraryError] = useState('');
+  const [recording, setRecording] = useState<ActiveRecording | null>(null);
+  const [recordingLoading, setRecordingLoading] = useState(false);
+  const [recordingError, setRecordingError] = useState('');
+  const [folderModal, setFolderModal] = useState<FolderModalTarget | null>(null);
+  const [toast, setToast] = useState<ToastMessage | null>(null);
+  const toastTimer = useRef<number | null>(null);
+
+  function showToast(text: string, tone: 'ok' | 'error' = 'ok') {
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    setToast({ id: Date.now(), text, tone });
+    toastTimer.current = window.setTimeout(() => setToast(null), 3000);
+  }
+
+  function navigate(next: AppRoute, { replace = false } = {}) {
+    const nextPath = routePath(next);
+    if (location.pathname !== nextPath || location.hash) {
+      history[replace ? 'replaceState' : 'pushState'](null, '', nextPath);
+    }
+    setRoute(next);
+  }
+
+  async function refreshProjects() {
+    setLibraryError('');
+    setLibraryLoading(true);
+    try {
+      const r = await fetch('/api/replay/projects');
+      if (!r.ok) throw Error();
+      setProjects(await r.json());
+    } catch {
+      setLibraryError('Daftar rekaman tidak tersedia. Jalankan Replay dengan npm run dev.');
+    } finally {
+      setLibraryLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    const onPop = () => setRoute(parseRoute(location.pathname));
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
+
+  useEffect(() => {
+    fetch('/api/auth/me').then(r => r.ok ? r.json() : Promise.reject())
+      .then(d => { setAuthUser(d.user); refreshProjects(); })
+      .catch(() => { location.href = '/login.html'; });
+  }, []);
+
+  useEffect(() => {
+    if (route.view === 'demo') {
+      setRecording(demoRecording);
+      setRecordingLoading(false);
+      setRecordingError('');
+      return;
+    }
+    if (route.view !== 'player') {
+      setRecording(null);
+      setRecordingLoading(false);
+      setRecordingError('');
+      return;
+    }
+    const { projectId, runId } = route;
+    if (recording?.meta?.projectId === projectId && recording?.meta?.runId === runId) return;
+    let cancelled = false;
+    setRecordingLoading(true);
+    setRecordingError('');
+    fetch(`/replay-files/${projectId}/${runId}/run.json`)
+      .then(r => { if (!r.ok) throw Error(); return r.json(); })
+      .then(data => {
+        if (cancelled) return;
+        const proj = projects.find(p => p.id === projectId);
+        setRecording({
+          title: data.title,
+          subtitle: `${proj?.name ? `${proj.name} · ` : ''}${data.reportTitle || 'Hasil pengujian'}`,
+          status: data.status,
+          demo: false,
+          projectPill: proj?.name || '',
+          savedLabel: 'Berkas lokal',
+          events: data.events || [],
+          annotations: data.annotations || {},
+          meta: { projectId, runId },
+          videoSrc: data.video,
+          videoStart: data.videoStart || null,
+          approximate: !!data.approximate,
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRecording(null);
+          setRecordingError('Rekaman tidak ditemukan atau gagal dibuka.');
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setRecordingLoading(false);
+      });
+    return () => { cancelled = true; };
+  }, [route]);
+
+  useEffect(() => {
+    if (route.view !== 'player' || !recording?.meta || recording.projectPill) return;
+    const proj = projects.find(p => p.id === recording.meta?.projectId);
+    if (!proj) return;
+    setRecording(r => r ? {
+      ...r,
+      projectPill: proj.name,
+      subtitle: r.subtitle.startsWith(proj.name) ? r.subtitle : `${proj.name} · ${r.subtitle}`,
+    } : r);
+  }, [projects, route, recording]);
+
+  useEffect(() => {
+    if (route.view === 'settings') document.title = 'Replay — Profil & pengaturan';
+    else if (route.view === 'demo') document.title = 'Replay — Contoh rekaman';
+    else if (route.view === 'player') document.title = recording ? `Replay — ${recording.title}` : 'Replay — Rekaman';
+    else if (route.folderId) {
+      const p = projects.find(x => x.id === route.folderId);
+      document.title = p ? `Replay — ${p.name}` : 'Replay — Folder';
+    } else if (route.tab === 'archive') document.title = 'Replay — Arsip';
+    else if (route.tab === 'trash') document.title = 'Replay — Tempat sampah';
+    else document.title = 'Replay — Semua rekaman';
+  }, [route, projects, recording]);
+
+  const openRun = (project: Project, run: RunSummary) => {
+    navigate({ view: 'player', projectId: project.id, runId: run.id });
+  };
+
+  const showDemo = () => {
+    navigate({ view: 'demo' });
+  };
+
+  async function annotate(index: number, note: string, meta: { projectId: string; runId: string }) {
+    const res = await fetch('/api/replay/recordings/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'annotate', projectId: meta.projectId, runId: meta.runId, index, note }),
+    });
+    const result = await res.json();
+    if (!res.ok) throw Error(result.error || 'Catatan gagal disimpan.');
+    setRecording(r => {
+      if (!r) return r;
+      const a = { ...(r.annotations || {}) };
+      if (note.trim()) a[index] = note.trim(); else delete a[index];
+      return { ...r, annotations: a };
+    });
+    if (note.trim()) showToast('Catatan disimpan.');
+    else showToast('Catatan dihapus.');
+  }
+
+  async function logout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    location.href = '/login.html';
+  }
+
+  async function onFolderDone(action: FolderModalTarget['action'], data: { project?: Project }, project?: Project) {
+    if (action === 'create' && data.project?.id) {
+      navigate({ view: 'library', tab: 'recordings', folderId: data.project.id });
+      await refreshProjects();
+      showToast('Folder dibuat.');
+      return;
+    }
+    if (action === 'delete' && ((route.view === 'library' && route.folderId === project?.id) || (route.view === 'player' && route.projectId === project?.id))) {
+      navigate({ view: 'library', tab: 'recordings', folderId: null }, { replace: true });
+    }
+    await refreshProjects();
+    showToast(action === 'rename' ? 'Nama folder diperbarui.' : 'Folder dihapus.');
+  }
+
+  if (authUser === undefined) return null;
+
+  const activeFolderId = route.view === 'library' ? route.folderId : route.view === 'player' ? route.projectId : null;
+  const sidebarProps = {
+    projects,
+    onSelect: (p: Project) => navigate({ view: 'library', tab: 'recordings', folderId: p.id }),
+    onShowAll: () => navigate({ view: 'library', tab: 'recordings', folderId: null }),
+    onSettings: () => navigate({ view: 'settings' }),
+    onLogout: logout,
+    onAddFolder: () => setFolderModal({ action: 'create' }),
+    onFolderAction: (action: 'rename' | 'delete', project: Project) => setFolderModal({ action, project }),
+    user: authUser,
+  };
+
+  return <>
+    {route.view === 'library' && (
+      <Library
+        projects={projects}
+        loading={libraryLoading}
+        error={libraryError}
+        onRefresh={refreshProjects}
+        onOpen={openRun}
+        onDemo={showDemo}
+        onSettings={sidebarProps.onSettings}
+        onLogout={logout}
+        onAddFolder={sidebarProps.onAddFolder}
+        onFolderAction={sidebarProps.onFolderAction}
+        onNotify={showToast}
+        user={authUser}
+        tab={route.tab}
+        folderId={route.folderId}
+        onTabChange={(tab) => navigate({ view: 'library', tab, folderId: null })}
+        onFolderChange={(folderId) => navigate({ view: 'library', tab: 'recordings', folderId })}
+      />
+    )}
+    {route.view === 'settings' && (
+      <div className="library-app">
+        <Sidebar {...sidebarProps} selected={null} settingsActive />
+        <Settings user={authUser} onNotify={showToast} />
+      </div>
+    )}
+    {(route.view === 'player' || route.view === 'demo') && (
+      <div className="library-app">
+        <Sidebar {...sidebarProps} homeActive={false} selected={projects.find(p => p.id === activeFolderId) || null} />
+        <div className="player-col">
+          {recordingLoading ? (
+            <main className="library-main"><div className="library-state"><span className="spinner" /> Memuat rekaman…</div></main>
+          ) : recordingError || !recording ? (
+            <main className="library-main"><div className="library-state"><strong>Rekaman tidak ditemukan</strong><p>{recordingError || 'Rekaman tidak tersedia.'}</p><button className="button secondary" onClick={() => navigate({ view: 'library', tab: 'recordings', folderId: null })}>Kembali ke semua rekaman</button></div></main>
+          ) : (
+            <Player
+              {...recording}
+              onAnnotate={recording.demo || !recording.meta ? null : (i, n) => annotate(i, n, recording.meta!)}
+              onBack={() => navigate({ view: 'library', tab: 'recordings', folderId: activeFolderId })}
+            />
+          )}
+        </div>
+      </div>
+    )}
+    {folderModal && <FolderDialog key={`${folderModal.action}-${folderModal.project?.id || 'new'}`} target={folderModal} projects={projects} onClose={() => setFolderModal(null)} onDone={onFolderDone} />}
+    <Toast toast={toast} />
+  </>;
+}
+
+createRoot(document.getElementById('root')!).render(<App />);

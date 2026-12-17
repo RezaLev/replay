@@ -1,0 +1,396 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import {
+  library,
+  readRun,
+  createProject,
+  renameProject,
+  deleteProject,
+  manageRunAction,
+  storageStats,
+  getFailureSummary,
+  initUpload,
+  commitUpload,
+  validIds,
+} from './recordings.ts';
+import { httpError, type ApiScope, type AuthCredential, type ProjectWithRuns } from './types.ts';
+
+const SUPPORTED_PROTOCOLS = new Set(['2025-03-26', '2024-11-05']);
+const DEFAULT_PROTOCOL = '2025-03-26';
+
+const SCOPES: Record<string, ApiScope> = {
+  list_projects: 'read',
+  list_recordings: 'read',
+  get_recording: 'read',
+  get_failure_summary: 'read',
+  get_storage_stats: 'read',
+  get_share_link: 'share',
+  add_annotation: 'write',
+  manage_recording: 'write',
+  manage_folder: 'write',
+  request_upload: 'write',
+  commit_recording: 'write',
+};
+
+const TOOLS = [
+  {
+    name: 'list_projects',
+    description: 'Daftar semua folder proyek dan ringkasan rekamannya.',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: 'list_recordings',
+    description: 'Daftar rekaman lintas proyek dengan filter proyek, status, kata kunci, dan arsip.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string', description: 'Filter per project id (16 hex)' },
+        status: { type: 'string', enum: ['passed', 'failed', 'skipped'] },
+        query: { type: 'string', description: 'Cari berdasarkan judul rekaman atau nama/path proyek' },
+        includeArchived: { type: 'boolean', default: false },
+        limit: { type: 'integer', minimum: 1, maximum: 200, default: 50 },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: 'get_recording',
+    description: 'Ambil detail satu rekaman (set includeEvents=false untuk metadata & catatan saja tanpa seluruh event).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        runId: { type: 'string' },
+        includeEvents: { type: 'boolean', default: true },
+      },
+      required: ['projectId', 'runId'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: 'get_failure_summary',
+    description: 'Ambil ringkasan debugging ringkas (langkah, request 4xx/5xx, dan console error/warning) untuk satu rekaman atau rekaman gagal terbaru.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string', description: 'Opsional: 16 hex projectId' },
+        runId: { type: 'string', description: 'Opsional: 20 hex runId (wajib disertai projectId)' },
+        limit: { type: 'integer', minimum: 1, maximum: 20, default: 5 },
+      },
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: 'get_storage_stats',
+    description: 'Lihat pemakaian penyimpanan total dan per folder (dibandingkan batas 10 GB R2 free tier).',
+    inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, destructiveHint: false },
+  },
+  {
+    name: 'get_share_link',
+    description: 'Buat atau perbarui tautan publik untuk sebuah rekaman dan kembalikan URL-nya.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        runId: { type: 'string' },
+        expiresIn: { type: 'string', enum: ['1d', '7d', '30d', 'never'], default: '7d' },
+      },
+      required: ['projectId', 'runId'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'add_annotation',
+    description: 'Pasang atau perbarui catatan pada satu langkah rekaman (kosongkan note untuk menghapus).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string' },
+        runId: { type: 'string' },
+        index: { type: 'integer', minimum: 0, maximum: 9999 },
+        note: { type: 'string', maxLength: 2000 },
+      },
+      required: ['projectId', 'runId', 'index', 'note'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'manage_recording',
+    description: 'Kelola rekaman: rename, move ke folder lain, archive/unarchive, delete permanen, atau revoke-share.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['rename', 'move', 'archive', 'unarchive', 'delete', 'revoke-share'] },
+        projectId: { type: 'string' },
+        runId: { type: 'string' },
+        title: { type: 'string', maxLength: 200, description: 'Wajib untuk action=rename' },
+        destinationId: { type: 'string', description: 'Wajib untuk action=move (16 hex projectId)' },
+      },
+      required: ['action', 'projectId', 'runId'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
+    name: 'manage_folder',
+    description: 'Kelola folder proyek: create folder baru, rename, atau delete (opsional pindahkan rekaman ke destinationId dulu).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        action: { type: 'string', enum: ['create', 'rename', 'delete'] },
+        projectId: { type: 'string', description: 'Wajib untuk rename/delete' },
+        name: { type: 'string', maxLength: 100, description: 'Wajib untuk create/rename' },
+        path: { type: 'string', maxLength: 300, description: 'Opsional untuk create' },
+        destinationId: { type: 'string', description: 'Opsional untuk delete: pindahkan rekaman aktif ke folder ini' },
+      },
+      required: ['action'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true },
+  },
+  {
+    name: 'request_upload',
+    description: 'Minta URL upload sementara sekali pakai (berlaku 10 menit) untuk mengunggah video rekaman langsung tanpa membebani server utama. Wajib API key scope write.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', maxLength: 200 },
+        projectId: { type: 'string', description: 'Opsional: 16 hex projectId yang sudah ada' },
+        projectName: { type: 'string', maxLength: 100, description: 'Nama folder jika projectId tidak diisi' },
+        projectPath: { type: 'string', maxLength: 300, description: 'Opsional: path direktori proyek' },
+        reportTitle: { type: 'string', maxLength: 200 },
+        status: { type: 'string', enum: ['passed', 'failed', 'skipped', 'unknown'], default: 'passed' },
+        startedAt: { type: 'string', description: 'ISO timestamp mulai pengujian' },
+        duration: { type: 'number', minimum: 0 },
+        hasVideo: { type: 'boolean', default: true },
+        videoExt: { type: 'string', enum: ['webm', 'mp4'], default: 'webm' },
+      },
+      required: ['title'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+  {
+    name: 'commit_recording',
+    description: 'Finalisasi rekaman setelah video selesai di-PUT ke uploadUrl (mengirim events timeline/network/console untuk disimpan).',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        uploadToken: { type: 'string' },
+        events: { type: 'array', items: { type: 'object' } },
+        videoStart: { type: ['string', 'null'] },
+        approximate: { type: 'boolean', default: false },
+      },
+      required: ['uploadToken'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
+];
+
+function flatRuns(projects: ProjectWithRuns[]) {
+  return projects.flatMap((p) => p.runs.filter((r) => !r.deleted).map((r) => ({ projectName: p.name, projectPath: p.path, ...r })));
+}
+
+async function callTool(name: string, args: Record<string, unknown> = {}, cred: AuthCredential, baseUrl = ''): Promise<unknown> {
+  const need = SCOPES[name];
+  if (need && cred.via === 'key' && !cred.scopes.includes(need)) throw httpError(403, 'API key tidak memiliki scope yang diperlukan.');
+  switch (name) {
+    case 'list_projects':
+      return library();
+    case 'list_recordings': {
+      const projectId = args.projectId as string | undefined;
+      const status = args.status as string | undefined;
+      const query = typeof args.query === 'string' ? args.query.trim().toLowerCase() : '';
+      const includeArchived = Boolean(args.includeArchived);
+      const limit = typeof args.limit === 'number' ? args.limit : 50;
+      if (projectId && !/^[a-f0-9]{16}$/.test(projectId)) throw httpError(400, 'projectId tidak valid.');
+      if (status && !['passed', 'failed', 'skipped'].includes(status)) throw httpError(400, 'status tidak valid.');
+      let runs = flatRuns(await library());
+      if (!includeArchived) runs = runs.filter((r) => !r.archivedAt);
+      if (projectId) runs = runs.filter((r) => r.projectId === projectId);
+      if (status) runs = runs.filter((r) => r.status === status);
+      if (query) runs = runs.filter((r) => `${r.projectName} ${r.projectPath} ${r.title}`.toLowerCase().includes(query));
+      return runs.slice(0, Math.min(Math.max(1, limit), 200));
+    }
+    case 'get_recording': {
+      const projectId = String(args.projectId || '');
+      const runId = String(args.runId || '');
+      if (!validIds(projectId, runId)) throw httpError(400, 'projectId/runId tidak valid.');
+      const { record } = await readRun(projectId, runId);
+      if (args.includeEvents === false) {
+        const { events, ...rest } = record;
+        return { ...rest, eventCount: Array.isArray(events) ? events.length : 0 };
+      }
+      return record;
+    }
+    case 'get_failure_summary':
+      return getFailureSummary({
+        projectId: typeof args.projectId === 'string' ? args.projectId : undefined,
+        runId: typeof args.runId === 'string' ? args.runId : undefined,
+        limit: typeof args.limit === 'number' ? args.limit : 5,
+      });
+    case 'get_storage_stats':
+      return storageStats();
+    case 'get_share_link': {
+      const projectId = String(args.projectId || '');
+      const runId = String(args.runId || '');
+      const expiresIn = typeof args.expiresIn === 'string' ? args.expiresIn : '7d';
+      const result = await manageRunAction({ action: 'share-public', projectId, runId, expiresIn });
+      return { link: result.link, expiresAt: result.expiresAt ?? null, projectId, runId };
+    }
+    case 'add_annotation': {
+      const projectId = String(args.projectId || '');
+      const runId = String(args.runId || '');
+      await manageRunAction({
+        action: 'annotate',
+        projectId,
+        runId,
+        index: args.index as number | undefined,
+        note: args.note as string | undefined,
+      });
+      const { record } = await readRun(projectId, runId);
+      return { ok: true, annotations: record.annotations || {} };
+    }
+    case 'manage_recording': {
+      const action = typeof args.action === 'string' ? args.action : '';
+      if (action === 'revoke-share' && cred.via === 'key' && !cred.scopes.includes('share')) {
+        throw httpError(403, 'API key tidak memiliki scope yang diperlukan.');
+      }
+      const mapped = action === 'revoke-share' ? 'share-private' : action;
+      if (!['rename', 'move', 'archive', 'unarchive', 'delete', 'share-private'].includes(mapped)) {
+        throw httpError(400, 'Aksi rekaman tidak valid.');
+      }
+      return manageRunAction({
+        action: mapped,
+        projectId: typeof args.projectId === 'string' ? args.projectId : undefined,
+        runId: typeof args.runId === 'string' ? args.runId : undefined,
+        title: typeof args.title === 'string' ? args.title : undefined,
+        destinationId: typeof args.destinationId === 'string' ? args.destinationId : undefined,
+      });
+    }
+    case 'manage_folder': {
+      const action = args.action;
+      if (action === 'create') return { ok: true, project: await createProject(args.name, args.path) };
+      if (action === 'rename') return { ok: true, project: await renameProject(args.projectId, args.name) };
+      if (action === 'delete') return deleteProject(args.projectId, args.destinationId);
+      throw httpError(400, 'Aksi folder tidak valid.');
+    }
+    case 'request_upload':
+      return initUpload({
+        title: typeof args.title === 'string' ? args.title : undefined,
+        projectId: typeof args.projectId === 'string' ? args.projectId : undefined,
+        projectName: typeof args.projectName === 'string' ? args.projectName : undefined,
+        projectPath: typeof args.projectPath === 'string' ? args.projectPath : undefined,
+        reportTitle: typeof args.reportTitle === 'string' ? args.reportTitle : undefined,
+        status: typeof args.status === 'string' ? args.status : undefined,
+        startedAt: typeof args.startedAt === 'string' ? args.startedAt : undefined,
+        duration: typeof args.duration === 'number' ? args.duration : undefined,
+        hasVideo: typeof args.hasVideo === 'boolean' ? args.hasVideo : true,
+        videoExt: typeof args.videoExt === 'string' ? args.videoExt : 'webm',
+        baseUrl,
+      });
+    case 'commit_recording':
+      return commitUpload({
+        uploadToken: typeof args.uploadToken === 'string' ? args.uploadToken : undefined,
+        events: Array.isArray(args.events) ? args.events : [],
+        videoStart: typeof args.videoStart === 'string' || args.videoStart === null ? args.videoStart : null,
+        approximate: Boolean(args.approximate),
+      });
+    default:
+      throw httpError(404, `Tool tidak dikenal: ${name}`);
+  }
+}
+
+type RpcId = string | number | null;
+const ok = (id: RpcId, result: unknown) => ({ jsonrpc: '2.0', id, result });
+const rpcErr = (id: RpcId, code: number, message: string) => ({ jsonrpc: '2.0', id, error: { code, message } });
+
+interface RpcRequest {
+  jsonrpc?: string;
+  id?: RpcId;
+  method?: string;
+  params?: { protocolVersion?: string; name?: string; arguments?: Record<string, unknown> };
+}
+
+async function handleMessage(msg: unknown, cred: AuthCredential, baseUrl: string) {
+  const m = msg as RpcRequest | null;
+  if (!m || typeof m !== 'object' || m.jsonrpc !== '2.0' || typeof m.method !== 'string') {
+    return rpcErr(m?.id ?? null, -32600, 'Request JSON-RPC tidak valid.');
+  }
+  const { id = null, method, params } = m;
+  if (method.startsWith('notifications/')) return null;
+  switch (method) {
+    case 'initialize': {
+      const clientVer = typeof params?.protocolVersion === 'string' ? params.protocolVersion : '';
+      const protocolVersion = SUPPORTED_PROTOCOLS.has(clientVer) ? clientVer : DEFAULT_PROTOCOL;
+      return ok(id, { protocolVersion, capabilities: { tools: {} }, serverInfo: { name: 'replay', version: '1.1.0' } });
+    }
+    case 'ping':
+      return ok(id, {});
+    case 'tools/list':
+      return ok(id, { tools: TOOLS });
+    case 'tools/call': {
+      const { name, arguments: args } = params || {};
+      if (!name || !TOOLS.some((t) => t.name === name)) return rpcErr(id, -32602, `Tool tidak dikenal: ${name}`);
+      try {
+        const result = await callTool(name, args || {}, cred, baseUrl);
+        return ok(id, { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result });
+      } catch (e) {
+        return ok(id, { content: [{ type: 'text', text: e instanceof Error ? e.message : 'Gagal.' }], isError: true });
+      }
+    }
+    default:
+      return rpcErr(id, -32601, `Method tidak dikenal: ${method}`);
+  }
+}
+
+export async function handleMcp(req: IncomingMessage, res: ServerResponse, cred: AuthCredential, baseUrl = ''): Promise<void> {
+  res.setHeader('Content-Type', 'application/json; charset=utf-8');
+  if (req.method !== 'POST') {
+    res.statusCode = 405;
+    res.end(JSON.stringify(rpcErr(null, -32600, 'Hanya POST yang didukung.')));
+    return;
+  }
+  let raw = '';
+  try {
+    for await (const c of req) {
+      raw += c;
+      if (raw.length > 8 * 1024 * 1024) {
+        res.statusCode = 413;
+        res.end(JSON.stringify(rpcErr(null, -32600, 'Payload terlalu besar.')));
+        return;
+      }
+    }
+  } catch {
+    res.statusCode = 400;
+    res.end(JSON.stringify(rpcErr(null, -32700, 'Body tidak dapat dibaca.')));
+    return;
+  }
+  let body: unknown;
+  try {
+    body = JSON.parse(raw);
+  } catch {
+    res.statusCode = 400;
+    res.end(JSON.stringify(rpcErr(null, -32700, 'JSON tidak valid.')));
+    return;
+  }
+  const messages = Array.isArray(body) ? body : [body];
+  const responses = [];
+  for (const m of messages) {
+    const r = await handleMessage(m, cred, baseUrl);
+    if (r) responses.push(r);
+  }
+  if (!responses.length) {
+    res.statusCode = 202;
+    res.end();
+    return;
+  }
+  res.end(JSON.stringify(Array.isArray(body) ? responses : responses[0]));
+}
