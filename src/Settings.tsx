@@ -190,7 +190,7 @@ export default function Settings({ user, onNotify }: SettingsProps) {
 
       <section className="settings-card">
         <h2>Penyimpanan</h2>
-        <p>Pemakaian disk lokal saat ini dibandingkan batas gratis Cloudflare R2 (10 GB).</p>
+        <p>Total pemakaian rekaman saat ini dibandingkan batas gratis Cloudflare R2 (10 GB).</p>
         {storage === null ? <p className="hint">Menghitung ukuran penyimpanan…</p> : (() => {
           const pct = Math.min(100, (storage.totalBytes / storage.limitBytes) * 100);
           return <>
@@ -216,7 +216,12 @@ export default function Settings({ user, onNotify }: SettingsProps) {
 
       <section className="settings-card">
         <h2>Cara pakai (REST &amp; MCP)</h2>
-        <p>Kirim header <code>Authorization: Bearer …</code> untuk REST API atau daftarkan server MCP HTTP di <code>/mcp</code>.</p>
+        <p>Kirim header <code>Authorization: Bearer …</code> untuk REST API, daftarkan server MCP HTTP di <code>/mcp</code>, atau bagikan tautan prompt setup di bawah ke AI agent Anda.</p>
+        <div className="share-link key-created">
+          <label>Prompt setup Agent (Skill &amp; MCP)<input readOnly value={`${origin}/agent-setup.txt`} onFocus={e => e.target.select()} /></label>
+          <button type="button" className="button secondary" onClick={async () => { try { await navigator.clipboard.writeText(`${origin}/agent-setup.txt`); onNotify?.('Tautan prompt disalin.'); } catch { onNotify?.('Gagal menyalin tautan.', 'error'); } }}>Salin</button>
+          <a className="button secondary" href="/agent-setup.txt" target="_blank" rel="noreferrer">Buka</a>
+        </div>
         <pre className="usage-pre">{`# REST API
 curl -H "Authorization: Bearer rk_…" ${origin}/api/replay/projects
 

@@ -1,0 +1,78 @@
+# Prompt Setup Replay (Skill & MCP) untuk AI Agent
+
+Salin isi file ini — atau cukup berikan URL file ini ke AI coding agent Anda (Claude Code, Codex, Cursor, Antigravity, Windsurf, dsb.):
+
+---
+
+Kamu diminta menyiapkan integrasi **Replay** pada workspace/alat AI ini agar agent bisa:
+1. Mengakses rekaman pengujian UI/E2E melalui **MCP Server (`replay`)**.
+2. Mengunggah rekaman hasil pengujian baru (video `.webm`/`.mp4` + event timeline/network/console) ke server Replay menggunakan skill & upload API terautentikasi.
+
+## Langkah 1 — Minta konfigurasi ke pengguna (jangan hardcode rahasia di repo)
+Jika belum tersedia di environment atau konfigurasi saat ini, minta pengguna memberikan secara aman:
+1. **`REPLAY_URL`**: URL server Replay (contoh hosted: `https://replay-app.<subdomain>.workers.dev`, atau lokal: `http://127.0.0.1:5173`).
+2. **`REPLAY_API_KEY`**: API key format `rk_...` dari menu **Profil & pengaturan → API keys** di web Replay.
+   - Disarankan beri scope minimal sesuai kebutuhan:
+     - `read`: untuk debugging & membaca rekaman
+     - `write`: untuk mengunggah rekaman baru & menambah catatan langkah
+     - `share`: jika agent boleh membuat link publik `replay-share`
+3. Jangan pernah menyimpan `REPLAY_API_KEY` ke file yang ter-commit ke Git (`.gitignore` / env lokal / secrets config user-level saja).
+
+## Langkah 2 — Daftarkan MCP Server HTTP (`replay`)
+Tambahkan konfigurasi MCP client sesuai editor/CLI yang kamu gunakan:
+
+```json
+{
+  "mcpServers": {
+    "replay": {
+      "url": "<REPLAY_URL>/mcp",
+      "headers": {
+        "Authorization": "Bearer <REPLAY_API_KEY>"
+      }
+    }
+  }
+}
+```
+
+Atau untuk CLI yang memakai TOML (misalnya `~/.codex/config.toml`), gunakan transport HTTP `url = "<REPLAY_URL>/mcp"` dengan bearer header `Authorization: Bearer <REPLAY_API_KEY>`.
+
+Daftar MCP tools yang tersedia di endpoint `/mcp`:
+- Read (`read`): `list_projects`, `list_recordings`, `get_recording`, `get_failure_summary`, `get_storage_stats`
+- Write (`write`): `request_upload`, `commit_recording`, `add_annotation`, `manage_recording`, `manage_folder`
+- Share (`share`): `get_share_link` (dan `manage_recording` dengan `action: "revoke-share"`)
+
+Setelah terpasang, verifikasi koneksi MCP dengan memanggil tool `list_projects` atau `get_storage_stats`.
+
+## Langkah 3 — Siapkan Skill Pengujian & Upload Rekaman
+Buat atau perbarui skill agent lokal (misalnya di `~/.agents/skills/replay/SKILL.md`, `~/.codex/skills/replay/SKILL.md`, atau `.cursor/skills/replay/SKILL.md` sesuai agent yang dipakai) dengan isi berikut:
+
+```markdown
+---
+name: replay
+description: Unggah, cari, dan analisa rekaman pengujian web (video, langkah, network error, console log) di server Replay melalui MCP atau helper script.
+---
+
+# Replay Workflow
+
+## Mengunggah rekaman baru
+Jika tersedia `REPLAY_URL` dan `REPLAY_API_KEY` di environment:
+1. Untuk alur langsung via MCP (tanpa script Python, traffic video langsung ke R2):
+   - Panggil `request_upload` dengan `title`, `projectName`, `projectPath` (root repo proyek), `status` (`passed`/`failed`/`skipped`), dan `videoExt` (`webm`/`mp4`).
+   - Unggah file video biner langsung dengan HTTP `PUT` ke `uploadUrl` yang dikembalikan (jangan kirim `Authorization: Bearer rk_...` ke URL presigned R2).
+   - Panggil `commit_recording` dengan `uploadToken`, `events` (sanitized: jangan kirim password, token, authorization, secret, cookie), `videoStart` (ISO string atau `null`), dan `approximate`.
+2. Atau jika memakai Playwright helper `collect.py` dari repo `test-replay`:
+   - Set environment `REPLAY_URL` dan `REPLAY_API_KEY` lalu jalankan `collect.py` agar hasil tes otomatis tersimpan ke Replay.
+
+## Debugging & review hasil tes lewat MCP
+- Gunakan `get_failure_summary` untuk meringkas langkah gagal, HTTP 4xx/5xx, dan console error/warning tanpa memenuhi context window.
+- Gunakan `get_recording` (`includeEvents: false` untuk metadata saja) atau `list_recordings`.
+- Gunakan `add_annotation` untuk menempelkan catatan temuan pada indeks langkah tertentu.
+- Gunakan `get_share_link` hanya jika pengguna meminta tautan publik (pastikan video & event bersih dari kredensial).
+- Gunakan `get_storage_stats` sebelum upload massal agar pemakaian R2 tetap di bawah batas gratis 10 GB.
+```
+
+## Langkah 4 — Verifikasi Akhir
+Laporkan ke pengguna:
+1. Lokasi file config MCP yang diperbarui.
+2. Lokasi file skill yang dibuat.
+3. Hasil uji `list_projects` / `get_storage_stats` dari MCP (tanpa mencetak nilai penuh `REPLAY_API_KEY` ke chat).

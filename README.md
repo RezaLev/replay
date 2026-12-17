@@ -1,40 +1,93 @@
 # Replay
 
-Aplikasi React dan Vite untuk memutar rekaman pengujian beserta timeline dan detail network. Contoh menggunakan rekaman CRUD pengguna.
+Aplikasi web untuk memutar dan membagikan rekaman pengujian Playwright (video + timeline langkah + detail request network + console log), dilengkapi autentikasi in-app, API key ter-scope, endpoint **MCP HTTP**, serta dukungan deployment penuh gratis di **Cloudflare (Workers + D1 + R2)**.
 
-## Menjalankan
+- **Panduan deploy gratis ke Cloudflare:** [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md)
+- **Prompt setup AI Agent (Skill & MCP):** [public/agent-setup.txt](public/agent-setup.txt) (atau via GitHub: [agent-setup.txt](https://github.com/reza-venturo/test-replay/blob/main/public/agent-setup.txt) · Raw: [raw](https://raw.githubusercontent.com/reza-venturo/test-replay/main/public/agent-setup.txt))
+- **Arsitektur & roadmap:** [docs/plan.md](docs/plan.md)
+
+---
+
+## Fitur utama
+
+- **Library lintas folder:** melihat seluruh rekaman terbaru atau filter per folder proyek di sidebar, pencarian instan, arsip, serta hapus permanen (beserta rename/pindah/hapus folder).
+- **Player sinkron:** memutar video `.webm`/`.mp4` (mendukung HTTP `Range` 206), melompat langsung ke timestamp tiap langkah, inspeksi payload/respons network dan log console, serta catatan langkah (annotations).
+- **Auth & API key:** pendaftaran akun admin pertama di `/login.html`, sesi cookie `httpOnly` (PBKDF2 SHA-256), manajemen API key `rk_…` dengan scope granular (`read`, `write`, `share`), serta monitor kuota penyimpanan.
+- **MCP HTTP endpoint (`/mcp`):** JSON-RPC 2.0 langsung tanpa dependency eksternal (`list_projects`, `list_recordings`, `get_recording`, `get_failure_summary`, `get_storage_stats`, `get_share_link`, `add_annotation`, `manage_recording`, `manage_folder`, `request_upload`, `commit_recording`).
+- **Upload aman hemat bandwidth:** di Cloudflare, `request_upload` / `POST /api/replay/upload/init` menerbitkan **R2 Presigned PUT URL** sekali pakai (10 menit) sehingga file video diunggah langsung ke R2 tanpa membebani CPU/limit body Worker.
+- **Share publik terisolasi:** tautan `/s/<token>` memakai token 256-bit yang di-hash di DB, masa berlaku (`1d`/`7d`/`30d`/`never`), pencabutan instan, CSP ketat, dan penyaringan field sensitif (`password`, `authorization`, `token`, `cookie`, `secret`, `api_key`).
+
+---
+
+## Quick Start (Lokal)
 
 ```sh
+git clone https://github.com/reza-venturo/test-replay.git
+cd test-replay
 npm install
 npm run dev
 ```
 
-Buka alamat yang ditampilkan Vite. Gunakan `npm run build` untuk menghasilkan versi produksi di `dist/`, lalu `npm run preview` untuk melihat hasil build.
+1. Buka alamat Vite yang tampil (default `http://127.0.0.1:5173`).
+2. Buat akun admin pertama melalui halaman `/login.html` (form registrasi otomatis tertutup setelah akun pertama dibuat).
+3. Klik kartu profil di kiri bawah sidebar → **Pengaturan** untuk membuat API key `rk_…` dan menyalin URL/konfigurasi MCP.
 
-Klik langkah untuk menuju perkiraan waktu di video dan klik request untuk melihat payload serta respons. Tab Console kosong pada contoh karena console tidak direkam.
+Perintah pengembangan & verifikasi lain:
 
-## Membuka rekaman lain
+```sh
+npm run typecheck   # cek TypeScript (frontend, node scripts/tests, workers)
+npm run build       # build produksi ke dist/
+npm test            # Python unittest (collect/trace_capture) + Cloudflare Workers test suite
+npm run share       # jalankan server share lokal + Cloudflare Tunnel (mode lokal saja)
+```
 
-Pilih **Buka rekaman**, lalu pilih video dan JSON berupa array event (atau objek dengan properti `events`). Event memiliki `waktu` ISO. Langkah menggunakan `langkah`; network menggunakan `metode`, `url`, `status`, `payload`, dan `response`. Event console dapat menggunakan `type: "console"`, `message`, dan `level`. Waktu relatif dihitung dari langkah pertama, sehingga bersifat perkiraan jika video dimulai sebelumnya.
+---
 
-Berkas diproses lokal di browser. Nilai properti bernama password, token, authorization, cookie, atau secret disembunyikan saat ditampilkan. Pastikan video dan data aman dibagikan: penyaringan nama properti tidak menjamin semua rahasia tersaring.
+## Setup AI Agent (Skill & MCP)
 
-## Hasil otomatis dari skill Playwright
+Cara termudah memberi tahu AI coding agent (Claude Code, Codex, Cursor, Antigravity, dsb.) cara memakai Replay di proyek apa pun:
 
-Saat `playwright-user-report` menjalankan tes, helper mendaftarkan setiap percobaan ke `recordings/`, dikelompokkan menggunakan path direktori kerja proyek. Pada halaman depan, buka **Folder proyek** untuk memilih proyek, atau **Rekaman** untuk melihat seluruh hasil. Gunakan pencarian untuk menemukan proyek atau pengujian. Replay harus berjalan melalui `npm run dev` untuk menyediakan daftar ini; versi build statis tidak menyediakan API lokal tersebut.
+1. Buat API key di **Profil & pengaturan → API keys**.
+2. Berikan tautan prompt ini ke agent Anda (bersama URL Replay dan API key Anda):
+   - **GitHub:** `https://github.com/reza-venturo/test-replay/blob/main/public/agent-setup.txt`
+   - **Raw / langsung dibaca agent:** `https://raw.githubusercontent.com/reza-venturo/test-replay/main/public/agent-setup.txt`
+   - **Atau dari instance web Anda sendiri:** `<REPLAY_URL>/agent-setup.txt` (juga tersedia tombol salin di halaman **Pengaturan**).
 
-Video dan event network/console hanya tersedia jika tes merekamnya. Jika timeline tidak dilampirkan, Replay menyusun perkiraan langkah dari hasil Playwright; jika video atau log tidak ada, aplikasi menampilkannya sebagai tidak tersedia. File hasil tersimpan di komputer ini dan dapat berisi data pengujian, jadi jangan unggah folder `recordings/` tanpa pemeriksaan.
+Jika ingin konfigurasi MCP JSON secara manual:
 
-## Mengelola rekaman
+```json
+{
+  "mcpServers": {
+    "replay": {
+      "url": "https://replay-app.<subdomain>.workers.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer rk_..."
+      }
+    }
+  }
+}
+```
 
-Pada kartu rekaman, pilih tombol `⋯` untuk mengubah nama, memindahkan ke folder proyek lain yang sudah ada, mengarsipkan, atau menghapus. Rekaman yang diarsipkan tersedia di tab **Arsip** dan dapat dipulihkan. Hapus memindahkan berkas ke `recordings/.trash/`; rekaman di sana dapat dipulihkan melalui tab **Tempat sampah**.
+Untuk mengunggah rekaman otomatis setelah tes Playwright menggunakan [scripts/collect.py](scripts/collect.py), set environment berikut (jika tidak diset, rekaman hanya disimpan ke folder lokal `recordings/`):
 
-Untuk pengujian yang dijalankan dari direktori sementara, tentukan proyek yang diuji dengan `--project-root /path/ke/proyek` sebelum pemisah `--` pada perintah skill. Jika tidak ditentukan, direktori kerja Playwright digunakan sebagai folder proyek.
+```sh
+export REPLAY_URL="https://replay-app.<subdomain>.workers.dev"
+export REPLAY_API_KEY="rk_..."   # minimal scope: write
+```
 
-## Berbagi rekaman melalui Cloudflare Tunnel
+---
 
-Jalankan `npm run build` terlebih dahulu karena halaman publik disajikan dari `dist/`, lalu jalankan Replay dengan `npm run dev` dan, di terminal lain, `npm run share`. Perintah kedua memerlukan `cloudflared` dan menjalankan server berbagi terpisah yang hanya menyajikan rekaman dengan tautan publik; API pengelolaan dan daftar proyek tidak dibuka melalui tunnel. Jika Worker `replay-share` (Workers VPC → tunnel bernama) aktif, tautan memakai alamat `workers.dev` yang tetap; jika tidak, alamat Quick Tunnel sementara dipakai sebagai cadangan.
+## Deploy Gratis ke Cloudflare (Ringkasan)
 
-Pada kartu rekaman pilih `⋯` → **Bagikan**. **Private** hanya tersedia melalui Replay lokal dan mencabut tautan publik sebelumnya. **Public** membuat tautan acak dengan pilihan masa berlaku (1 hari, 7 hari, 30 hari, atau tanpa kedaluwarsa); siapa pun yang memiliki tautan dapat melihat video dan data aktivitas pada rekaman itu. Membuat tautan baru mencabut tautan sebelumnya, begitu pula **Private**, arsip, atau kedaluwarsa. Halaman publik memakai komponen player yang sama dengan Replay lokal.
+Replay dirancang agar bisa dijalankan penuh **$0/bulan** di atas **Cloudflare Workers + D1 + R2** (dengan batas aman upload built-in **`9.5 GB`** agar tetap berada di bawah kuota gratis 10 GB R2).
 
-Tautan `workers.dev` tetap sama selama Worker dan tunnel bernama berjalan; alamat Quick Tunnel berubah setiap kali dijalankan ulang dan hanya menjadi cadangan. Link hanya berfungsi selama `npm run share` dan komputer tetap aktif. Private dibatasi pada localhost, bukan sistem login multi-pengguna; siapa pun yang memiliki akses lokal ke akun komputer dapat membuka Replay. Periksa isi video dan log sebelum membagikannya.
+Ikuti langkah lengkap serta tips menjaga penggunaan tetap gratis (Budget Alert `$0.01`, Lifecycle Rule 90 hari, Presigned PUT URL, dan Cloudflare Access) di:
+
+👉 **[docs/deploy-cloudflare.md](docs/deploy-cloudflare.md)**
+
+---
+
+## Keamanan & Penyaringan Data
+
+- Data event hasil tes dan tampilan share publik menyaring kunci properti sensitif (`password`, `authorization`, `token`, `cookie`, `secret`, `api_key`) serta pola `Bearer <token>` / parameter query URL rahasia pada tautan share publik.
+- Penyaringan berbasis pola tidak menjamin semua data privat pada isi halaman/video tersensor; selalu periksa rekaman sebelum membuat link publik.

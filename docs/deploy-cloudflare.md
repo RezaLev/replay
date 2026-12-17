@@ -1,0 +1,148 @@
+# Panduan Deploy Gratis ke Cloudflare (Workers + D1 + R2)
+
+Panduan ini menjelaskan cara men-deploy **Replay** secara penuh (aplikasi web, API, auth, MCP, upload video, dan halaman share publik) di ekosistem Cloudflare tanpa VPS dan tanpa biaya bulanan selama pemakaian berada dalam kuota Free Tier.
+
+## Arsitektur produksi
+
+```
+Browser / AI Agent ──▶ replay-app.<subdomain>.workers.dev
+                         ├─ Static Assets (dist/: app, login, /agent-setup.txt)
+                         ├─ Cloudflare D1 (replay-db: users, api_keys, projects, runs, shares)
+                         ├─ /mcp & /api/* (API key rk_… / session cookie)
+                         └─ R2 Presigned PUT URL ──▶ Agent PUT video langsung ke R2 (0 byte lewat Worker)
+
+Pengguna publik    ──▶ replay-share.<subdomain>.workers.dev
+                         ├─ /s/<token>, /api/shared/<token>, /video/<token>
+                         └─ D1 + R2 yang sama (hanya rekaman publik, token 256-bit, data sensitif disaring)
+```
+
+---
+
+## Prasyarat
+
+- Node.js 22+ (disarankan Node 24) dan npm.
+- Akun Cloudflare (Gratis).
+- Kartu kredit/debit atau PayPal untuk verifikasi aktivasi R2 sekali di Dashboard Cloudflare (tagihan tetap **$0/bulan** selama di dalam kuota gratis).
+
+---
+
+## Langkah 1 — Login Wrangler & Aktifkan R2
+
+1. Clone repo dan install dependency:
+   ```sh
+   git clone https://github.com/reza-venturo/test-replay.git
+   cd test-replay
+   npm install
+   ```
+2. Login ke Cloudflare lewat Wrangler:
+   ```sh
+   npx wrangler login
+   ```
+3. Buka **Cloudflare Dashboard → R2 Object Storage**, lalu selesaikan **Activate R2** (paket `$0 / month`).
+
+---
+
+## Langkah 2 — Buat Database D1, Bucket R2, & Token S3 R2
+
+1. Buat database D1:
+   ```sh
+   npx wrangler d1 create replay-db
+   ```
+   Salin nilai `database_id` yang tampil di terminal.
+2. Buat bucket R2:
+   ```sh
+   npx wrangler r2 bucket create replay-recordings
+   ```
+3. Buat **Account R2 API Token** untuk fitur Presigned PUT URL:
+   - Buka **Cloudflare Dashboard → R2 Object Storage → Manage API Tokens → Create Account API Token**.
+   - Pilih permission **Object Read & Write**.
+   - Pilih **Apply to specific buckets only → `replay-recordings`** (least privilege).
+   - Simpan `Access Key ID` dan `Secret Access Key` yang tampil (ditampilkan sekali saja).
+
+---
+
+## Langkah 3 — Sesuaikan Konfigurasi Wrangler
+
+1. Buka [workers/wrangler.app.toml](../workers/wrangler.app.toml) dan isi:
+   - `database_id` sesuai hasil Langkah 2.
+   - `SHARE_PUBLIC_URL` dengan URL Worker share Anda (mis. `https://replay-share.<subdomain-workers-anda>.workers.dev`).
+   - `R2_ACCOUNT_ID` (Account ID 32 karakter Cloudflare Anda) dan `R2_BUCKET_NAME = "replay-recordings"`.
+2. Buka [workers/wrangler.share.toml](../workers/wrangler.share.toml) dan isi `database_id` yang sama.
+
+> **Catatan keamanan:** Jangan pernah menulis `R2_ACCESS_KEY_ID` atau `R2_SECRET_ACCESS_KEY` ke file `.toml` atau commit ke Git. Keduanya dimasukkan lewat `wrangler secret put` pada Langkah 5.
+
+---
+
+## Langkah 4 — Build SPA & Terapkan Skema / Migrasi D1 + R2
+
+1. Build bundle produksi:
+   ```sh
+   npm run build
+   ```
+2. Terapkan skema tabel ke D1 remote:
+   ```sh
+   npx wrangler d1 execute replay-db --remote -c workers/wrangler.app.toml --file=workers/schema.sql
+   ```
+3. **(Opsional, jika sudah punya data lokal di `recordings/` & `data/auth.json`):**
+   - Jika akun lokal lama masih memakai PBKDF2 210k iterasi, login ulang sekali di dev server lokal (`npm run dev`) agar hash otomatis diperbarui ke `100000` iterasi (batas Web Crypto Cloudflare Workers).
+   - Jalankan preview migrasi lalu unggah objek ke R2 dan generate `workers/seed.sql`:
+     ```sh
+     npm run migrate:r2 -- --dry-run
+     R2_ACCOUNT_ID="<account_id>" \
+     R2_BUCKET_NAME="replay-recordings" \
+     R2_ACCESS_KEY_ID="<r2_access_key_id>" \
+     R2_SECRET_ACCESS_KEY="<r2_secret_access_key>" \
+     npm run migrate:r2
+     npx wrangler d1 execute replay-db --remote -c workers/wrangler.app.toml --file=workers/seed.sql
+     ```
+   - Jika mulai dari kosong (tanpa data lokal), lewati sub-langkah ini dan langsung buat akun admin pertama melalui halaman `/login.html` setelah Worker ter-deploy.
+
+---
+
+## Langkah 5 — Deploy Worker & Pasang Secret R2
+
+1. Deploy Worker share publik dan aplikasi utama:
+   ```sh
+   npx wrangler deploy -c workers/wrangler.share.toml
+   npx wrangler deploy -c workers/wrangler.app.toml
+   ```
+2. Pasang secret S3 R2 di `replay-app` (agar `request_upload` dan `/api/replay/upload/init` menerbitkan R2 Presigned PUT URL langsung ke R2):
+   ```sh
+   npx wrangler secret put R2_ACCESS_KEY_ID -c workers/wrangler.app.toml
+   npx wrangler secret put R2_SECRET_ACCESS_KEY -c workers/wrangler.app.toml
+   ```
+3. Cek kembali URL `replay-share` dari output deploy pertama cocok dengan `SHARE_PUBLIC_URL` di [workers/wrangler.app.toml](../workers/wrangler.app.toml). Jika berbeda, perbarui `SHARE_PUBLIC_URL` lalu jalankan ulang `npx wrangler deploy -c workers/wrangler.app.toml`.
+
+---
+
+## Tips Agar Tetap di Batas Gratis ($0/bulan)
+
+Cloudflare tidak memiliki *hard-stop billing* otomatis dari sisi dashboard, sehingga kombinasi pembatasan di aplikasi + aturan bucket sangat penting:
+
+| Komponen | Kuota Gratis | Pengaman yang Disarankan |
+|---|---|---|
+| **Cloudflare R2** | 10 GB/bln, 1 jt Class A, 10 jt Class B, egress **$0** | Hard cap built-in `9.5 GB` di Worker + Budget Alert `$0.01` + Lifecycle auto-expire |
+| **Cloudflare D1** | 500 MB storage, 5 jt read/hari, 100 rb write/hari | Hanya metadata & index disimpan di D1; JSON event besar disimpan di R2 |
+| **Cloudflare Workers** | 100 rb request/hari (Free plan) | Video dikirim langsung ke R2 via Presigned PUT URL (tidak membebani Worker) |
+
+### 1. Gunakan Hard Cap Aplikasi Built-in (`9.5 GB`)
+Di [workers/lib/storage.ts](../workers/lib/storage.ts), `initUpload` otomatis memeriksa total ukuran video di D1. Jika sudah mencapai **`9.5 GB`** (atau nilai custom pada var `R2_MAX_BYTES`), server menolak upload baru dengan `HTTP 507`. Tiap video juga dibatasi maksimal **`250 MB`**.
+
+### 2. Pasang Budget Alert `$0.01`
+Di **Cloudflare Dashboard → R2 Object Storage → Overview**, klik **Add Budget Alert**, isi threshold **`0.01` USD** dengan email Anda. Anda akan langsung menerima email peringatan sebelum tagihan membesar.
+
+### 3. Pasang Object Lifecycle Rule (Auto-Hapus Rekaman Lama)
+Agar storage R2 tidak terus menumpuk dari CI/agent harian, pasang aturan kedaluwarsa otomatis (misal 30 atau 90 hari):
+```sh
+npx wrangler r2 bucket lifecycle add replay-recordings expire-recordings-90d recordings/ --expire-days 90 -y
+npx wrangler r2 bucket lifecycle list replay-recordings
+```
+Pastikan juga aturan **Default Multipart Abort Rule** aktif untuk membersihkan sisa upload multipart yang gagal setelah beberapa hari.
+
+### 4. Hemat Ukuran Rekaman Playwright & Hindari Loop Upload
+- Rekam video dengan viewport standar secukupnya (mis. 1280×720) dan hanya jalankan saat verifikasi E2E yang perlu bukti visual, bukan di setiap unit test.
+- Saat menjalankan `scripts/collect.py` secara remote (`REPLAY_URL` + `REPLAY_API_KEY`), pastikan scope API key dibatasi ke `write` saja (atau `read,write`) jika agent tidak perlu membuat link publik.
+- Hapus folder uji coba / rekaman tidak terpakai lewat UI atau MCP `manage_folder` / `manage_recording` (`action: "delete"` menghapus row D1 dan objek R2 sekaligus).
+
+### 5. Opsi Lapisan Proteksi Tambahan (Cloudflare Access)
+Untuk tim internal, Anda bisa menambahkan **Cloudflare Zero Trust / Access** gratis hingga **50 user** di depan domain `replay-app` (biarkan `replay-share` tanpa Access agar tautan `/s/<token>` tetap bisa dibuka publik).
