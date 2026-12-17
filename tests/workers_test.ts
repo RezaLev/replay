@@ -150,6 +150,9 @@ function createMockAssets(): Fetcher {
       if (url.pathname === '/assets/style.css') {
         return new Response('body{}', { status: 200, headers: { 'Content-Type': 'text/css; charset=utf-8' } });
       }
+      if (url.pathname === '/agent-setup.txt') {
+        return new Response('URL=<REPLAY_URL>/mcp', { status: 200, headers: { 'Content-Type': 'text/plain' } });
+      }
       return new Response('<!doctype html><div id="app"></div>', {
         status: 200,
         headers: { 'Content-Type': 'text/html; charset=utf-8' },
@@ -402,6 +405,12 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
       { ...env, R2_MAX_BYTES: '10' },
     );
     assert.equal(cappedRes.status, 507);
+
+    // 8. agent-setup.txt injects Worker origin and UTF-8 charset header
+    const promptRes = await appWorker.fetch(new Request('https://app.example.workers.dev/agent-setup.txt'), env);
+    assert.equal(promptRes.status, 200);
+    assert.equal(promptRes.headers.get('content-type'), 'text/plain; charset=utf-8');
+    assert.equal(await promptRes.text(), 'URL=https://app.example.workers.dev/mcp');
   } finally {
     sqlite.close();
   }

@@ -8,7 +8,7 @@ directory = "../dist"
 binding = "ASSETS"
 html_handling = "auto-trailing-slash"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/mcp", "/replay-files/*"]
+run_worker_first = ["/api/*", "/mcp", "/replay-files/*", "/agent-setup.txt"]
 
 [vars]
 # URL Worker publik (replay-share) untuk menghasilkan tautan berbagi (/s/<token>).

@@ -1,5 +1,5 @@
 import { defineConfig, type ViteDevServer } from 'vite';
-import { stat } from 'node:fs/promises';
+import { readFile, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
@@ -337,6 +337,15 @@ function replayApi() {
         if (url.pathname === '/mcp') {
           const cred = await requireAuth(req, res);
           return cred ? handleMcp(req, res, cred, requestBaseUrl(req)) : undefined;
+        }
+        if (url.pathname === '/agent-setup.txt' && req.method === 'GET') {
+          try {
+            const raw = await readFile(path.join(dir, 'public', 'agent-setup.txt'), 'utf8');
+            res.statusCode = 200;
+            res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+            res.end(raw.replaceAll('<REPLAY_URL>', requestBaseUrl(req)));
+            return;
+          } catch {}
         }
         const match = url.pathname.match(/^\/replay-files\/([a-f0-9]{16})\/([a-f0-9]{20})\/(run\.json|video\.(?:webm|mp4))$/);
         if (!match) return next();

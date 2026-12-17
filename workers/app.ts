@@ -189,6 +189,19 @@ export default {
       return serveR2Object(request, env.BUCKET, key, contentType);
     }
 
+    if (pathname === '/agent-setup.txt' && env.ASSETS) {
+      const res = await env.ASSETS.fetch(request);
+      if (!res.ok) return res;
+      const body = (await res.text()).replaceAll('<REPLAY_URL>', url.origin);
+      return new Response(body, {
+        status: 200,
+        headers: {
+          'Content-Type': 'text/plain; charset=utf-8',
+          'Cache-Control': 'public, max-age=0, must-revalidate',
+        },
+      });
+    }
+
     if (env.ASSETS) return env.ASSETS.fetch(request);
     return new Response('Not found', { status: 404 });
   },
