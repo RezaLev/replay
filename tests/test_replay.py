@@ -54,6 +54,26 @@ class TraceCaptureTest(unittest.TestCase):
         self.assertEqual(value['nested']['api_key'], '[disembunyikan]')
         self.assertEqual(value['nested']['ok'], 1)
 
+    def test_capture_falls_back_to_playwright_actions_without_test_step(self):
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / 'trace.zip'
+            with zipfile.ZipFile(trace, 'w') as z:
+                z.writestr('0-trace.trace', '\n'.join([
+                    json.dumps({'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 50_000}),
+                    json.dumps({'type': 'screencast-frame', 'pageId': 'p1', 'timestamp': 100}),
+                    json.dumps({'type': 'before', 'apiName': 'page.goto', 'title': 'Navigate to "/login"', 'startTime': 150, 'params': {'url': 'http://app.test/login'}}),
+                    json.dumps({'type': 'before', 'apiName': 'locator.fill', 'title': 'Fill "secret_pw" locator(\'#pw\')', 'startTime': 250, 'params': {'selector': '#pw', 'value': 'secret_pw'}}),
+                    json.dumps({'type': 'before', 'apiName': 'locator.click', 'title': 'Click button[type=submit]', 'startTime': 350, 'params': {'selector': 'button[type=submit]'}}),
+                ]))
+                z.writestr('test.trace', json.dumps({'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 50_000}))
+            result = trace_capture.capture(trace)
+        self.assertFalse(result['hasExplicitSteps'])
+        steps = [e for e in result['events'] if e.get('langkah')]
+        self.assertEqual(len(steps), 3)
+        self.assertTrue(all(s.get('perkiraan') for s in steps))
+        self.assertEqual(steps[1]['langkah'], 'Isi #pw')
+        self.assertNotIn('secret_pw', json.dumps(steps))
+
 
 class CollectTest(unittest.TestCase):
     def test_collect_writes_run_and_preserves_annotations(self):
@@ -103,6 +123,41 @@ class CollectTest(unittest.TestCase):
             meta2 = json.loads((run_dirs[0] / 'run.json').read_text())
             self.assertEqual(meta2['annotations'], {'0': 'perhatian di sini'})
             self.assertEqual(json.loads(proj_file.read_text())['name'], 'Folder Kustom')
+
+    def test_collect_prefers_replay_timeline_over_inferred_trace_actions(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d) / 'recordings'
+            project = Path(d) / 'my-project'
+            project.mkdir()
+            evidence = Path(d) / 'report'
+            evidence.mkdir()
+            trace = evidence / 'trace.zip'
+            with zipfile.ZipFile(trace, 'w') as z:
+                z.writestr('0-trace.trace', '\n'.join([
+                    json.dumps({'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 50_000}),
+                    json.dumps({'type': 'screencast-frame', 'pageId': 'p1', 'timestamp': 100}),
+                    json.dumps({'type': 'before', 'apiName': 'page.goto', 'title': 'Navigate to "/"', 'startTime': 150}),
+                ]))
+                z.writestr('test.trace', json.dumps({'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 50_000}))
+            timeline = {'events': [{'langkah': 'Langkah Eksplisit', 'waktu': '2026-01-01T00:00:00Z'}]}
+            report = {
+                'suites': [{'title': 's', 'specs': [{'title': 't', 'tests': [{
+                    'projectName': 'chromium',
+                    'results': [{'status': 'passed', 'startTime': '2026-01-01T00:00:00Z', 'duration': 500,
+                                 'attachments': [
+                                     {'name': 'trace', 'path': str(trace)},
+                                     {'name': 'Replay timeline', 'contentType': 'application/json',
+                                      'body': base64.b64encode(json.dumps(timeline).encode()).decode()},
+                                 ]}]}]}]}],
+            }
+            report_path = evidence / 'report.json'
+            report_path.write_text(json.dumps(report))
+            collect.collect(report_path, project, 'Judul', root=root)
+            proj_id = collect.hashlib.sha256(str(project.resolve()).encode()).hexdigest()[:16]
+            run_dir = next(p for p in (root / proj_id).iterdir() if p.is_dir())
+            meta = json.loads((run_dir / 'run.json').read_text())
+            step_names = [e['langkah'] for e in meta['events'] if e.get('langkah')]
+            self.assertEqual(step_names, ['Langkah Eksplisit'])
 
 
 class BuildKitTest(unittest.TestCase):

@@ -28,6 +28,11 @@ use: {
 }
 ```
 
+### Wajib untuk Timeline skenario
+- Bungkus setiap tahap alur pada tes Playwright dengan **`await test.step('Nama langkah', async () => { ... })`** (atau lampirkan attachment JSON `Replay timeline` berisi array `{ langkah, waktu }`).
+- `trace_capture.py` memiliki fallback membaca aksi browser utama (`goto`/`click`/`fill`/`expect`) dari `trace.zip`, tetapi `test.step(...)` tetap wajib agar judul langkah deskriptif dalam bahasa pengguna.
+- Setelah mengunggah, pastikan rekaman memiliki langkah (`langkah`) dan video/log sesuai hasil aktual (bisa dicek via `get_recording`).
+
 Jika hanya ingin memproses file `report.json` Playwright yang sudah ada:
 
 ```sh

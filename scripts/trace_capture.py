@@ -5,6 +5,14 @@ from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 
 SECRET = re.compile(r'password|authorization|token|cookie|secret|api[_-]?key|session',re.I)
 TEXT_SECRET = re.compile(r'(?i)(bearer\s+|(?:password|token|secret|api[_-]?key|authorization)\s*[=:]\s*)([^\s,;]+)')
+ACTION_PREFIXES = (
+    'page.goto', 'page.reload', 'page.goBack', 'page.goForward', 'page.waitForURL',
+    'page.click', 'page.dblclick', 'page.fill', 'page.press', 'page.selectOption', 'page.check', 'page.uncheck', 'page.setInputFiles',
+    'locator.click', 'locator.dblclick', 'locator.fill', 'locator.press', 'locator.selectOption', 'locator.check', 'locator.uncheck', 'locator.setInputFiles', 'locator.hover',
+    'keyboard.press', 'expect.',
+)
+IGNORE_TITLES = {'Before Hooks', 'After Hooks', 'Worker Cleanup'}
+
 def scrub(value):
     if isinstance(value,dict): return {k:'[disembunyikan]' if SECRET.search(str(k)) else scrub(v) for k,v in value.items()}
     if isinstance(value,list): return [scrub(x) for x in value[:500]]
@@ -33,8 +41,33 @@ def body(z,data):
     try:return scrub(json.loads(text))
     except (TypeError,ValueError):return '[JSON tidak dapat dibaca]'
 
+def action_label(entry):
+    api = entry.get('apiName') or ''
+    if not api:
+        cls, method = entry.get('class'), entry.get('method')
+        if isinstance(cls, str) and isinstance(method, str):
+            api = f'{cls[0].lower() + cls[1:]}.{method}'
+    if not any(api == p or api.startswith(p) for p in ACTION_PREFIXES):
+        return None
+    raw_title = entry.get('title')
+    if isinstance(raw_title, str) and raw_title.strip() and raw_title.strip() not in IGNORE_TITLES:
+        # Never expose typed values in fallback step titles if Playwright included quoted fill text.
+        if api.endswith('.fill'):
+            sel = entry.get('params', {}).get('selector')
+            if isinstance(sel, str) and sel.strip():
+                return str(scrub(f'Isi {sel.strip()}'))[:140]
+        return str(scrub(raw_title.strip()))[:140]
+    params = entry.get('params') if isinstance(entry.get('params'), dict) else {}
+    if api == 'page.goto' and isinstance(params.get('url'), str):
+        return f'Buka {scrub(params["url"])}'[:140]
+    sel = params.get('selector')
+    if isinstance(sel, str) and sel.strip():
+        return f'{api} {scrub(sel.strip())}'[:140]
+    return api[:140]
+
 def capture(file):
     events=[]; video_start=None; page_id=None
+    explicit_steps=0; fallback_steps=[]
     with zipfile.ZipFile(file) as z:
         for name in sorted(x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
             base=None
@@ -46,13 +79,26 @@ def capture(file):
                     page_id=j.get('pageId'); video_start=base+j.get('timestamp',0)
                 if j.get('type')=='console' and base is not None and (page_id is None or j.get('pageId')==page_id):
                     events.append({'type':'console','level':j.get('messageType','log'),'message':scrub(j.get('text','')),'waktu':iso(base+j.get('time',0))})
+                if base is not None and j.get('type')=='before' and len(fallback_steps)<120:
+                    label=action_label(j)
+                    if label:
+                        fallback_steps.append({'langkah':label,'waktu':iso(base+j.get('startTime',0)),'perkiraan':True})
         if 'test.trace' in z.namelist():
             base=None
             for line in z.read('test.trace').splitlines():
                 try:j=json.loads(line)
                 except ValueError:continue
                 if j.get('type')=='context-options':base=j.get('wallTime',0)-j.get('monotonicTime',0)
-                if base is not None and j.get('type')=='before' and j.get('method')=='test.step':events.append({'langkah':scrub(j.get('title','Langkah')),'waktu':iso(base+j.get('startTime',0))})
+                if base is not None and j.get('type')=='before':
+                    if j.get('method')=='test.step':
+                        events.append({'langkah':scrub(j.get('title','Langkah')),'waktu':iso(base+j.get('startTime',0))})
+                        explicit_steps+=1
+                    elif explicit_steps==0 and len(fallback_steps)<120:
+                        label=action_label(j)
+                        if label:
+                            fallback_steps.append({'langkah':label,'waktu':iso(base+j.get('startTime',0)),'perkiraan':True})
+        if explicit_steps==0 and fallback_steps:
+            events.extend(fallback_steps)
         for name in sorted(x for x in z.namelist() if x.endswith('.network')):
             for line in z.read(name).splitlines():
                 try:
@@ -60,4 +106,4 @@ def capture(file):
                     if snap.get('_resourceType') not in ('xhr','fetch') or (page_id and snap.get('pageref')!=page_id):continue
                     events.append({'waktu':snap['startedDateTime'],'metode':req.get('method'),'url':scrub(req.get('url','')),'status':resp.get('status'),'durasi':snap.get('time'),'payload':body(z,req.get('postData')),'response':body(z,resp.get('content'))})
                 except (ValueError,KeyError,TypeError):continue
-    return {'events':events,'videoStart':iso(video_start) if video_start is not None else None}
+    return {'events':events,'videoStart':iso(video_start) if video_start is not None else None,'hasExplicitSteps':explicit_steps>0}

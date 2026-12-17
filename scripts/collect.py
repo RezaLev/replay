@@ -94,10 +94,17 @@ def collect(report, project, title, root=None):
        for idx, attempt in enumerate(test.get('results', [])):
         run_id = hashlib.sha256(f'{report}:{name}:{test.get("projectName")}:{idx}'.encode()).hexdigest()[:20]
         folder=runs/run_id; folder.mkdir(exist_ok=True)
-        events, inferred = read_timeline(attempt,evidence); trace=read_trace(attempt,evidence); video=None
+        events, timeline_inferred = read_timeline(attempt,evidence); trace=read_trace(attempt,evidence); video=None
+        inferred = timeline_inferred
         if trace:
-            recorded=trace['events']; steps=[x for x in recorded if x.get('langkah')]
-            if not steps: recorded.extend(x for x in events if x.get('langkah'))
+            recorded=trace['events']
+            explicit_from_attachment = [x for x in events if x.get('langkah')] if not timeline_inferred else []
+            if not trace.get('hasExplicitSteps') and explicit_from_attachment:
+                # Prefer an explicit 'Replay timeline' attachment over inferred trace action fallbacks.
+                recorded = [x for x in recorded if not (x.get('langkah') and x.get('perkiraan'))]
+                recorded.extend(explicit_from_attachment)
+            elif not any(x.get('langkah') for x in recorded):
+                recorded.extend(x for x in events if x.get('langkah'))
             events=scrub(recorded); inferred=not bool(trace.get('videoStart'))
         for a in attempt.get('attachments', []):
             if not a.get('contentType','').startswith('video/') or not a.get('path'): continue

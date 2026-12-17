@@ -51,6 +51,7 @@ Periksa apakah proyek ini memiliki `playwright.config.ts` / `.js` / `.mjs`:
   video: process.env.REPLAY_RECORD ? 'on' : 'retain-on-failure',
   trace: process.env.REPLAY_RECORD ? 'on' : 'on-first-retry',
   ```
+- Saat menulis atau memodifikasi tes Playwright untuk Replay, wajib gunakan `await test.step('Nama langkah', async () => { ... })` (atau lampirkan JSON `Replay timeline`) agar panel **Timeline skenario** terisi rapi.
 - Jika proyek juga memakai AI rule (`AGENTS.md`, `CLAUDE.md`, atau `.cursor/rules/`) dan pengguna setuju, tambahkan isi `/tmp/replay-agent-kit/rules/AGENTS-replay-snippet.md` agar agent otomatis memakai `get_failure_summary` saat tes gagal.
 - Jika pengguna ingin upload otomatis dari GitHub Actions (tanpa AI agent), bantu pasang workflow dari `/tmp/replay-agent-kit/ci/github-actions-replay.yml` dan ingatkan untuk mengisi GitHub Secrets `REPLAY_URL` & `REPLAY_API_KEY`.
 
