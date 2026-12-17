@@ -110,3 +110,11 @@
 .stat-label{display:block;font-size:11px;font-weight:600;color:var(--muted);margin-top:3px;text-transform:uppercase;letter-spacing:.4px}
 .side-link:focus-visible,.filter-pills button:focus-visible,.library-tabs button:focus-visible,.stat-card:focus-visible{outline:2px solid var(--primary-line);outline-offset:2px}
 @media(max-width:640px){.stats-row{grid-template-columns:repeat(2,1fr)}}
+
+/* Profil sidebar membuka pengaturan */
+.sidebar-bottom.profile{width:100%;border:1px solid var(--line);background:var(--surface);color:inherit;font:inherit;text-align:left;cursor:pointer;border-radius:12px;padding:10px;margin-top:auto}
+.sidebar-bottom.profile:hover{border-color:var(--primary-line);background:var(--primary-ghost)}
+.sidebar-bottom.profile strong{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:130px}
+.sidebar-bottom.profile svg{margin-left:auto;color:var(--muted);flex:none}
+@media(max-width:900px){.sidebar-bottom.profile svg{display:none}}
+@media(max-width:600px){.sidebar-bottom.profile{display:flex;width:auto;margin-left:auto;padding:4px 8px}.sidebar-bottom.profile>div:not(.sidebar-symbol){display:none}.sidebar-bottom.profile svg{display:none}}

@@ -62,7 +62,7 @@ function App() {
   if (authUser === undefined) return null;
 
   return <>
-    {view === 'library' && <Library projects={projects} loading={libraryLoading} error={libraryError} onRefresh={openLibrary} onOpen={openRun} onDemo={showDemo} onSettings={() => setView('settings')} />}
+    {view === 'library' && <Library projects={projects} loading={libraryLoading} error={libraryError} onRefresh={openLibrary} onOpen={openRun} onDemo={showDemo} onSettings={() => setView('settings')} user={authUser} />}
     {view === 'settings' && <Settings user={authUser} onLogout={logout} onBack={() => setView('library')} />}
     {view === 'player' && recording && <Player {...recording} onAnnotate={recording.demo ? null : (i, n) => annotate(i, n, recording.meta)} onBack={() => setView('library')} />}
   </>;
