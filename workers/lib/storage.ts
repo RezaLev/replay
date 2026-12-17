@@ -394,7 +394,11 @@ export async function manageRunAction(
       throw httpError(400, 'Nama wajib diisi dan maksimal 200 karakter.');
     }
     record.title = title.trim();
-    await db.prepare('UPDATE runs SET title = ? WHERE project_id = ? AND id = ?').bind(record.title, projectId!, runId!).run();
+    delete record.reportTitle;
+    await db
+      .prepare('UPDATE runs SET title = ?, report_title = NULL WHERE project_id = ? AND id = ?')
+      .bind(record.title, projectId!, runId!)
+      .run();
   } else if (action === 'archive') {
     const nowIso = new Date().toISOString();
     record.archivedAt = nowIso;

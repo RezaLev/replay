@@ -19,6 +19,16 @@ export const clock = (e: ReplayEvent): string =>
 export const displayJson = (value: unknown): string =>
   value == null ? 'Tidak ada' : typeof value === 'string' ? value : JSON.stringify(sanitize(value), null, 2);
 
+export function playerHeading(title: string, reportTitle?: string, projectName?: string): { title: string; subtitle: string } {
+  const cleanTitle = (title || '').trim();
+  const cleanReport = (reportTitle || '').trim();
+  const hasReport = Boolean(cleanReport && cleanReport !== cleanTitle);
+  return {
+    title: hasReport ? cleanReport : cleanTitle,
+    subtitle: [projectName?.trim(), hasReport ? cleanTitle : ''].filter(Boolean).join(' · '),
+  };
+}
+
 interface DialogProps {
   open: boolean;
   onClose: () => void;

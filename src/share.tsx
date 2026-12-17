@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import './style.css';
 import Player from './Player.tsx';
+import { playerHeading } from './utils.tsx';
 import type { ReplayEvent } from './types';
 
 interface SharedRecording {
@@ -30,9 +31,10 @@ function ShareApp() {
   if (error) return <main className="share-state"><div className="share-card"><span className="share-card-icon">▶</span><h1>Rekaman tidak tersedia</h1><p>{error}</p><small>Tautan mungkin sudah dicabut, kedaluwarsa, atau salah ketik.</small></div></main>;
   if (!data) return <main className="share-state"><div className="share-card"><span className="spinner" /><p>Memuat rekaman…</p></div></main>;
 
+  const heading = playerHeading(data.title, data.reportTitle, data.projectName);
   return <Player
-    title={data.title}
-    subtitle={[data.projectName, data.reportTitle].filter(Boolean).join(' · ')}
+    title={heading.title}
+    subtitle={heading.subtitle || 'Rekaman bersama'}
     status={data.status}
     projectPill={data.projectName || 'Rekaman bersama'}
     savedLabel="Rekaman bersama"

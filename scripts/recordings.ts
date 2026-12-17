@@ -305,6 +305,7 @@ export async function manageRunAction(input: ManageRunInput): Promise<{ ok: true
       throw httpError(400, 'Nama wajib diisi dan maksimal 200 karakter.');
     }
     record.title = title.trim();
+    delete record.reportTitle;
   } else if (action === 'archive') {
     record.archivedAt = new Date().toISOString();
     delete record.share;

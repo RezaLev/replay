@@ -9,10 +9,13 @@ import Sidebar from './Sidebar.tsx';
 import FolderDialog from './FolderDialog.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
 import { parseRoute, routePath, type AppRoute } from './routes.ts';
+import { playerHeading } from './utils.tsx';
 import type { AuthUser, FolderModalTarget, Project, ReplayEvent, RunSummary } from './types';
 
 interface ActiveRecording extends PlayerProps {
   meta?: { projectId: string; runId: string };
+  rawTitle?: string;
+  rawReportTitle?: string;
 }
 
 const demoRecording: ActiveRecording = {
@@ -104,9 +107,12 @@ function App() {
       .then(data => {
         if (cancelled) return;
         const proj = projects.find(p => p.id === projectId);
+        const heading = playerHeading(data.title, data.reportTitle, proj?.name);
         setRecording({
-          title: data.title,
-          subtitle: `${proj?.name ? `${proj.name} · ` : ''}${data.reportTitle || 'Hasil pengujian'}`,
+          title: heading.title,
+          subtitle: heading.subtitle || 'Hasil pengujian',
+          rawTitle: data.title,
+          rawReportTitle: data.reportTitle,
           status: data.status,
           demo: false,
           projectPill: proj?.name || '',
@@ -135,11 +141,11 @@ function App() {
     if (route.view !== 'player' || !recording?.meta || recording.projectPill) return;
     const proj = projects.find(p => p.id === recording.meta?.projectId);
     if (!proj) return;
-    setRecording(r => r ? {
-      ...r,
-      projectPill: proj.name,
-      subtitle: r.subtitle.startsWith(proj.name) ? r.subtitle : `${proj.name} · ${r.subtitle}`,
-    } : r);
+    setRecording(r => {
+      if (!r) return r;
+      const heading = playerHeading(r.rawTitle || r.title, r.rawReportTitle, proj.name);
+      return { ...r, projectPill: proj.name, subtitle: heading.subtitle || proj.name };
+    });
   }, [projects, route, recording]);
 
   useEffect(() => {
