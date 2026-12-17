@@ -22,6 +22,7 @@ function ShareApp() {
     projectPill={data.projectName || 'Rekaman bersama'}
     savedLabel="Rekaman bersama"
     crumb="Rekaman bersama"
+    topbar
     events={data.events || []}
     annotations={data.annotations || {}}
     videoSrc={data.hasVideo ? `/video/${token}` : null}
