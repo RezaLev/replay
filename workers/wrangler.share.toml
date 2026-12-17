@@ -13,7 +13,7 @@ run_worker_first = true
 [[d1_databases]]
 binding = "DB"
 database_name = "replay-db"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "7174a10e-70b7-4fcb-98b7-39ee25f0a13c"
 
 [[r2_buckets]]
 binding = "BUCKET"
