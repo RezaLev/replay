@@ -63,10 +63,10 @@
 /* Filter v2: segmented pills untuk status + select ramping, tanpa kartu */
 .library-filters{align-items:center;gap:10px;margin:-8px 0 22px;padding:0;background:none;border:0;box-shadow:none}
 .library-filters label{flex-direction:row;align-items:center;gap:7px;flex-wrap:nowrap;font-size:11px;font-weight:600;letter-spacing:0;text-transform:none;color:var(--muted)}
-.filter-pills{display:flex;gap:2px;padding:3px;background:var(--line-soft);border:1px solid #e6e8f2;border-radius:10px}
-.filter-pills button{border:0;background:transparent;border-radius:7px;padding:6px 12px;font-size:11.5px;font-weight:600;color:var(--muted);transition:background-color .15s ease,color .15s ease,box-shadow .15s ease}
-.filter-pills button:hover{color:#344058}
-.filter-pills button.active{background:var(--surface);color:var(--primary);box-shadow:0 1px 3px #26325124}
+
+
+
+
 .library-filters select{min-width:0;padding:8px 28px 8px 10px;font-size:12px;border-radius:8px}
 .filters-reset{padding:8px 4px;align-self:center}
 
@@ -108,7 +108,7 @@
 .stat-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius-sm);padding:14px 16px;box-shadow:var(--shadow)}
 .stat-value{display:block;font-size:22px;font-weight:750;letter-spacing:-.6px;color:var(--ink);font-variant-numeric:tabular-nums}
 .stat-label{display:block;font-size:11px;font-weight:600;color:var(--muted);margin-top:3px;text-transform:uppercase;letter-spacing:.4px}
-.side-link:focus-visible,.filter-pills button:focus-visible,.library-tabs button:focus-visible,.stat-card:focus-visible{outline:2px solid var(--primary-line);outline-offset:2px}
+.side-link:focus-visible,.library-tabs button:focus-visible,.stat-card:focus-visible{outline:2px solid var(--primary-line);outline-offset:2px}
 @media(max-width:640px){.stats-row{grid-template-columns:repeat(2,1fr)}}
 
 /* Profil sidebar membuka pengaturan */
@@ -135,4 +135,4 @@
 /* Tab ikon untuk arsip & tempat sampah */
 .library-tabs button.icon-tab{position:relative;display:grid;place-items:center;width:36px;padding:0 0 13px}
 .library-tabs button.icon-tab.selected{color:var(--primary);border-color:#392df3}
-.tab-badge{position:absolute;top:0;right:-9px;min-width:15px;height:15px;padding:0 4px;border-radius:8px;background:var(--primary);color:#fff;font-size:9px;font-weight:750;display:grid;place-items:center;line-height:1}
+

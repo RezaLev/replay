@@ -1,5 +1,5 @@
 import { defineConfig } from 'vite';
-import { readdir, readFile, stat, writeFile, rename, mkdir, access } from 'node:fs/promises';
+import { readdir, readFile, stat, writeFile, rename, mkdir, access, rm } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,21 +18,19 @@ async function manage(req,res,cred){
     const {action,projectId,runId,title,destinationId,expiresIn,index,note}=JSON.parse(body);
     if(cred.via==='key'){const need=(action==='share-public'||action==='share-private')?'share':'write';if(!cred.scopes.includes(need))return reply(403,{error:'API key tidak memiliki scope yang diperlukan.'})}
     if(!/^[a-f0-9]{16}$/.test(projectId||'')||!/^[a-f0-9]{20}$/.test(runId||''))return reply(400,{error:'Identitas rekaman tidak valid.'});
-    const folder=action==='restore'?path.join(root,'.trash',projectId,runId):path.join(root,projectId,runId), metaPath=path.join(folder,'run.json');
+    const folder=action==='restore'||action==='purge'?path.join(root,'.trash',projectId,runId):path.join(root,projectId,runId), metaPath=path.join(folder,'run.json');
     const record=JSON.parse(await readFile(metaPath,'utf8'));let shareLink=null;
     if(record.id!==runId||record.projectId!==projectId)return reply(409,{error:'Identitas rekaman tidak sesuai.'});
     if(action==='restore'){const destination=path.join(root,projectId,runId);try{await access(destination);return reply(409,{error:'Rekaman dengan identitas yang sama sudah ada.'})}catch(e){if(e.code!=='ENOENT')throw e}await access(path.join(root,projectId,'project.json'));await rename(folder,destination);return reply(200,{ok:true})}
+    else if(action==='purge'){await rm(folder,{recursive:true});return reply(200,{ok:true})}
     else if(action==='share-public'){if(record.archivedAt)return reply(409,{error:'Pulihkan rekaman dari arsip sebelum membagikannya.'});let base='';try{base=(await readFile(path.join(root,'..','.share-public-url'),'utf8')).trim()}catch{}if(!/^https:\/\/[a-z0-9.-]+\.workers\.dev$/.test(base)){let tunnel;try{tunnel=JSON.parse(await readFile(path.join(root,'..','.share-tunnel.json'),'utf8'));if(!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(tunnel.url)||!Number.isInteger(tunnel.pid))throw Error();process.kill(tunnel.pid,0);const ready=await fetch('http://127.0.0.1:20241/ready',{signal:AbortSignal.timeout(2000)});if(!ready.ok)throw Error();base=tunnel.url}catch{return reply(503,{error:'Server berbagi belum terhubung. Jalankan npm run share terlebih dahulu.'})}}const periods={'1d':86400000,'7d':604800000,'30d':2592000000,'never':null};if(!Object.hasOwn(periods,expiresIn))return reply(400,{error:'Masa berlaku tidak valid.'});const token=randomBytes(32).toString('base64url');record.share={visibility:'public',tokenHash:createHash('sha256').update(token).digest('hex'),expiresAt:periods[expiresIn]===null?null:new Date(Date.now()+periods[expiresIn]).toISOString()};shareLink=`${base}/s/${token}`;}
     else if(action==='share-private'){delete record.share;}
     else if(action==='rename') {if(typeof title!=='string'||!title.trim()||title.trim().length>200)return reply(400,{error:'Nama wajib diisi dan maksimal 200 karakter.'});record.title=title.trim();}
     else if(action==='archive'){record.archivedAt=new Date().toISOString();delete record.share;}
     else if(action==='unarchive')delete record.archivedAt;
     else if(action==='annotate'){if(!Number.isInteger(index)||index<0||index>9999||typeof note!=='string'||note.length>2000)return reply(400,{error:'Catatan tidak valid.'});record.annotations??={};if(note.trim())record.annotations[index]=note.trim();else delete record.annotations[index];if(!Object.keys(record.annotations).length)delete record.annotations;}
-    else if(action==='delete'){
-      const trash=path.join(root,'.trash',projectId);await mkdir(trash,{recursive:true});const target=path.join(trash,runId);
-      try{await access(target);return reply(409,{error:'Rekaman sudah ada di tempat sampah.'})}catch(e){if(e.code!=='ENOENT')throw e}
-      const previous=JSON.stringify(record);delete record.share;await writeFile(metaPath,JSON.stringify(record,null,2));try{await rename(folder,target)}catch(e){await writeFile(metaPath,previous);throw e}return reply(200,{ok:true});
-    } else if(action==='move'){
+    else if(action==='delete'){await rm(folder,{recursive:true});return reply(200,{ok:true})}
+    else if(action==='move'){
       if(!/^[a-f0-9]{16}$/.test(destinationId||'')||destinationId===projectId)return reply(400,{error:'Pilih folder tujuan yang berbeda.'});
       await access(path.join(root,destinationId,'project.json'));const target=path.join(root,destinationId,runId);
       try{await access(target);return reply(409,{error:'Rekaman sudah ada di folder tujuan.'})}catch(e){if(e.code!=='ENOENT')throw e}
