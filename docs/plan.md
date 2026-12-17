@@ -1,6 +1,7 @@
 # Rencana: Auth, Agent Access (MCP/API Key), UI/UX Profesional, dan Full Hosting
 
-Status: **disetujui arahnya, menunggu eksekusi**
+Status: **Fase 1–3 selesai di lokal** (auth+API key `4463023`, MCP `/mcp`
+`810a389`, UI/UX tokens+dashboard). Berikutnya Fase 4 hosting.
 Tanggal: 2026-12-17
 
 ## Tujuan
