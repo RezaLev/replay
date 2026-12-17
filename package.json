@@ -5,7 +5,8 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build",
+    "build": "python3 scripts/build_kit.py && vite build",
+    "build:kit": "python3 scripts/build_kit.py",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.workers.json --noEmit",
     "preview": "vite preview",
     "share": "node scripts/start-share.ts",

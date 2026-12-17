@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import collect
 import trace_capture
+import build_kit
 
 
 def make_trace(path):
@@ -102,6 +103,27 @@ class CollectTest(unittest.TestCase):
             meta2 = json.loads((run_dirs[0] / 'run.json').read_text())
             self.assertEqual(meta2['annotations'], {'0': 'perhatian di sini'})
             self.assertEqual(json.loads(proj_file.read_text())['name'], 'Folder Kustom')
+
+
+class BuildKitTest(unittest.TestCase):
+    def test_build_zip_contains_complete_starter_kit(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = Path(d) / 'replay-agent-kit.zip'
+            build_kit.build_zip(out)
+            self.assertTrue(out.is_file())
+            with zipfile.ZipFile(out, 'r') as zf:
+                names = set(zf.namelist())
+                for required in (
+                    'README.md',
+                    'skills/replay/SKILL.md',
+                    'skills/replay/scripts/collect.py',
+                    'skills/replay/scripts/trace_capture.py',
+                    'skills/replay/scripts/run_playwright_replay.mjs',
+                    'mcp/mcp-config.example.json',
+                    'ci/github-actions-replay.yml',
+                    'rules/AGENTS-replay-snippet.md',
+                ):
+                    self.assertIn(required, names)
 
 
 if __name__ == '__main__':

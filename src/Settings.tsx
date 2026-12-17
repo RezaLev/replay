@@ -222,6 +222,11 @@ export default function Settings({ user, onNotify }: SettingsProps) {
           <button type="button" className="button secondary" onClick={async () => { try { await navigator.clipboard.writeText(`${origin}/agent-setup.txt`); onNotify?.('Tautan prompt disalin.'); } catch { onNotify?.('Gagal menyalin tautan.', 'error'); } }}>Salin</button>
           <a className="button secondary" href="/agent-setup.txt" target="_blank" rel="noreferrer">Buka</a>
         </div>
+        <div className="share-link key-created">
+          <label>Starter Kit Zip (Skill + Script Playwright + CI)<input readOnly value={`${origin}/replay-agent-kit.zip`} onFocus={e => e.target.select()} /></label>
+          <button type="button" className="button secondary" onClick={async () => { try { await navigator.clipboard.writeText(`${origin}/replay-agent-kit.zip`); onNotify?.('Tautan zip disalin.'); } catch { onNotify?.('Gagal menyalin tautan.', 'error'); } }}>Salin</button>
+          <a className="button secondary" href="/replay-agent-kit.zip" download>Unduh</a>
+        </div>
         <pre className="usage-pre">{`# REST API
 curl -H "Authorization: Bearer rk_…" ${origin}/api/replay/projects
 

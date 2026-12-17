@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "replay": {
+      "url": "https://replay-app.<subdomain>.workers.dev/mcp",
+      "headers": {
+        "Authorization": "Bearer rk_..."
+      }
+    }
+  }
+}

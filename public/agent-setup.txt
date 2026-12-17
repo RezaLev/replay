@@ -1,78 +1,61 @@
-# Prompt Setup Replay (Skill & MCP) untuk AI Agent
+# Prompt Setup Replay (Skill, MCP, Script Capture, & CI) untuk AI Agent
 
-Salin isi file ini — atau cukup berikan URL file ini ke AI coding agent Anda (Claude Code, Codex, Cursor, Antigravity, Windsurf, dsb.):
+Berikan URL file ini ke AI coding agent Anda (Claude Code, Codex, Cursor, Antigravity, Windsurf, dsb.), atau salin seluruh instruksi di bawah:
 
 ---
 
-Kamu diminta menyiapkan integrasi **Replay** pada workspace/alat AI ini agar agent bisa:
-1. Mengakses rekaman pengujian UI/E2E melalui **MCP Server (`replay`)**.
-2. Mengunggah rekaman hasil pengujian baru (video `.webm`/`.mp4` + event timeline/network/console) ke server Replay menggunakan skill & upload API terautentikasi.
+Kamu diminta men-setup **Replay** pada proyek/lingkungan kerja ini secara lengkap agar dapat merekam tes Playwright, mengunggah rekaman ke server Replay (hemat bandwidth via R2 Presigned PUT URL), dan melakukan debugging lewat MCP.
 
-## Langkah 1 — Minta konfigurasi ke pengguna (jangan hardcode rahasia di repo)
-Jika belum tersedia di environment atau konfigurasi saat ini, minta pengguna memberikan secara aman:
-1. **`REPLAY_URL`**: URL server Replay (contoh hosted: `https://replay-app.<subdomain>.workers.dev`, atau lokal: `http://127.0.0.1:5173`).
-2. **`REPLAY_API_KEY`**: API key format `rk_...` dari menu **Profil & pengaturan → API keys** di web Replay.
-   - Disarankan beri scope minimal sesuai kebutuhan:
-     - `read`: untuk debugging & membaca rekaman
-     - `write`: untuk mengunggah rekaman baru & menambah catatan langkah
-     - `share`: jika agent boleh membuat link publik `replay-share`
-3. Jangan pernah menyimpan `REPLAY_API_KEY` ke file yang ter-commit ke Git (`.gitignore` / env lokal / secrets config user-level saja).
+## Langkah 1 — Kumpulkan konfigurasi dengan aman
+Jika belum diberikan pengguna atau diset di environment:
+1. Minta pengguna **`REPLAY_URL`** (contoh hosted: `https://replay-app.<subdomain>.workers.dev`, atau lokal: `http://127.0.0.1:5173`).
+2. Minta pengguna **`REPLAY_API_KEY`** (`rk_...` dari menu **Profil & pengaturan → API keys** di web Replay; scope minimal `read,write`, tambah `share` hanya jika agent boleh membuat link publik).
+3. Jangan pernah menaruh `REPLAY_API_KEY` ke file yang ter-commit ke Git (`.gitignore` / env lokal / user-level config saja).
 
-## Langkah 2 — Daftarkan MCP Server HTTP (`replay`)
-Tambahkan konfigurasi MCP client sesuai editor/CLI yang kamu gunakan:
+## Langkah 2 — Unduh & ekstrak Replay Agent Starter Kit (`.zip`)
+Jalankan perintah berikut untuk mengunduh paket skill, script Playwright/trace extractor, contoh CI, dan rule snippet:
 
-```json
-{
-  "mcpServers": {
-    "replay": {
-      "url": "<REPLAY_URL>/mcp",
-      "headers": {
-        "Authorization": "Bearer <REPLAY_API_KEY>"
-      }
-    }
-  }
-}
+```sh
+curl -fsSL "<REPLAY_URL>/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip \
+  || curl -fsSL "https://raw.githubusercontent.com/reza-venturo/test-replay/main/public/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip
+rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit
 ```
 
-Atau untuk CLI yang memakai TOML (misalnya `~/.codex/config.toml`), gunakan transport HTTP `url = "<REPLAY_URL>/mcp"` dengan bearer header `Authorization: Bearer <REPLAY_API_KEY>`.
+Isi zip:
+- `skills/replay/SKILL.md`
+- `skills/replay/scripts/collect.py`, `trace_capture.py`, `run_playwright_replay.mjs`
+- `mcp/mcp-config.example.json`
+- `ci/github-actions-replay.yml`
+- `rules/AGENTS-replay-snippet.md`
 
-Daftar MCP tools yang tersedia di endpoint `/mcp`:
-- Read (`read`): `list_projects`, `list_recordings`, `get_recording`, `get_failure_summary`, `get_storage_stats`
-- Write (`write`): `request_upload`, `commit_recording`, `add_annotation`, `manage_recording`, `manage_folder`
-- Share (`share`): `get_share_link` (dan `manage_recording` dengan `action: "revoke-share"`)
+## Langkah 3 — Pasang MCP HTTP (`replay`) & Skill (`skills/replay`)
+1. **Daftarkan MCP Server** di konfigurasi MCP client aktif (Cursor / Claude Code / Codex / Antigravity):
+   ```json
+   {
+     "mcpServers": {
+       "replay": {
+         "url": "<REPLAY_URL>/mcp",
+         "headers": { "Authorization": "Bearer <REPLAY_API_KEY>" }
+       }
+     }
+   }
+   ```
+   (Untuk CLI berbasis TOML seperti Codex, pakai transport HTTP `url = "<REPLAY_URL>/mcp"` dengan bearer header yang sama.)
+2. **Pasang Skill & Script** dengan menyalin `/tmp/replay-agent-kit/skills/replay/` ke direktori skill agen pengguna (mis. `~/.agents/skills/replay/`, `~/.codex/skills/replay/`, atau `.cursor/skills/replay/`), pastikan izin eksekusi script tetap terjaga.
+3. **Set environment upload** (opsional jika ingin menjalankan script `run_playwright_replay.mjs` / `collect.py` langsung dari terminal): ekspor `REPLAY_URL` dan `REPLAY_API_KEY` di environment lokal (jangan commit ke repo).
 
-Setelah terpasang, verifikasi koneksi MCP dengan memanggil tool `list_projects` atau `get_storage_stats`.
+## Langkah 4 — Siapkan Capture Playwright di Repo Target
+Periksa apakah proyek ini memiliki `playwright.config.ts` / `.js` / `.mjs`:
+- Jika ada, cek opsi `use.video` dan `use.trace`. Pastikan keduanya menyala saat `process.env.REPLAY_RECORD` aktif agar tes **passed maupun failed** terekam penuh:
+  ```ts
+  video: process.env.REPLAY_RECORD ? 'on' : 'retain-on-failure',
+  trace: process.env.REPLAY_RECORD ? 'on' : 'on-first-retry',
+  ```
+- Jika proyek juga memakai AI rule (`AGENTS.md`, `CLAUDE.md`, atau `.cursor/rules/`) dan pengguna setuju, tambahkan isi `/tmp/replay-agent-kit/rules/AGENTS-replay-snippet.md` agar agent otomatis memakai `get_failure_summary` saat tes gagal.
+- Jika pengguna ingin upload otomatis dari GitHub Actions (tanpa AI agent), bantu pasang workflow dari `/tmp/replay-agent-kit/ci/github-actions-replay.yml` dan ingatkan untuk mengisi GitHub Secrets `REPLAY_URL` & `REPLAY_API_KEY`.
 
-## Langkah 3 — Siapkan Skill Pengujian & Upload Rekaman
-Buat atau perbarui skill agent lokal (misalnya di `~/.agents/skills/replay/SKILL.md`, `~/.codex/skills/replay/SKILL.md`, atau `.cursor/skills/replay/SKILL.md` sesuai agent yang dipakai) dengan isi berikut:
-
-```markdown
----
-name: replay
-description: Unggah, cari, dan analisa rekaman pengujian web (video, langkah, network error, console log) di server Replay melalui MCP atau helper script.
----
-
-# Replay Workflow
-
-## Mengunggah rekaman baru
-Jika tersedia `REPLAY_URL` dan `REPLAY_API_KEY` di environment:
-1. Untuk alur langsung via MCP (tanpa script Python, traffic video langsung ke R2):
-   - Panggil `request_upload` dengan `title`, `projectName`, `projectPath` (root repo proyek), `status` (`passed`/`failed`/`skipped`), dan `videoExt` (`webm`/`mp4`).
-   - Unggah file video biner langsung dengan HTTP `PUT` ke `uploadUrl` yang dikembalikan (jangan kirim `Authorization: Bearer rk_...` ke URL presigned R2).
-   - Panggil `commit_recording` dengan `uploadToken`, `events` (sanitized: jangan kirim password, token, authorization, secret, cookie), `videoStart` (ISO string atau `null`), dan `approximate`.
-2. Atau jika memakai Playwright helper `collect.py` dari repo `test-replay`:
-   - Set environment `REPLAY_URL` dan `REPLAY_API_KEY` lalu jalankan `collect.py` agar hasil tes otomatis tersimpan ke Replay.
-
-## Debugging & review hasil tes lewat MCP
-- Gunakan `get_failure_summary` untuk meringkas langkah gagal, HTTP 4xx/5xx, dan console error/warning tanpa memenuhi context window.
-- Gunakan `get_recording` (`includeEvents: false` untuk metadata saja) atau `list_recordings`.
-- Gunakan `add_annotation` untuk menempelkan catatan temuan pada indeks langkah tertentu.
-- Gunakan `get_share_link` hanya jika pengguna meminta tautan publik (pastikan video & event bersih dari kredensial).
-- Gunakan `get_storage_stats` sebelum upload massal agar pemakaian R2 tetap di bawah batas gratis 10 GB.
-```
-
-## Langkah 4 — Verifikasi Akhir
-Laporkan ke pengguna:
-1. Lokasi file config MCP yang diperbarui.
-2. Lokasi file skill yang dibuat.
-3. Hasil uji `list_projects` / `get_storage_stats` dari MCP (tanpa mencetak nilai penuh `REPLAY_API_KEY` ke chat).
+## Langkah 5 — Verifikasi & Laporkan
+1. Panggil MCP tool `list_projects` dan `get_storage_stats` untuk memastikan autentikasi + koneksi ke `<REPLAY_URL>/mcp` berhasil.
+2. Cek script helper siap pakai: `node <skill-dir>/scripts/run_playwright_replay.mjs --help` dan `python3 -m py_compile <skill-dir>/scripts/collect.py <skill-dir>/scripts/trace_capture.py`.
+3. Hapus file sementara `/tmp/replay-agent-kit` dan `/tmp/replay-agent-kit.zip`.
+4. Laporkan ke pengguna lokasi config MCP, folder skill terpasang, perubahan config Playwright/rule (jika ada), dan hasil uji koneksi MCP — **tanpa menampilkan nilai lengkap API key**.

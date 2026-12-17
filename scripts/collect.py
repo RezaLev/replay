@@ -73,8 +73,8 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
         'approximate': meta.get('approximate', False),
     }).encode()
     c_req = urllib.request.Request(f'{base}/api/replay/upload/commit', data=commit_body, headers=headers, method='POST')
-    with urllib.request.urlopen(c_req, timeout=30) as _:
-        pass
+    with urllib.request.urlopen(c_req, timeout=30) as c_resp:
+        return json.loads(c_resp.read().decode())
 
 def collect(report, project, title, root=None):
     data = json.loads(report.read_text()); evidence = report.parent.resolve(); project = project.resolve()
@@ -115,7 +115,9 @@ def collect(report, project, title, root=None):
         remote_url, remote_key = os.environ.get('REPLAY_URL'), os.environ.get('REPLAY_API_KEY')
         if remote_url and remote_key:
             try:
-                upload_remote(remote_url, remote_key, project_meta, meta, folder / video if video else None)
+                up = upload_remote(remote_url, remote_key, project_meta, meta, folder / video if video else None)
+                if isinstance(up, dict) and up.get('url'):
+                    print(f'Replay: terunggah -> {remote_url.rstrip("/")}{up["url"]}', file=sys.stderr)
             except (OSError, urllib.error.URLError, ValueError, KeyError) as err:
                 print(f'Replay: gagal unggah ke {remote_url} ({err}); tersimpan lokal.', file=sys.stderr)
     return count

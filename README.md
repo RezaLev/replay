@@ -3,7 +3,8 @@
 Aplikasi web untuk memutar dan membagikan rekaman pengujian Playwright (video + timeline langkah + detail request network + console log), dilengkapi autentikasi in-app, API key ter-scope, endpoint **MCP HTTP**, serta dukungan deployment penuh gratis di **Cloudflare (Workers + D1 + R2)**.
 
 - **Panduan deploy gratis ke Cloudflare:** [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md)
-- **Prompt setup AI Agent (Skill & MCP):** [public/agent-setup.txt](public/agent-setup.txt) (atau via GitHub: [agent-setup.txt](https://github.com/reza-venturo/test-replay/blob/main/public/agent-setup.txt) · Raw: [raw](https://raw.githubusercontent.com/reza-venturo/test-replay/main/public/agent-setup.txt))
+- **Prompt setup AI Agent (Skill, MCP, Script, CI):** [public/agent-setup.txt](public/agent-setup.txt) (GitHub: [agent-setup.txt](https://github.com/reza-venturo/test-replay/blob/main/public/agent-setup.txt) · Raw: [raw](https://raw.githubusercontent.com/reza-venturo/test-replay/main/public/agent-setup.txt))
+- **Starter Kit Bundle (`.zip`):** [public/replay-agent-kit.zip](public/replay-agent-kit.zip) (atau `<REPLAY_URL>/replay-agent-kit.zip`)
 - **Arsitektur & roadmap:** [docs/plan.md](docs/plan.md)
 
 ---
@@ -43,15 +44,21 @@ npm run share       # jalankan server share lokal + Cloudflare Tunnel (mode loka
 
 ---
 
-## Setup AI Agent (Skill & MCP)
+## Setup AI Agent & CI/CD (Starter Kit `.zip` + Prompt + MCP)
 
-Cara termudah memberi tahu AI coding agent (Claude Code, Codex, Cursor, Antigravity, dsb.) cara memakai Replay di proyek apa pun:
+Cara termudah memasang Replay ke proyek lain (baik untuk AI coding agent maupun GitHub Actions CI):
 
 1. Buat API key di **Profil & pengaturan → API keys**.
-2. Berikan tautan prompt ini ke agent Anda (bersama URL Replay dan API key Anda):
+2. Berikan tautan prompt ini ke AI agent Anda (bersama `REPLAY_URL` dan `REPLAY_API_KEY`) — agent akan otomatis mengunduh `replay-agent-kit.zip`, memasang MCP HTTP, menyalin skill & script capture Playwright, serta menyesuaikan `playwright.config`:
    - **GitHub:** `https://github.com/reza-venturo/test-replay/blob/main/public/agent-setup.txt`
-   - **Raw / langsung dibaca agent:** `https://raw.githubusercontent.com/reza-venturo/test-replay/main/public/agent-setup.txt`
-   - **Atau dari instance web Anda sendiri:** `<REPLAY_URL>/agent-setup.txt` (juga tersedia tombol salin di halaman **Pengaturan**).
+   - **Raw:** `https://raw.githubusercontent.com/reza-venturo/test-replay/main/public/agent-setup.txt`
+   - **Dari instance web Anda:** `<REPLAY_URL>/agent-setup.txt` & `<REPLAY_URL>/replay-agent-kit.zip` (juga tersedia di halaman **Pengaturan**).
+
+Isi paket `replay-agent-kit.zip`:
+- `skills/replay/SKILL.md` + `scripts/collect.py`, `trace_capture.py`, `run_playwright_replay.mjs` (runner Playwright lintas repo dengan `--trace=on`, `REPLAY_RECORD=1`, dan upload otomatis ke `REPLAY_URL`).
+- `mcp/mcp-config.example.json` (template MCP HTTP `/mcp`).
+- `ci/github-actions-replay.yml` (template workflow CI/CD tanpa agent — cukup isi GitHub Secrets `REPLAY_URL` & `REPLAY_API_KEY`).
+- `rules/AGENTS-replay-snippet.md` (snippet rule opsional untuk `AGENTS.md` / `CLAUDE.md`).
 
 Jika ingin konfigurasi MCP JSON secara manual:
 

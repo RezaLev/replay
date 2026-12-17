@@ -1,0 +1,38 @@
+# Contoh GitHub Actions untuk mengunggah rekaman Playwright ke Replay (tanpa AI agent).
+# Salin ke .github/workflows/replay-e2e.yml di repo proyek Anda dan isi GitHub Secrets:
+#   - REPLAY_URL     (mis. https://replay-app.<subdomain>.workers.dev)
+#   - REPLAY_API_KEY (API key rk_... dengan minimal scope write)
+
+name: E2E with Replay
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+
+      - name: Unduh helper Replay (collect.py & runner)
+        run: |
+          mkdir -p .replay-kit
+          curl -fsSL "${{ secrets.REPLAY_URL }}/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip
+          unzip -oq /tmp/replay-agent-kit.zip -d .replay-kit
+
+      - name: Jalankan tes Playwright & unggah ke Replay
+        if: always()
+        env:
+          REPLAY_URL: ${{ secrets.REPLAY_URL }}
+          REPLAY_API_KEY: ${{ secrets.REPLAY_API_KEY }}
+        run: |
+          node .replay-kit/skills/replay/scripts/run_playwright_replay.mjs \
+            --title "CI ${{ github.ref_name }} (${{ github.sha }})" \
+            --project-root "${{ github.workspace }}"
