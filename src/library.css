@@ -69,3 +69,36 @@
 .filter-pills button.active{background:#fff;color:#3226ec;box-shadow:0 1px 3px #26325124}
 .library-filters select{min-width:0;padding:8px 28px 8px 10px;font-size:12px;border-radius:8px}
 .filters-reset{padding:8px 4px;align-self:center}
+
+/* Halaman pengaturan */
+.settings-page{min-height:100vh;background:#f8f8fd;padding:42px 4.4% 70px}
+.settings-inner{max-width:720px;margin:0 auto}
+.settings-head{display:flex;align-items:center;gap:16px;margin-bottom:22px}
+.settings-head h1{font-size:24px;margin:0;letter-spacing:-.6px}
+.settings-back{border:0;background:none;color:#5b50de;font-size:12px;font-weight:700;padding:0;cursor:pointer}
+.settings-back:hover{text-decoration:underline}
+.settings-card{background:#fff;border:1px solid #ececf5;border-radius:14px;padding:22px;margin-bottom:18px;box-shadow:0 4px 18px #26325108}
+.settings-card h2{font-size:15px;margin:0 0 4px}
+.settings-card>p{font-size:12px;color:#566078;margin:0 0 16px;line-height:1.5}
+.account-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.account-row strong,.account-row small{display:block}
+.account-row strong{font-size:13px;color:#252c52}
+.account-row small{font-size:11px;color:#566078;margin-top:4px}
+.key-form{display:flex;flex-direction:column;gap:12px}
+.key-form>label{display:flex;flex-direction:column;gap:6px;font-size:12px;font-weight:600;color:#3c4560}
+.key-form input{border:1px solid #dfe2ee;border-radius:9px;padding:10px 12px;font:inherit;font-size:13px}
+.key-form input:focus{outline:2px solid #b2aaf8;outline-offset:1px;border-color:#a7a1ef}
+.scope-row{display:flex;gap:14px}
+.scope-check{display:flex;align-items:center;gap:7px;font-size:12px;font-weight:600;color:#566078;cursor:pointer}
+.scope-check input{accent-color:#6156e8}
+.key-form .button{align-self:flex-start}
+.key-list{margin-top:8px}
+.key-row{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:13px 0;border-top:1px solid #f0f1f7}
+.key-info strong,.key-info code,.key-info .key-meta{display:block}
+.key-info strong{font-size:13px;color:#252c52}
+.key-info code{font:11px ui-monospace,monospace;color:#566078;margin-top:3px}
+.key-meta{font-size:10px;color:#566078;margin-top:4px}
+.key-revoked{font-size:11px;color:#566078;background:#f0f2f6;border-radius:7px;padding:5px 9px;font-weight:700}
+.danger-text{color:#bd4e57}
+.usage-pre{background:#f5f6fa;border:1px solid #ebedf3;border-radius:8px;padding:12px 14px;font:11px/1.6 ui-monospace,SFMono-Regular,monospace;overflow:auto;color:#39445b}
+@media(max-width:600px){.settings-page{padding:26px 16px 48px}.scope-row{flex-wrap:wrap}}

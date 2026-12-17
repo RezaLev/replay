@@ -4,6 +4,7 @@ import demoEvents from './demo-data.json';
 import './style.css';
 import Library from './Library.jsx';
 import Player from './Player.jsx';
+import Settings from './Settings.jsx';
 
 const demoRecording = {
   title: 'CRUD pengguna', subtitle: 'Rekaman contoh · 16 Desember 2026',
@@ -13,6 +14,7 @@ const demoRecording = {
 
 function App() {
   const [view, setView] = useState('library');
+  const [authUser, setAuthUser] = useState(undefined);
   const [projects, setProjects] = useState([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
   const [libraryError, setLibraryError] = useState('');
@@ -24,7 +26,11 @@ function App() {
     catch { setLibraryError('Daftar rekaman tidak tersedia. Jalankan Replay dengan npm run dev.') }
     finally { setLibraryLoading(false) }
   }
-  useEffect(() => { openLibrary(); }, []);
+  useEffect(() => {
+    fetch('/api/auth/me').then(r => r.ok ? r.json() : Promise.reject())
+      .then(d => { setAuthUser(d.user); openLibrary(); })
+      .catch(() => { location.href = '/login.html'; });
+  }, []);
 
   async function openRun(project, run) {
     try {
@@ -48,8 +54,16 @@ function App() {
     setRecording(r => { const a = { ...(r.annotations || {}) }; if (note.trim()) a[index] = note.trim(); else delete a[index]; return { ...r, annotations: a }; });
   }
 
+  async function logout() {
+    await fetch('/api/auth/logout', { method: 'POST' });
+    location.href = '/login.html';
+  }
+
+  if (authUser === undefined) return null;
+
   return <>
-    {view === 'library' && <Library projects={projects} loading={libraryLoading} error={libraryError} onRefresh={openLibrary} onOpen={openRun} onDemo={showDemo} />}
+    {view === 'library' && <Library projects={projects} loading={libraryLoading} error={libraryError} onRefresh={openLibrary} onOpen={openRun} onDemo={showDemo} onSettings={() => setView('settings')} />}
+    {view === 'settings' && <Settings user={authUser} onLogout={logout} onBack={() => setView('library')} />}
     {view === 'player' && recording && <Player {...recording} onAnnotate={recording.demo ? null : (i, n) => annotate(i, n, recording.meta)} onBack={() => setView('library')} />}
   </>;
 }
