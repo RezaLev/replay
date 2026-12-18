@@ -251,7 +251,7 @@ function App() {
     {route.view === 'guide' && (
       <div className="library-app">
         <Sidebar {...sidebarProps} selected={null} guideActive />
-        <Guide />
+        <Guide onNotify={showToast} />
       </div>
     )}
     {(route.view === 'player' || route.view === 'demo') && (

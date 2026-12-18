@@ -1,7 +1,25 @@
+import { useState } from 'react';
 import './library.css';
+import { Icon } from './icons.tsx';
 
-export default function Guide() {
+interface GuideProps {
+  onNotify?: (text: string, tone?: 'ok' | 'error') => void;
+}
+
+export default function Guide({ onNotify }: GuideProps) {
   const origin = typeof location !== 'undefined' ? location.origin : 'http://127.0.0.1:5173';
+  const [copiedKey, setCopiedKey] = useState<'setup' | 'zip' | null>(null);
+
+  async function copyUrl(key: 'setup' | 'zip', value: string, label: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopiedKey(key);
+      onNotify?.(`${label} disalin.`);
+      window.setTimeout(() => setCopiedKey(k => (k === key ? null : k)), 2000);
+    } catch {
+      onNotify?.(`Gagal menyalin ${label.toLowerCase()}.`, 'error');
+    }
+  }
 
   return <main className="library-main settings-main">
     <div className="library-top">
@@ -21,14 +39,32 @@ export default function Guide() {
       <section className="settings-card">
         <h2>2. Dengan AI agent (paling mudah)</h2>
         <p>Bagikan tautan prompt setup di bawah ke AI coding agent Anda (Claude Code, Codex, Cursor, dll.). Agent akan memasang skill Replay, mendaftarkan MCP server <code>/mcp</code>, dan mengonfigurasi proyek Anda otomatis.</p>
-        <div className="share-link key-created">
-          <label>Prompt setup Agent<input readOnly value={`${origin}/agent-setup.txt`} onFocus={e => e.target.select()} /></label>
-          <a className="button secondary" href="/agent-setup.txt" target="_blank" rel="noreferrer">Buka</a>
+        <div className="share-link">
+          <label htmlFor="guide-setup-url">Prompt setup Agent</label>
+          <div className="share-link-row">
+            <input id="guide-setup-url" readOnly value={`${origin}/agent-setup.txt`} onFocus={e => e.target.select()} />
+            <div className="share-link-actions">
+              <button type="button" className="button secondary" onClick={() => copyUrl('setup', `${origin}/agent-setup.txt`, 'Tautan prompt')}>
+                <Icon name={copiedKey === 'setup' ? 'check' : 'copy'} size={14} />
+                {copiedKey === 'setup' ? 'Tersalin' : 'Salin'}
+              </button>
+              <a className="button secondary" href="/agent-setup.txt" target="_blank" rel="noreferrer">Buka</a>
+            </div>
+          </div>
         </div>
         <p>Starter kit (skill + script + contoh CI) juga tersedia sebagai zip:</p>
-        <div className="share-link key-created">
-          <label>Replay Agent Kit Zip<input readOnly value={`${origin}/replay-agent-kit.zip`} onFocus={e => e.target.select()} /></label>
-          <a className="button secondary" href="/replay-agent-kit.zip" download>Unduh</a>
+        <div className="share-link">
+          <label htmlFor="guide-kit-url">Replay Agent Kit Zip</label>
+          <div className="share-link-row">
+            <input id="guide-kit-url" readOnly value={`${origin}/replay-agent-kit.zip`} onFocus={e => e.target.select()} />
+            <div className="share-link-actions">
+              <button type="button" className="button secondary" onClick={() => copyUrl('zip', `${origin}/replay-agent-kit.zip`, 'Tautan zip')}>
+                <Icon name={copiedKey === 'zip' ? 'check' : 'copy'} size={14} />
+                {copiedKey === 'zip' ? 'Tersalin' : 'Salin'}
+              </button>
+              <a className="button secondary" href="/replay-agent-kit.zip" download>Unduh</a>
+            </div>
+          </div>
         </div>
       </section>
 
