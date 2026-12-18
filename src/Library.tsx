@@ -198,7 +198,6 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
       <main className="library-main">
         <div className="library-top">
           <div>
-            <p className="library-kicker">Ruang pengujian</p>
             <h1>{selected ? selected.name : 'Rekaman & folder'}</h1>
             <p className="library-subtitle">{selected ? `${selected.path || 'Folder proyek'}${selected.access && selected.access !== 'owner' && selected.ownerEmail ? ` · Pemilik: ${selected.ownerEmail} (baca-saja)` : ''}` : 'Temukan kembali setiap pengujian dan detailnya.'}</p>
           </div>

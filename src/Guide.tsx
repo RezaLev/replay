@@ -24,7 +24,6 @@ export default function Guide({ onNotify }: GuideProps) {
   return <main className="library-main settings-main">
     <div className="library-top">
       <div>
-        <p className="library-kicker">Panduan</p>
         <h1>Cara pakai Replay</h1>
         <p className="library-subtitle">Rekam pengujian Playwright — secara manual, lewat AI agent, atau otomatis dari CI/CD — lalu analisa video, timeline, network, dan console-nya di sini.</p>
       </div>

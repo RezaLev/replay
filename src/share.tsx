@@ -38,7 +38,6 @@ function ShareApp() {
     status={data.status}
     projectPill={data.projectName || 'Rekaman bersama'}
     savedLabel="Rekaman bersama"
-    crumb="Rekaman bersama"
     topbar
     events={data.events || []}
     annotations={data.annotations || {}}

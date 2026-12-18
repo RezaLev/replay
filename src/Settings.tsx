@@ -140,7 +140,6 @@ export default function Settings({ user, onNotify }: SettingsProps) {
   return <main className="library-main settings-main">
     <div className="library-top">
       <div>
-        <p className="library-kicker">Akun &amp; akses</p>
         <h1>Profil &amp; pengaturan</h1>
         <p className="library-subtitle">Kelola profil akun, kata sandi, dan API key untuk integrasi agent.</p>
       </div>
