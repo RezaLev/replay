@@ -10,6 +10,7 @@ import {
   type ManageTarget,
   type RecordingAction,
 } from './RecordingManage.tsx';
+import { playerHeading } from './utils.tsx';
 import type { LibraryTab } from './routes.ts';
 import type { AuthUser, Project, RunSummary } from './types';
 
@@ -42,6 +43,7 @@ interface RecordingCardProps {
 
 function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMenu, onAction }: RecordingCardProps) {
   const status = run.status === 'passed' ? 'Lulus' : run.status === 'failed' ? 'Gagal' : run.status === 'skipped' ? 'Dilewati' : 'Tidak diketahui';
+  const heading = playerHeading(run.title, project.name);
 
   return (
     <div className={`record-card${menuOpen ? ' menu-open' : ''}`}>
@@ -55,8 +57,8 @@ function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMe
           {run.status !== 'passed' && <span className={`record-result ${run.status === 'failed' ? 'failed' : 'neutral'}`}>{status}</span>}
         </div>
         <div className="record-info">
-          <h3 title={run.title}>{run.title}</h3>
-          <p className="record-project"><Icon name="folder" size={14} />{project.name}</p>
+          <h3 title={run.title}>{heading.title}</h3>
+          <p className="record-project" title={heading.subtitle}><Icon name="folder" size={14} /><span>{heading.subtitle}</span></p>
           <div className="record-meta">
             <span title={date(run.startedAt)}>{relDate(run.startedAt)}</span>
             <span>{length(run.duration)}</span>
