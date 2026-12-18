@@ -13,5 +13,5 @@
     "noUnusedParameters": true,
     "skipLibCheck": true
   },
-  "include": ["workers/**/*.ts", "workers/env.d.ts"]
+  "include": ["workers/**/*.ts", "workers/env.d.ts", "shared/**/*.ts"]
 }
