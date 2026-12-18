@@ -95,7 +95,7 @@ function App() {
   useEffect(() => {
     fetch('/api/auth/me').then(r => r.ok ? r.json() : Promise.reject())
       .then(d => { setAuthUser(d.user); refreshProjects(); })
-      .catch(() => { location.href = '/login.html'; });
+      .catch(() => { location.href = '/login'; });
   }, []);
 
   useEffect(() => {
@@ -202,7 +202,7 @@ function App() {
 
   async function logout() {
     await fetch('/api/auth/logout', { method: 'POST' });
-    location.href = '/login.html';
+    location.href = '/login';
   }
 
   async function onFolderDone(action: FolderModalTarget['action'], data: { project?: Project }, project?: Project) {

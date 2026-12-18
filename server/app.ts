@@ -115,6 +115,10 @@ export function createNodeAppHandler(options: NodeAppOptions): (request: Request
       SHARE_PUBLIC_URL: options.env.SHARE_PUBLIC_URL || url.origin,
     };
 
+    if (pathname === '/login.html' && (request.method === 'GET' || request.method === 'HEAD')) {
+      return new Response(null, { status: 302, headers: { Location: '/login' } });
+    }
+
     if (SHARE_ROUTE_RE.test(pathname)) {
       return shareWorker.fetch(request, effectiveEnv);
     }

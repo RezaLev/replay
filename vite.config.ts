@@ -368,7 +368,10 @@ function replayApi() {
           } catch {}
         }
         const match = url.pathname.match(/^\/replay-files\/([a-f0-9]{16})\/([a-f0-9]{20})\/(run\.json|video\.(?:webm|mp4))$/);
-        if (!match) return next();
+        if (!match) {
+          if (url.pathname === '/login') req.url = '/login.html';
+          return next();
+        }
         const cred = await requireAuth(req, res, 'read');
         if (!cred) return;
         const file = path.join(root, ...match.slice(1));

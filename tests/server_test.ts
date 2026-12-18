@@ -250,6 +250,7 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
   try {
     await mkdir(path.join(tmpDist, 'assets'), { recursive: true });
     await writeFile(path.join(tmpDist, 'index.html'), '<!doctype html><div id="root">app</div>');
+    await writeFile(path.join(tmpDist, 'login.html'), '<!doctype html><div id="login">login</div>');
     await writeFile(path.join(tmpDist, 'share.html'), '<!doctype html><div id="share">share</div>');
     await writeFile(path.join(tmpDist, 'agent-setup.txt'), 'MCP=<REPLAY_URL>/mcp');
     await writeFile(path.join(tmpDist, 'assets/app.js'), 'console.log("ok")');
@@ -287,6 +288,15 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
     const setupRes = await handler(forwardedReq);
     assert.equal(setupRes.status, 200);
     assert.equal(await setupRes.text(), 'MCP=https://replay.venturo.pro/mcp');
+
+    // Clean /login URL & /login.html redirect
+    const loginClean = await handler(new Request('https://replay.venturo.pro/login'));
+    assert.equal(loginClean.status, 200);
+    assert.match(await loginClean.text(), /id="login"/);
+
+    const loginLegacy = await handler(new Request('https://replay.venturo.pro/login.html'));
+    assert.equal(loginLegacy.status, 302);
+    assert.equal(loginLegacy.headers.get('Location'), '/login');
 
     // SPA route fallback
     const guideRes = await handler(new Request('https://replay.venturo.pro/panduan'));
