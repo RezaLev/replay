@@ -89,7 +89,6 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
           const open = menu?.project.id === p.id;
           return <div key={p.id} className={`side-folder-row${open ? ' menu-open' : ''}`}>
             <button type="button" className={`side-folder${selected?.id === p.id ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onSelect?.(p); }}>
-              <Icon name="folder" size={16} />
               <span>{p.name}</span>
               <small>{p.runs.length}</small>
             </button>
