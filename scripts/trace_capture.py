@@ -102,10 +102,10 @@ def scenario(z):
             if m:
                 matcher=m.group(1); arg=matcher_arg(_source_line(j.get('stack')),matcher)
                 items.append(('e',scrub(localize_expect(matcher,params,arg)),when))
-    actions=[{'langkah':t,'waktu':w,'perkiraan':True} for k,t,w in items if k=='a']
+    actions=[{'langkah':t.replace('**',''),'waktu':w,'perkiraan':True} for k,t,w in items if k=='a']
     return {
         'steps': titles or actions,
-        'langkah': [x['langkah'] for x in (titles or actions)],
+        'langkah': [t for k,t,_ in items if k=='a'] if not titles else [x['langkah'] for x in titles],
         'ekspektasi': [t for k,t,_ in items if k=='e'],
     }
 
