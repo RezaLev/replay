@@ -16,9 +16,11 @@ import {
   initUpload,
   writeUploadedVideo,
   commitUpload,
+  reportData,
   type ManageRunInput,
   type InitUploadInput,
 } from './scripts/recordings.ts';
+import { exportReport, isFormat } from './shared/report/format.ts';
 import { handleMcp } from './scripts/mcp.ts';
 import { errStatus, type ApiScope, type AuthCredential } from './scripts/types.ts';
 
@@ -289,6 +291,24 @@ function replayApi() {
           replyJson(res, 200, await library());
           return;
         }
+        if (url.pathname === '/api/replay/report' || url.pathname === '/api/replay/export') {
+          const cred = await requireAuth(req, res, 'read');
+          if (!cred) return;
+          try {
+            const data = await reportData(url.searchParams.get('projectId') || '');
+            if (url.pathname.endsWith('/report')) return replyJson(res, 200, data);
+            const format = url.searchParams.get('format') || '';
+            if (!isFormat(format)) return replyJson(res, 400, { error: 'Format tidak didukung.' });
+            const file = await exportReport(data, format);
+            res.statusCode = 200;
+            res.setHeader('Content-Type', file.contentType);
+            res.setHeader('Content-Disposition', `attachment; filename="${file.filename}"`);
+            res.end(Buffer.from(file.body));
+          } catch (e) {
+            replyJson(res, errStatus(e) || 400, { error: e instanceof Error ? e.message : 'Laporan tidak dapat dibuat.' });
+          }
+          return;
+        }
         if (url.pathname === '/api/replay/storage') {
           const cred = await requireAuth(req, res, 'read');
           if (!cred) return;
@@ -328,7 +348,7 @@ function replayApi() {
           const raw = await readBody(req, 8 * 1024 * 1024);
           if (raw === null) return replyJson(res, 413, { error: 'Payload rekaman terlalu besar.' });
           try {
-            const body = JSON.parse(raw || '{}') as { uploadToken?: string; events?: unknown[]; videoStart?: string | null; approximate?: boolean };
+            const body = JSON.parse(raw || '{}') as { uploadToken?: string; events?: unknown[]; videoStart?: string | null; approximate?: boolean; skema?: unknown };
             return replyJson(res, 200, await commitUpload(body));
           } catch (e) {
             return replyJson(res, errStatus(e) || 400, { error: e instanceof Error ? e.message : 'Gagal menyimpan rekaman.' });

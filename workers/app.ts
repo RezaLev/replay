@@ -10,6 +10,7 @@ import {
   library,
   manageRunAction,
   renameProject,
+  reportData,
   runJsonKey,
   storageStats,
   videoObjectKey,
@@ -17,6 +18,7 @@ import {
   type InitUploadInput,
   type ManageRunInput,
 } from './lib/storage.ts';
+import { exportReport, isFormat } from '../shared/report/format.ts';
 import { errStatus, jsonResponse, readBodyText, type ApiScope } from './lib/types.ts';
 
 interface ProjectActionBody {
@@ -101,6 +103,25 @@ export default {
       return jsonResponse(await library(env.DB));
     }
 
+    if (pathname === '/api/replay/report' || pathname === '/api/replay/export') {
+      if (request.method !== 'GET') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
+      const auth = await requireAuth(request, env.DB, 'read');
+      if ('response' in auth) return auth.response;
+      try {
+        const query = new URL(request.url).searchParams;
+        const data = await reportData(env.DB, query.get('projectId') || '');
+        if (pathname.endsWith('/report')) return jsonResponse(data);
+        const format = query.get('format') || '';
+        if (!isFormat(format)) return jsonResponse({ error: 'Format tidak didukung.' }, 400);
+        const file = await exportReport(data, format);
+        return new Response(new Uint8Array(file.body), {
+          headers: { 'Content-Type': file.contentType, 'Content-Disposition': `attachment; filename="${file.filename}"`, 'Cache-Control': 'no-store' },
+        });
+      } catch (e) {
+        return jsonResponse({ error: e instanceof Error ? e.message : 'Laporan tidak dapat dibuat.' }, errStatus(e) || 400);
+      }
+    }
+
     if (pathname === '/api/replay/storage') {
       if (request.method !== 'GET') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
       const auth = await requireAuth(request, env.DB, 'read');
@@ -152,6 +173,7 @@ export default {
           events?: unknown[];
           videoStart?: string | null;
           approximate?: boolean;
+          skema?: unknown;
         };
         return jsonResponse(await commitUpload(env, body));
       } catch (e) {

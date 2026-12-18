@@ -4,6 +4,8 @@ import type { IncomingMessage } from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash } from 'node:crypto';
+import { buildReport, cleanSkema } from '../shared/report/build.ts';
+import type { ReportData, SkemaInput } from '../shared/report/types.ts';
 import { errCode, httpError, type ProjectMeta, type ProjectWithRuns, type RunRecord, type RunSummary } from './types.ts';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'recordings');
@@ -673,6 +675,7 @@ export async function commitUpload(input: {
   events?: unknown[];
   videoStart?: string | null;
   approximate?: boolean;
+  skema?: unknown;
 }) {
   const entry = getPendingUpload(String(input.uploadToken || ''));
   const dir = path.join(root, entry.projectId, entry.runId);
@@ -717,6 +720,8 @@ export async function commitUpload(input: {
   };
 
   await writeRun(dir, record);
+  const skema = cleanSkema(input.skema);
+  if (skema) await writeJsonAtomic(path.join(dir, 'skema.json'), { v: 1, ...skema });
   pendingUploads.delete(entry.tokenHash);
   invalidateLibrary();
   return {
@@ -725,4 +730,23 @@ export async function commitUpload(input: {
     runId: entry.runId,
     url: `/recordings/${entry.projectId}/${entry.runId}`,
   };
+}
+
+export async function reportData(projectId: string): Promise<ReportData> {
+  if (!validProjectId(projectId)) throw httpError(400, 'Proyek tidak valid.');
+  const project = (await library()).find((p) => p.id === projectId);
+  if (!project) throw httpError(404, 'Proyek tidak ditemukan.');
+  const inputs: SkemaInput[] = [];
+  for (const run of project.runs) {
+    if (run.archivedAt) continue;
+    let skema = null;
+    try {
+      skema = cleanSkema(JSON.parse(await readFile(path.join(root, projectId, run.id, 'skema.json'), 'utf8')));
+    } catch {}
+    inputs.push({
+      runId: run.id, title: run.title, status: run.status, startedAt: run.startedAt, duration: run.duration,
+      langkah: skema?.langkah ?? [], ekspektasi: skema?.ekspektasi ?? [], bukti: skema?.bukti ?? null, hasSkema: Boolean(skema),
+    });
+  }
+  return buildReport(projectId, project.name, inputs);
 }

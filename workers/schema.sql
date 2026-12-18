@@ -63,6 +63,18 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
 
+-- Readable scenario steps (Langkah / Ekspektasi / Bukti), one row per run.
+CREATE TABLE IF NOT EXISTS scenarios (
+  project_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  langkah TEXT NOT NULL DEFAULT '[]',
+  ekspektasi TEXT NOT NULL DEFAULT '[]',
+  bukti TEXT,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, run_id),
+  FOREIGN KEY (project_id, run_id) REFERENCES runs(project_id, id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+
 CREATE TABLE IF NOT EXISTS shares (
   token_hash TEXT PRIMARY KEY,
   project_id TEXT NOT NULL,

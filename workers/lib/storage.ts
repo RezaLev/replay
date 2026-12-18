@@ -1,5 +1,7 @@
 import type { D1Database, R2Bucket, WorkerEnv } from '../env.d.ts';
 import { presignR2PutUrl } from './sigv4.ts';
+import { buildReport, cleanSkema } from '../../shared/report/build.ts';
+import type { ReportData, SkemaInput } from '../../shared/report/types.ts';
 import {
   httpError,
   randomHex,
@@ -723,7 +725,7 @@ export async function writeUploadedVideoToR2(env: WorkerEnv, uploadToken: string
 
 export async function commitUpload(
   env: WorkerEnv,
-  input: { uploadToken?: string; events?: unknown[]; videoStart?: string | null; approximate?: boolean },
+  input: { uploadToken?: string; events?: unknown[]; videoStart?: string | null; approximate?: boolean; skema?: unknown },
 ) {
   const { DB: db, BUCKET: bucket } = env;
   const row = await getPendingUpload(db, String(input.uploadToken || ''));
@@ -764,6 +766,7 @@ export async function commitUpload(
     httpMetadata: { contentType: 'application/json; charset=utf-8' },
   });
 
+  const skema = cleanSkema(input.skema);
   const nowIso = new Date().toISOString();
   const noteCount = annotations ? Object.keys(annotations).length : 0;
   await db.batch([
@@ -809,6 +812,18 @@ export async function commitUpload(
         annotations ? JSON.stringify(annotations) : null,
         nowIso,
       ),
+    ...(skema
+      ? [
+          db
+            .prepare(
+              `INSERT INTO scenarios (project_id, run_id, langkah, ekspektasi, bukti, created_at)
+               VALUES (?, ?, ?, ?, ?, ?)
+               ON CONFLICT (project_id, run_id) DO UPDATE SET
+                 langkah = excluded.langkah, ekspektasi = excluded.ekspektasi, bukti = excluded.bukti`,
+            )
+            .bind(row.project_id, row.run_id, JSON.stringify(skema.langkah), JSON.stringify(skema.ekspektasi), skema.bukti, nowIso),
+        ]
+      : []),
     db.prepare('DELETE FROM pending_uploads WHERE token_hash = ?').bind(row.token_hash),
   ]);
 
@@ -865,4 +880,34 @@ export async function lookupPublicShare(
     record,
     videoKey: row.video_key,
   };
+}
+
+export async function reportData(db: D1Database, projectId: string): Promise<ReportData> {
+  if (!/^[a-f0-9]{16}$/.test(projectId)) throw httpError(400, 'Proyek tidak valid.');
+  const project = await db.prepare('SELECT id, name FROM projects WHERE id = ?').bind(projectId).first<{ id: string; name: string }>();
+  if (!project) throw httpError(404, 'Proyek tidak ditemukan.');
+  const { results } = await db
+    .prepare(
+      `SELECT r.id, r.title, r.status, r.started_at, r.duration, s.langkah, s.ekspektasi, s.bukti
+       FROM runs r LEFT JOIN scenarios s ON s.project_id = r.project_id AND s.run_id = r.id
+       WHERE r.project_id = ? AND r.deleted_at IS NULL AND r.archived_at IS NULL`,
+    )
+    .bind(projectId)
+    .all<{ id: string; title: string; status: string; started_at: string | null; duration: number | null; langkah: string | null; ekspektasi: string | null; bukti: string | null }>();
+  const inputs: SkemaInput[] = results.map((r) => {
+    const skema = r.langkah === null ? null : cleanSkema({ langkah: safeJson(r.langkah), ekspektasi: safeJson(r.ekspektasi), bukti: r.bukti });
+    return {
+      runId: r.id, title: r.title, status: r.status, startedAt: r.started_at, duration: r.duration,
+      langkah: skema?.langkah ?? [], ekspektasi: skema?.ekspektasi ?? [], bukti: skema?.bukti ?? null, hasSkema: Boolean(skema),
+    };
+  });
+  return buildReport(project.id, project.name, inputs);
+}
+
+function safeJson(v: string | null): unknown {
+  try {
+    return v ? JSON.parse(v) : [];
+  } catch {
+    return [];
+  }
 }

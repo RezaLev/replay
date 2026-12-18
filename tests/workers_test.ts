@@ -287,6 +287,7 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
             name: 'commit_recording',
             arguments: {
               uploadToken: initJson.uploadToken,
+              skema: { langkah: ['Buka halaman /login'], ekspektasi: ['Judul **Login** terlihat di layar'], bukti: null },
               events: [
                 {
                   langkah: 'Login',
@@ -303,6 +304,32 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     );
     const commitJson = JSON.parse(((await commitMcp.json()) as { result: { content: { text: string }[] } }).result.content[0].text);
     assert.equal(commitJson.ok, true);
+
+    // 3b. Readable report + export (scenarios table)
+    const reportRes = await appWorker.fetch(
+      new Request(`https://app.example.workers.dev/api/replay/report?projectId=${initJson.projectId}`, { headers: { Authorization: `Bearer ${readKey.key}` } }),
+      env,
+    );
+    assert.equal(reportRes.status, 200);
+    const report = (await reportRes.json()) as { summary: { total: number; rate: number }; scenarios: { id: string; langkah: string[]; hasSkema: boolean }[] };
+    assert.equal(report.summary.total, 1);
+    assert.equal(report.summary.rate, 100);
+    assert.deepEqual(report.scenarios[0].langkah, ['Buka halaman /login']);
+    assert.equal(report.scenarios[0].hasSkema, true);
+    const csvRes = await appWorker.fetch(
+      new Request(`https://app.example.workers.dev/api/replay/export?projectId=${initJson.projectId}&format=csv`, { headers: { Authorization: `Bearer ${readKey.key}` } }),
+      env,
+    );
+    assert.equal(csvRes.status, 200);
+    assert.match(csvRes.headers.get('content-disposition') || '', /attachment; filename="test-report-.*\.csv"/);
+    assert.match(await csvRes.text(), /Buka halaman \/login/);
+    const pdfRes = await appWorker.fetch(
+      new Request(`https://app.example.workers.dev/api/replay/export?projectId=${initJson.projectId}&format=pdf`, { headers: { Authorization: `Bearer ${readKey.key}` } }),
+      env,
+    );
+    assert.equal(new TextDecoder().decode((await pdfRes.arrayBuffer()).slice(0, 5)), '%PDF-');
+    const noAuth = await appWorker.fetch(new Request(`https://app.example.workers.dev/api/replay/export?projectId=${initJson.projectId}&format=csv`), env);
+    assert.equal(noAuth.status, 401);
 
     // 4. Range streaming on /replay-files/
     const videoRes = await appWorker.fetch(

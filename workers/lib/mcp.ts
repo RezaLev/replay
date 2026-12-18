@@ -186,6 +186,7 @@ const TOOLS = [
         events: { type: 'array', items: { type: 'object' } },
         videoStart: { type: ['string', 'null'] },
         approximate: { type: 'boolean', default: false },
+        skema: { type: 'object', description: 'Skema terbaca: {langkah: string[], ekspektasi: string[], bukti: string|null}.' },
       },
       required: ['uploadToken'],
       additionalProperties: false,
@@ -303,6 +304,7 @@ async function callTool(name: string, args: Record<string, unknown>, cred: AuthC
         events: Array.isArray(args.events) ? args.events : [],
         videoStart: typeof args.videoStart === 'string' || args.videoStart === null ? args.videoStart : null,
         approximate: Boolean(args.approximate),
+        skema: args.skema,
       });
     default:
       throw httpError(404, `Tool tidak dikenal: ${name}`);
