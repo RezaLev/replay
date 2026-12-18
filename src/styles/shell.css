@@ -74,7 +74,7 @@ button {
   gap: 6px;
   text-decoration: none;
   line-height: 1.25;
-  border-radius: 9px;
+  border-radius: var(--radius-md);
   font-weight: 600;
   padding: 10px 14px;
   border: 1px solid var(--line);
@@ -166,7 +166,7 @@ video {
 
 dialog {
   border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-xl);
   box-shadow: var(--shadow-lg);
   padding: 0;
   width: min(620px,calc(100% - 30px));
@@ -176,7 +176,9 @@ dialog {
 }
 
 dialog::backdrop {
-  background: rgb(0 0 0 / .5);
+  background: var(--overlay);
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 
 .dialog-head {
@@ -293,12 +295,14 @@ button:focus-visible {
 .manage-back,
 .share-link button,
 .note-row textarea {
-  transition: background-color .15s ease,border-color .15s ease,color .15s ease,box-shadow .15s ease;
+  transition: background-color var(--t),border-color var(--t),color var(--t),box-shadow var(--t),transform var(--t);
 }
 
-.button:active,
-.icon-button:active {
-  transform: translateY(1px);
+@media (prefers-reduced-motion: no-preference) {
+  .button:active,
+  .icon-button:active {
+    transform: translateY(1px);
+  }
 }
 
 input:focus-visible,
@@ -307,17 +311,6 @@ textarea:focus-visible {
   outline: 0;
   border-color: var(--ring);
   box-shadow: var(--focus);
-}
-
-dialog[open] {
-  animation: dialog-in .18s cubic-bezier(.2,.8,.3,1);
-}
-
-@keyframes dialog-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px) scale(.985);
-  }
 }
 
 @media (prefers-reduced-motion:reduce) {
@@ -356,7 +349,7 @@ dialog[open] {
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
-  transition: background-color .15s ease,border-color .15s ease,color .15s ease;
+  transition: background-color var(--t),border-color var(--t),color var(--t);
 }
 
 .error-filter-btn:hover {
@@ -380,11 +373,11 @@ dialog[open] {
 .empty-icon {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
-  background: var(--muted);
-  color: var(--muted-foreground);
-  border-radius: var(--radius-lg);
+  width: 48px;
+  height: 48px;
+  background: var(--primary-soft);
+  color: var(--primary-strong);
+  border-radius: var(--radius-xl);
   margin-bottom: 15px;
 }
 
@@ -428,7 +421,7 @@ dialog[open] {
 }
 
 .empty-icon {
-  color: var(--muted-foreground);
+  color: var(--primary-strong);
 }
 
 .toast-pill {
@@ -440,13 +433,12 @@ dialog[open] {
   align-items: center;
   gap: 8px;
   padding: 10px 15px;
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-lg);
   background: var(--primary);
   color: var(--primary-foreground);
   font-size: 13px;
   font-weight: 500;
   box-shadow: var(--shadow-pop);
-  animation: toast-in .16s ease-out;
 }
 
 .toast-pill.error {
@@ -607,10 +599,11 @@ dialog .dialog-foot {
   width: 32px;
   height: 32px;
   flex: none;
-  border-radius: var(--radius-lg);
+  border-radius: var(--radius-md);
   background: var(--primary);
   color: var(--primary-foreground);
   font-size: 11px;
+  box-shadow: var(--shadow-primary);
 }
 
 .sb-menu-btn.sb-close {
@@ -622,7 +615,7 @@ dialog .dialog-foot {
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 36px;
+  height: 38px;
   margin: 14px 0 10px;
   padding: 0 12px;
   border: 1px solid var(--input);
@@ -637,7 +630,7 @@ dialog .dialog-foot {
 }
 
 .sb-search:hover {
-  border-color: var(--ring);
+  border-color: color-mix(in oklch, var(--primary) 40%, var(--input));
 }
 
 .sb-search .ui-kbd {
@@ -663,8 +656,8 @@ dialog .dialog-foot {
   align-items: center;
   gap: 8px;
   width: 100%;
-  height: 32px;
-  padding: 0 8px;
+  height: 36px;
+  padding: 0 10px;
   border: 0;
   border-radius: var(--radius-md);
   background: transparent;
@@ -683,14 +676,19 @@ dialog .dialog-foot {
 .sb-link.active,
 .sb-folder.active {
   background: var(--primary-soft);
-  color: oklch(0.491 0.27 292.581); /* violet-700, AA on tint */
+  color: var(--primary-strong); /* violet-700, AA on tint */
   font-weight: 500;
   box-shadow: none;
 }
 
 .sb-link svg {
   flex: none;
-  color: var(--sidebar-foreground);
+  color: var(--muted-foreground);
+}
+
+.sb-link.active svg,
+.sb-link:hover svg {
+  color: var(--primary-strong);
 }
 
 .sb-link span,
@@ -785,7 +783,7 @@ dialog .dialog-foot {
 }
 
 .sb-folder-row .sb-folder.has-sub {
-  height: 44px;
+  height: 46px;
 }
 
 .sb-folder-more {
@@ -933,7 +931,7 @@ dialog .dialog-foot {
 @media (max-width:900px) {
   .app-shell {
     display: block;
-    background: var(--panel);
+    background: var(--canvas);
     height: auto;
     min-height: 100vh;
   }
@@ -951,8 +949,8 @@ dialog .dialog-foot {
     gap: 10px;
     height: 56px;
     padding: 0 12px;
-    background: var(--bg);
-    border-bottom: 1px solid var(--border);
+    background: var(--canvas);
+    border-bottom: 1px solid var(--sidebar-border);
   }
   .app-mobilebar .sb-logo {
     flex: 0 1 auto;
@@ -970,13 +968,13 @@ dialog .dialog-foot {
     border-radius: 0;
     transform: translateX(-102%);
     visibility: hidden;
-    transition: transform .18s ease-out, visibility 0s linear .18s;
+    transition: transform .22s var(--ease), visibility 0s linear .22s;
     z-index: 70;
   }
   .app-sidebar.drawer-open {
     transform: none;
     visibility: visible;
-    transition: transform .18s ease-out, visibility 0s;
+    transition: transform .22s var(--ease), visibility 0s;
     box-shadow: var(--shadow-lg);
   }
   .sb-menu-btn.sb-close {
@@ -987,7 +985,9 @@ dialog .dialog-foot {
     position: fixed;
     inset: 0;
     z-index: 65;
-    background: rgb(0 0 0 / 0.5);
+    background: var(--overlay);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
   }
 }
 
@@ -1008,8 +1008,10 @@ dialog .dialog-foot {
   gap: 8px;
   height: 56px;
   padding: 0 24px;
-  background: var(--background);
-  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklch, var(--canvas) 86%, transparent);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  border-bottom: 1px solid var(--sidebar-border);
 }
 
 .app-topbar-back {
@@ -1134,11 +1136,11 @@ dialog .dialog-foot {
 
 /* ===== shadcn pass: legacy controls, dialogs, motion ===== */
 h1, h2 { font-weight: 600; }
-::selection { background: color-mix(in oklch, var(--ring) 40%, transparent); }
+::selection { background: color-mix(in oklch, var(--primary) 25%, transparent); }
 
 /* legacy buttons: same language as .ui-btn (outline) / .ui-btn-primary (default) */
 .button {
-  height: 36px;
+  height: 38px;
   padding: 0 16px;
   border: 1px solid var(--input);
   box-shadow: var(--shadow-xs);
@@ -1150,29 +1152,25 @@ h1, h2 { font-weight: 600; }
   transition: background-color var(--t), color var(--t), border-color var(--t), box-shadow var(--t);
 }
 .button:hover { border-color: var(--input); background: var(--accent); }
-.primary, .button.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); }
-.primary:hover, .button.primary:hover { background: color-mix(in oklch, var(--primary) 90%, transparent); border-color: transparent; }
+.primary, .button.primary { background: var(--primary); border-color: var(--primary); color: var(--primary-foreground); box-shadow: var(--shadow-primary); }
+.primary:hover, .button.primary:hover { background: var(--primary-hover); border-color: var(--primary-hover); }
 .icon-button { background: transparent; border-radius: var(--radius-md); transition: background-color var(--t), color var(--t); }
 .icon-button:hover { background: var(--accent); color: var(--foreground); }
 .error-filter-btn { border: 1px solid var(--input); box-shadow: var(--shadow-xs); border-radius: var(--radius-md); }
 pre { border: 1px solid var(--border); background: var(--muted); border-radius: var(--radius-md); }
-.toast-pill { border-radius: var(--radius-md); box-shadow: var(--shadow-lg); animation: toast-in .15s ease; }
+.toast-pill { border-radius: var(--radius-lg); box-shadow: var(--shadow-md); }
 button:focus-visible { outline: 0; box-shadow: var(--focus); }
 input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 0; }
 
 /* legacy dialogs */
-dialog { border-radius: var(--radius-lg); box-shadow: var(--shadow-lg); }
-dialog::backdrop { background: rgb(0 0 0 / .5); backdrop-filter: none; -webkit-backdrop-filter: none; }
-dialog[open] { animation: ui-pop .15s ease; }
-dialog[open]::backdrop { animation: ui-fade .15s ease; }
+dialog { border-radius: var(--radius-xl); box-shadow: var(--shadow-lg); }
+/* dialog open animation lives in ui.css (gated by prefers-reduced-motion) */
 .dialog-head, dialog .dialog-foot { border-color: var(--border); }
 dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
 .eyebrow { font-size: 12px; }
 
-/* main: plain white; route fade uses opacity only */
+/* main: canvas; page content fades + rises on route change (CSS only, gated below) */
 .app-topbar-back { transition: background-color var(--t), color var(--t); }
-.app-main > * { animation: ui-fade .15s ease; }
-.app-main > .app-topbar { animation: none; }
 .app-main .rp { height: calc(100vh - 56px); }
 
 /* sidebar */
@@ -1240,7 +1238,7 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
   .is-rail .sb-nav + .sb-nav { margin-top: 4px; }
   .is-rail .sb-link, .is-rail .sb-folder { width: 36px; height: 32px; padding: 0; justify-content: center; }
   .is-rail .sb-folder-row .sb-folder, .is-rail .sb-folder-row.has-menu .sb-folder { padding: 0; }
-  .is-rail .sb-dot { width: 22px; height: 22px; border-radius: 999px; background: var(--muted); font-size: 12px; }
+  .is-rail .sb-dot { width: 22px; height: 22px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-strong); font-size: 12px; }
   .is-rail .sb-me-wrap { flex-direction: column; gap: 4px; align-items: center; }
   .is-rail .sb-me { flex: none; width: 36px; justify-content: center; padding: 2px; }
   .is-rail .sb-logout { width: 36px; }
@@ -1248,10 +1246,19 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
     display: block; position: fixed; left: 56px; transform: translateY(-50%); z-index: 90;
     max-width: 260px; padding: 6px 12px; border-radius: var(--radius-md); background: var(--primary); color: var(--primary-foreground);
     font: 500 12px/1.3 var(--font); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    pointer-events: none; animation: ui-fade .12s ease;
+    pointer-events: none;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .app-shell, .app-sidebar { transition: none !important; }
   .sb-tip { animation: none; }
+}
+
+/* ===== v5 motion (gated) ===== */
+@media (prefers-reduced-motion: no-preference) {
+  .app-main > :not(.app-topbar) { animation: ui-page-in var(--dur-page) var(--ease); }
+  .toast-pill { animation: toast-in var(--dur-pop) var(--ease); }
+  .sb-tip { animation: ui-fade .12s var(--ease); }
+  .sb-link, .sb-folder { transition: background-color var(--t), color var(--t); }
+  .sb-link svg { transition: color var(--t); }
 }

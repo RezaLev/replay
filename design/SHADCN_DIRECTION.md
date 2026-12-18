@@ -75,3 +75,41 @@ Map the existing token names onto these. Keep the old names as aliases where the
 - Contrast: muted-foreground on white must stay ≥ 4.5:1 (oklch .556 ≈ #737373 is fine).
 - Mobile (390px): drawer sidebar, same tokens.
 - Run `npm run typecheck`, `npm test` and `npx vite build`; all must pass.
+
+---
+
+## v5 addendum: smooth, modern, friendly (overrides the values above where they conflict)
+
+Feedback: "lebih smooth, modern, friendly". Keep the shadcn component anatomy and the violet primary, but soften the whole surface. Same hard rules (no layout/behaviour/accessible-name changes, no new dependencies, E2E must pass).
+
+**Surfaces and colour**
+- App canvas: very light violet-grey `oklch(0.985 0.004 293)` behind content. Cards, tables, the player panes and dialogs stay white on top of it, so content "floats" softly. The sidebar uses the same canvas tone with no hard border (a hairline at most `oklch(0.93 0.006 293)`).
+- Neutrals get a faint violet hue (chroma 0.003–0.01, hue 293) instead of pure grey: border `oklch(0.93 0.008 293)`, muted `oklch(0.967 0.006 293)`, muted-foreground `oklch(0.52 0.02 293)` (keep ≥ 4.5:1 on white and on the canvas).
+- Status colours as soft pills: tinted background (12–14%) + darker text, no outline border.
+
+**Shape**
+- `--radius: 0.875rem`. Buttons and inputs radius 10px, cards/panels/dialogs 16px, menus 12px with 8px items. Badges, segmented tabs and filter chips fully rounded (pill).
+- Height: buttons/inputs 38px; sidebar items 36px.
+
+**Depth**
+- Softer, larger, low-opacity shadows: card `0 1px 2px rgb(24 16 48/.04), 0 4px 16px -4px rgb(24 16 48/.06)`; popover/menu `0 8px 24px -6px rgb(24 16 48/.12), 0 2px 6px rgb(24 16 48/.05)`; dialog `0 24px 48px -12px rgb(24 16 48/.18)`.
+- Primary button: subtle violet glow `0 1px 2px rgb(91 33 182/.2), 0 4px 12px -4px rgb(124 58 237/.35)`; hover slightly darker violet. No gradients.
+- Focus ring: 3px violet at 25% opacity + violet border.
+
+**Motion** (everything wrapped in `@media (prefers-reduced-motion: no-preference)`)
+- Default transition 180ms `cubic-bezier(.2,.8,.2,1)` on colour, background, border, shadow, transform.
+- Cards/library grid items: hover lift `translateY(-2px)` + deeper shadow. Table rows: background fade only.
+- Menus and popovers: fade + `scale(.97)→1` from their origin, 140ms. Dialogs: overlay fade, content fade + `translateY(8px)→0` + `scale(.98)→1`, 200ms. Overlay `rgb(24 16 48/.35)` with `backdrop-filter: blur(2px)`.
+- Page content fades in (opacity + 4px rise, 220ms) on route change. Use a CSS animation on the main content container (no JS needed).
+- Segmented/tabs: the active indicator background animates (transition on background/shadow is enough).
+- Skeletons: soft shimmer gradient instead of pulse.
+- Sidebar collapse already animates; keep it.
+
+**Friendly details**
+- Active sidebar item: violet-soft pill with violet-700 text and violet icon. Hover: canvas-darker pill.
+- Empty states: a 48px violet-soft rounded-2xl icon tile, title 16/600, friendly one-line description, primary action if one exists already.
+- Stat tiles: icon in a small violet-soft tile next to the label; values 28px/600.
+- Player: active step row violet-soft with a 3px violet left accent inside the pill. Video frame radius 16 with the soft card shadow; timeline in a white card.
+- Login: form sits on a white card (radius 20, soft shadow) over the canvas; the right panel uses a gentle violet-tinted surface `oklch(0.97 0.02 293)`.
+- Avatars: violet-soft background, violet-700 initials.
+- Scrollbars: thin, rounded, muted thumb.

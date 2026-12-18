@@ -1,4 +1,4 @@
-/* Design tokens: shadcn/ui new-york v4, neutral base (see design/SHADCN_DIRECTION.md). Do not redefine in page files. */
+/* Design tokens: shadcn anatomy + v5 smooth/modern/friendly (see design/SHADCN_DIRECTION.md). Do not redefine in page files. */
 @font-face {
   font-family: "Geist";
   font-style: normal;
@@ -35,70 +35,78 @@
 :root {
   /* ---- shadcn tokens (neutral base + violet theme primary) ---- */
   --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
+  --foreground: oklch(0.16 0.012 293);
+  --canvas: oklch(0.985 0.004 293); /* app background; cards/panes/dialogs stay white on top */
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
+  --card-foreground: var(--foreground);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
+  --popover-foreground: var(--foreground);
   --primary: oklch(0.541 0.281 293.009); /* shadcn violet */
   --primary-foreground: oklch(0.969 0.016 293.756);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0); /* NB: shadcn "accent" = subtle hover/active grey, NOT a brand colour */
-  --accent-foreground: oklch(0.205 0 0);
+  --secondary: oklch(0.967 0.006 293);
+  --secondary-foreground: oklch(0.22 0.014 293);
+  --muted: oklch(0.967 0.006 293);
+  --muted-foreground: oklch(0.5 0.02 293); /* >= 4.5:1 on white and canvas */
+  --accent: oklch(0.955 0.01 293); /* NB: shadcn "accent" = subtle hover/active grey, NOT a brand colour */
+  --accent-foreground: oklch(0.22 0.014 293);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
+  --border: oklch(0.93 0.008 293);
+  --input: oklch(0.9 0.01 293);
   --ring: oklch(0.702 0.183 293.541);
-  --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
+  --radius: 0.875rem;
+  --sidebar: var(--canvas);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-accent: oklch(0.955 0.01 293);
+  --sidebar-accent-foreground: oklch(0.22 0.014 293);
+  --sidebar-border: oklch(0.93 0.006 293);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --primary-soft: oklch(0.969 0.016 293.756); /* violet tint for selected states */
+  --primary-soft: oklch(0.955 0.03 293); /* violet tint for selected states */
+  --primary-strong: oklch(0.491 0.27 292.581); /* violet-700: text on primary-soft */
+  --primary-hover: oklch(0.5 0.27 293);
+  --tint-panel: oklch(0.97 0.02 293); /* login aside */
   /* status (colour is used only for these) */
   --success: oklch(0.627 0.17 149);
   --warning: oklch(0.769 0.165 70);
 
-  /* ---- radii: sm = r-4, md = r-2, lg = r, xl = r+4 ---- */
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  /* ---- radii: buttons/inputs 10px (md), menus 12px, cards/dialogs 16px (xl), items 8px (sm) ---- */
+  --radius-sm: 8px;
+  --radius-md: 10px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-2xl: 20px;
 
-  /* ---- shadows ---- */
-  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
-  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
-  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
-  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  /* ---- shadows: soft, large, low-opacity, faintly violet ---- */
+  --shadow-xs: 0 1px 2px 0 rgb(24 16 48 / 0.04);
+  --shadow-sm: 0 1px 2px rgb(24 16 48 / 0.04), 0 4px 16px -4px rgb(24 16 48 / 0.06);
+  --shadow-md: 0 8px 24px -6px rgb(24 16 48 / 0.12), 0 2px 6px rgb(24 16 48 / 0.05);
+  --shadow-lg: 0 24px 48px -12px rgb(24 16 48 / 0.18);
+  --shadow-card-hover: 0 2px 4px rgb(24 16 48 / 0.05), 0 12px 28px -8px rgb(24 16 48 / 0.14);
+  --shadow-primary: 0 1px 2px rgb(91 33 182 / 0.2), 0 4px 12px -4px rgb(124 58 237 / 0.35);
   --shadow-pop: var(--shadow-md);
   --shadow-sheet: none;
-  --focus: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); /* focus ring (box-shadow) */
+  --overlay: rgb(24 16 48 / 0.35);
+  --focus: 0 0 0 3px color-mix(in oklch, var(--primary) 25%, transparent); /* focus ring (box-shadow); pair with border-color: var(--primary) */
 
   /* ---- legacy aliases (old names -> neutral values; prefer the shadcn names above) ---- */
-  --bg: var(--background);
+  --bg: var(--canvas);
   --panel: var(--card);
   --sunken: var(--muted);
   --fill: var(--muted);
-  --fill-hover: oklch(0.94 0 0);
-  --pill: oklch(0.94 0 0);
+  --fill-hover: oklch(0.94 0.01 293);
+  --pill: oklch(0.94 0.01 293);
   --line: var(--border);
   --line-2: var(--border);
   --text: var(--foreground);
-  --text-2: oklch(0.45 0 0);
+  --text-2: oklch(0.43 0.02 293);
   --text-3: var(--muted-foreground);
-  --stage: var(--muted);
+  --stage: var(--canvas);
   --ok: oklch(0.527 0.154 150); /* text-safe green */
-  --ok-soft: color-mix(in oklch, var(--success) 12%, white);
+  --ok-soft: color-mix(in oklch, var(--success) 13%, white);
   --bad: var(--destructive);
-  --bad-soft: color-mix(in oklch, var(--destructive) 8%, white);
+  --bad-soft: color-mix(in oklch, var(--destructive) 11%, white);
   --warn: oklch(0.5 0.12 65); /* text-safe amber */
-  --warn-soft: color-mix(in oklch, var(--warning) 16%, white);
+  --warn-soft: color-mix(in oklch, var(--warning) 14%, white);
 
   --r-sm: var(--radius-md);
   --r: var(--radius-lg);
@@ -106,11 +114,21 @@
   --r-xl: var(--radius-xl);
   --r-panel: var(--radius-xl);
   --r-pill: 999px;
+  --r-btn: 10px;
 
-  --ease: ease;
-  --t: 150ms ease;
+  /* motion: durations are only applied inside prefers-reduced-motion: no-preference blocks */
+  --ease: cubic-bezier(.2, .8, .2, 1);
+  --dur: 180ms;
+  --dur-pop: 140ms;
+  --dur-dialog: 200ms;
+  --dur-page: 220ms;
+  --t: 0s linear; /* becomes 180ms var(--ease) below when motion is allowed */
 
   --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
   color-scheme: light;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root { --t: var(--dur) var(--ease); }
 }
