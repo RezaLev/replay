@@ -128,10 +128,44 @@ function firstHeaderValue(value: string | string[] | undefined): string {
   return (raw || '').split(',')[0].trim();
 }
 
-export function toWebRequest(req: IncomingMessage): Request {
+function parseCfVisitorScheme(header: string | string[] | undefined): 'https' | 'http' | '' {
+  const raw = Array.isArray(header) ? header[0] : header;
+  if (!raw) return '';
+  try {
+    const parsed = JSON.parse(raw) as { scheme?: unknown };
+    if (parsed.scheme === 'https' || parsed.scheme === 'http') return parsed.scheme;
+  } catch {
+    // Abaikan header cf-visitor yang tidak valid
+  }
+  return '';
+}
+
+function parsePublicOrigin(publicUrl?: string): { proto: 'https' | 'http'; host: string } | null {
+  if (!publicUrl) return null;
+  try {
+    const u = new URL(publicUrl);
+    const proto = u.protocol === 'https:' ? 'https' : u.protocol === 'http:' ? 'http' : null;
+    if (!proto || !u.host) return null;
+    return { proto, host: u.host };
+  } catch {
+    return null;
+  }
+}
+
+export function toWebRequest(req: IncomingMessage, publicUrl?: string): Request {
+  const cfScheme = parseCfVisitorScheme(req.headers['cf-visitor']);
   const protoHeader = firstHeaderValue(req.headers['x-forwarded-proto']);
-  const proto = protoHeader === 'https' || protoHeader === 'http' ? protoHeader : 'http';
-  const host = firstHeaderValue(req.headers['x-forwarded-host']) || firstHeaderValue(req.headers.host) || '127.0.0.1';
+  const publicOrigin = parsePublicOrigin(publicUrl);
+  const host =
+    firstHeaderValue(req.headers['x-forwarded-host']) ||
+    firstHeaderValue(req.headers.host) ||
+    publicOrigin?.host ||
+    '127.0.0.1';
+  const proto =
+    cfScheme ||
+    (protoHeader === 'https' ? 'https' : '') ||
+    (publicOrigin?.proto === 'https' && publicOrigin.host.toLowerCase() === host.toLowerCase() ? 'https' : '') ||
+    (protoHeader === 'http' ? 'http' : 'http');
   const url = `${proto}://${host}${req.url || '/'}`;
 
   const headers = new Headers();
@@ -182,10 +216,10 @@ export async function writeWebResponse(res: ServerResponse, webRes: Response): P
   nodeStream.pipe(res);
 }
 
-export function createNodeHttpListener(handler: (request: Request) => Promise<Response>) {
+export function createNodeHttpListener(handler: (request: Request) => Promise<Response>, publicUrl?: string) {
   return async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     try {
-      const webReq = toWebRequest(req);
+      const webReq = toWebRequest(req, publicUrl);
       const webRes = await handler(webReq);
       await writeWebResponse(res, webRes);
     } catch (err) {

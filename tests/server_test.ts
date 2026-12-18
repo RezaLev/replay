@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { IncomingMessage } from 'node:http';
+import { Readable } from 'node:stream';
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -206,6 +207,42 @@ test('presignR2PutUrl supports custom R2_ENDPOINT and region', async () => {
   assert.equal(parsed.pathname, '/s3/replay-staging/projects/abc/video.webm');
   assert.equal(parsed.searchParams.get('X-Amz-Credential'), 'AKIA123/20261218/us-east-1/s3/aws4_request');
   assert.equal(parsed.searchParams.get('X-Amz-Expires'), '300');
+});
+
+test('toWebRequest preserves https origin from cf-visitor or matching SHARE_PUBLIC_URL when ingress downgrades x-forwarded-proto', () => {
+  const mockPost = (headers: Record<string, string>) =>
+    Object.assign(Readable.from(['{}']), {
+      method: 'POST',
+      url: '/api/auth/register',
+      headers,
+    }) as unknown as IncomingMessage;
+
+  const withCfVisitor = toWebRequest(
+    mockPost({
+      host: 'replay.venturo.pro',
+      'x-forwarded-proto': 'http',
+      'cf-visitor': '{"scheme":"https"}',
+    }),
+  );
+  assert.equal(withCfVisitor.url, 'https://replay.venturo.pro/api/auth/register');
+
+  const withPublicUrl = toWebRequest(
+    mockPost({
+      host: 'replay.venturo.pro',
+      'x-forwarded-proto': 'http',
+    }),
+    'https://replay.venturo.pro',
+  );
+  assert.equal(withPublicUrl.url, 'https://replay.venturo.pro/api/auth/register');
+
+  const localHttp = toWebRequest(
+    mockPost({
+      host: 'localhost:13000',
+      'x-forwarded-proto': 'http',
+    }),
+    'https://replay.venturo.pro',
+  );
+  assert.equal(localHttp.url, 'http://localhost:13000/api/auth/register');
 });
 
 test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and single-domain sharing', async () => {

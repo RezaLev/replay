@@ -33,7 +33,7 @@ async function main() {
     },
   });
 
-  const server = http.createServer(createNodeHttpListener(handler));
+  const server = http.createServer(createNodeHttpListener(handler, process.env.SHARE_PUBLIC_URL));
   server.listen(port, host, () => {
     console.log(`Replay server listening on http://${host}:${port} (bucket=${s3Config.bucketName})`);
   });
