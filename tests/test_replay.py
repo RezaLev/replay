@@ -10,6 +10,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import collect
 import trace_capture
+import localize
 import build_kit
 
 
@@ -173,12 +174,61 @@ class BuildKitTest(unittest.TestCase):
                     'skills/replay/SKILL.md',
                     'skills/replay/scripts/collect.py',
                     'skills/replay/scripts/trace_capture.py',
+                    'skills/replay/scripts/localize.py',
                     'skills/replay/scripts/run_playwright_replay.mjs',
                     'mcp/mcp-config.example.json',
                     'ci/github-actions-replay.yml',
                     'rules/AGENTS-replay-snippet.md',
                 ):
                     self.assertIn(required, names)
+
+
+class LocalizeTest(unittest.TestCase):
+    def test_actions(self):
+        self.assertEqual(localize.localize_action('Navigate', {'url': '/login'}), 'Buka halaman /login')
+        self.assertEqual(localize.localize_action('Click', {'locator': "getByRole('button', { name: /sign in|log in/i })"}),
+                         'Klik tombol **sign in / log in**')
+        self.assertEqual(localize.localize_action('Fill "a@b.c"', {'locator': "locator('input[name=\"email\"]')", 'value': 'a@b.c'}),
+                         "Isi kolom **email** dengan 'a@b.c'")
+
+    def test_password_is_masked(self):
+        text = localize.localize_action('Fill "hunter2"', {'locator': "locator('input[name=\"password\"]')", 'value': 'hunter2'})
+        self.assertNotIn('hunter2', text)
+        self.assertIn(localize.MASK, text)
+
+    def test_expect(self):
+        self.assertEqual(localize.localize_expect('toHaveURL', {}, '/dashboard/'), 'Alamat halaman sesuai /dashboard/')
+        self.assertEqual(localize.localize_expect('toBeVisible', {'locator': "getByRole('heading', { name: /x/i })"}),
+                         'Judul **x** terlihat di layar')
+        self.assertEqual(localize.matcher_arg("  await expect(page).toHaveURL(/dashboard/)", 'toHaveURL'), '/dashboard/')
+
+    def test_plain_error(self):
+        self.assertEqual(localize.plain_error('Expected: "a"\nReceived: "b"'), 'Diharapkan "a", tetapi yang tampil "b"')
+        self.assertIsNone(localize.plain_error(''))
+
+
+class SkemaTest(unittest.TestCase):
+    def test_collect_writes_skema_json(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            trace = d / 'trace.zip'
+            with zipfile.ZipFile(trace, 'w') as z:
+                z.writestr('test.trace', '\n'.join([
+                    json.dumps({'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 0}),
+                    json.dumps({'type': 'before', 'callId': 'c1', 'method': 'pw:api', 'title': 'Navigate', 'params': {'url': '/login'}, 'startTime': 10}),
+                    json.dumps({'type': 'before', 'callId': 'c2', 'method': 'expect', 'title': 'Expect "toBeVisible"',
+                                'params': {'locator': "getByText('Hi')"}, 'startTime': 20}),
+                ]))
+            report = d / 'report.json'
+            report.write_text(json.dumps({'suites': [{'title': 'a.spec.ts', 'specs': [{'title': 'ok', 'tests': [{
+                'projectName': 'chromium', 'results': [{'status': 'passed', 'startTime': '2026-01-01T00:00:00Z', 'duration': 5,
+                                                         'attachments': [{'name': 'trace', 'contentType': 'application/zip', 'path': str(trace)}]}]}]}]}]}))
+            root = d / 'rec'
+            self.assertEqual(collect.collect(report, d, 'T', root=root), 1)
+            skema = json.loads(next(root.glob('*/*/skema.json')).read_text(encoding='utf-8'))
+            self.assertEqual(skema['langkah'], ['Buka halaman /login'])
+            self.assertEqual(skema['ekspektasi'], ["Teks 'Hi' terlihat di layar"])
+            self.assertIsNone(skema['bukti'])
 
 
 if __name__ == '__main__':

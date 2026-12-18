@@ -4,6 +4,7 @@ import base64, hashlib, json, os, re, shutil, sys, urllib.error, urllib.request,
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from trace_capture import capture
+from localize import plain_error
 
 SENSITIVE = re.compile(r'password|authorization|token|cookie|secret', re.I)
 def scrub(value):
@@ -27,7 +28,7 @@ def read_timeline(attempt, evidence):
             else:
                 p = Path(a['path']).resolve()
                 if not p.is_relative_to(evidence): continue
-                value = json.loads(p.read_text())
+                value = json.loads(p.read_text(encoding='utf-8'))
             value = value.get('events', []) if isinstance(value, dict) else value
             if isinstance(value, list): return scrub(value), False
         except (ValueError, OSError, KeyError, TypeError): pass
@@ -71,23 +72,24 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
         'events': meta.get('events', []),
         'videoStart': meta.get('videoStart'),
         'approximate': meta.get('approximate', False),
+        'skema': meta.get('skema'),
     }).encode()
     c_req = urllib.request.Request(f'{base}/api/replay/upload/commit', data=commit_body, headers=headers, method='POST')
     with urllib.request.urlopen(c_req, timeout=30) as c_resp:
         return json.loads(c_resp.read().decode())
 
 def collect(report, project, title, root=None):
-    data = json.loads(report.read_text()); evidence = report.parent.resolve(); project = project.resolve()
+    data = json.loads(report.read_text(encoding='utf-8')); evidence = report.parent.resolve(); project = project.resolve()
     root = Path(root) if root else Path(__file__).resolve().parents[1] / 'recordings'; project_id = hashlib.sha256(str(project).encode()).hexdigest()[:16]
     runs = root / project_id; runs.mkdir(parents=True, exist_ok=True)
     project_meta = {'id': project_id, 'name': project.name, 'path': str(project)}
     try:
-        prev_proj = json.loads((runs / 'project.json').read_text())
+        prev_proj = json.loads((runs / 'project.json').read_text(encoding='utf-8'))
         if isinstance(prev_proj.get('name'), str) and prev_proj['name'].strip():
             project_meta['name'] = prev_proj['name'].strip()
     except (OSError, ValueError):
         pass
-    (runs / 'project.json').write_text(json.dumps(project_meta, ensure_ascii=False))
+    (runs / 'project.json').write_text(json.dumps(project_meta, ensure_ascii=False),encoding='utf-8')
     count=0
     for suite in data.get('suites', []):
       for name, test in walk(suite):
@@ -113,12 +115,17 @@ def collect(report, project, title, root=None):
                 video='video'+p.suffix.lower(); shutil.copyfile(p,folder/video); break
         annotations=None
         try:
-            previous=json.loads((folder/'run.json').read_text())
+            previous=json.loads((folder/'run.json').read_text(encoding='utf-8'))
             if isinstance(previous.get('annotations'),dict):annotations=previous['annotations']
         except (OSError,ValueError):pass
         meta={'id':run_id,'projectId':project_id,'title':name,'reportTitle':title,'status':attempt.get('status','unknown'),'startedAt':attempt.get('startTime'),'duration':attempt.get('duration'),'approximate':inferred,'videoStart':trace.get('videoStart') if trace else None,'video':f'/replay-files/{project_id}/{run_id}/{video}' if video else None,'events':events}
         if annotations:meta['annotations']=annotations
-        (folder/'run.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2)); count+=1
+        (folder/'run.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8'); count+=1
+        skema=dict((trace or {}).get('skema') or {'langkah':[],'ekspektasi':[]})
+        errs=attempt.get('errors') or []
+        skema['bukti']=plain_error(errs[0].get('message','')) if errs and attempt.get('status') in ('failed','timedOut') else None
+        skema['v']=1; meta['skema']=skema
+        (folder/'skema.json').write_text(json.dumps(skema,ensure_ascii=False,indent=2),encoding='utf-8')
         remote_url, remote_key = os.environ.get('REPLAY_URL'), os.environ.get('REPLAY_API_KEY')
         if remote_url and remote_key:
             try:

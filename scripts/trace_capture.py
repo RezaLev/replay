@@ -2,6 +2,8 @@
 import json, re, zipfile
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+from pathlib import Path
+from localize import localize_action, localize_expect, matcher_arg
 
 SECRET = re.compile(r'password|authorization|token|cookie|secret|api[_-]?key|session',re.I)
 TEXT_SECRET = re.compile(r'(?i)(bearer\s+|(?:password|token|secret|api[_-]?key|authorization)\s*[=:]\s*)([^\s,;]+)')
@@ -65,6 +67,48 @@ def action_label(entry):
         return f'{api} {scrub(sel.strip())}'[:140]
     return api[:140]
 
+def _source_line(stack):
+    """Line of the spec file that issued a step (trace was just produced on this machine)."""
+    try:
+        top = stack[0]
+        return Path(top['file']).read_text(encoding='utf-8').splitlines()[top['line'] - 1]
+    except (OSError, IndexError, KeyError, TypeError, ValueError):
+        return ''
+
+def scenario(z):
+    """Readable Indonesian steps from test.trace: user actions -> langkah, assertions -> ekspektasi."""
+    if 'test.trace' not in z.namelist():
+        return {'steps': [], 'langkah': [], 'ekspektasi': []}
+    base=None; parents={}; methods={}; items=[]; titles=[]
+    for line in z.read('test.trace').splitlines():
+        try:j=json.loads(line)
+        except ValueError:continue
+        if j.get('type')=='context-options':base=j.get('wallTime',0)-j.get('monotonicTime',0)
+        if base is None or j.get('type')!='before':continue
+        cid=j.get('callId'); parents[cid]=j.get('parentId'); methods[cid]=j.get('method')
+        anc=j.get('parentId'); hidden=False
+        while anc:
+            if methods.get(anc) in ('hook','fixture'):hidden=True;break
+            anc=parents.get(anc)
+        if hidden or j.get('title') in IGNORE_TITLES:continue
+        when=iso(base+j.get('startTime',0)); params=j.get('params') or {}
+        if j.get('method')=='test.step':
+            titles.append({'langkah':scrub(j.get('title','Langkah')),'waktu':when})
+        elif j.get('method')=='pw:api':
+            text=localize_action(j.get('title'),params)
+            if text: items.append(('a',scrub(text),when))
+        elif j.get('method')=='expect':
+            m=re.match(r'Expect\s+"(.*)"$',j.get('title') or '')
+            if m:
+                matcher=m.group(1); arg=matcher_arg(_source_line(j.get('stack')),matcher)
+                items.append(('e',scrub(localize_expect(matcher,params,arg)),when))
+    actions=[{'langkah':t,'waktu':w,'perkiraan':True} for k,t,w in items if k=='a']
+    return {
+        'steps': titles or actions,
+        'langkah': [x['langkah'] for x in (titles or actions)],
+        'ekspektasi': [t for k,t,_ in items if k=='e'],
+    }
+
 def capture(file):
     events=[]; video_start=None; page_id=None
     explicit_steps=0; fallback_steps=[]
@@ -97,8 +141,9 @@ def capture(file):
                         label=action_label(j)
                         if label:
                             fallback_steps.append({'langkah':label,'waktu':iso(base+j.get('startTime',0)),'perkiraan':True})
-        if explicit_steps==0 and fallback_steps:
-            events.extend(fallback_steps)
+        sc=scenario(z)
+        if explicit_steps==0:
+            events.extend(sc['steps'] or fallback_steps)
         for name in sorted(x for x in z.namelist() if x.endswith('.network')):
             for line in z.read(name).splitlines():
                 try:
@@ -106,4 +151,4 @@ def capture(file):
                     if snap.get('_resourceType') not in ('xhr','fetch') or (page_id and snap.get('pageref')!=page_id):continue
                     events.append({'waktu':snap['startedDateTime'],'metode':req.get('method'),'url':scrub(req.get('url','')),'status':resp.get('status'),'durasi':snap.get('time'),'payload':body(z,req.get('postData')),'response':body(z,resp.get('content'))})
                 except (ValueError,KeyError,TypeError):continue
-    return {'events':events,'videoStart':iso(video_start) if video_start is not None else None,'hasExplicitSteps':explicit_steps>0}
+    return {'events':events,'videoStart':iso(video_start) if video_start is not None else None,'hasExplicitSteps':explicit_steps>0,'skema':{'langkah':sc['langkah'],'ekspektasi':sc['ekspektasi']}}
