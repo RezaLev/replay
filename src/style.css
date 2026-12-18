@@ -99,3 +99,5 @@ dialog[open]{animation:dialog-in .18s cubic-bezier(.2,.8,.3,1)}
 .detail-label-row .detail-label{margin:0}
 .detail-copy{border:1px solid var(--line);background:var(--surface);color:var(--muted);border-radius:7px;padding:4px 10px;font-size:11px;font-weight:600;transition:border-color .15s ease,color .15s ease,background-color .15s ease}
 .detail-copy:hover{border-color:var(--primary-line);color:var(--primary);background:var(--primary-ghost)}
+
+main.player-main{width:100%;max-width:1600px;padding:42px 4.4% 70px}.player-main .heading{margin-bottom:26px}.player-main .crumb{margin:0 0 9px}.player-main h1{font-size:28px;letter-spacing:-1px;margin:0}.player-main .subtitle{font-size:13px;margin-top:9px}@media(max-width:600px){main.player-main{padding:26px 16px 48px}.player-main h1{font-size:22px}}
