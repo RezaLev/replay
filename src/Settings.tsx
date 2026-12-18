@@ -116,7 +116,6 @@ export default function Settings({ user, onNotify }: SettingsProps) {
     }
   }
 
-  const origin = typeof location !== 'undefined' ? location.origin : 'http://127.0.0.1:5173';
   const initial = (user?.email || 'R').slice(0, 1).toUpperCase();
   const activeKeys = keys ? keys.filter(k => !k.revokedAt) : [];
   const revokedKeys = keys ? keys.filter(k => k.revokedAt) : [];
@@ -248,43 +247,6 @@ export default function Settings({ user, onNotify }: SettingsProps) {
             </div>}
           </>;
         })()}
-      </section>
-
-      <section className="settings-card">
-        <h2>Cara pakai (REST &amp; MCP)</h2>
-        <p>Kirim header <code>Authorization: Bearer …</code> untuk REST API, daftarkan server MCP HTTP di <code>/mcp</code>, atau bagikan tautan prompt setup di bawah ke AI agent Anda.</p>
-        <div className="share-link key-created">
-          <label htmlFor="settings-setup-url">Prompt setup Agent (Skill &amp; MCP)</label>
-          <div className="share-link-row">
-            <input id="settings-setup-url" readOnly value={`${origin}/agent-setup.txt`} onFocus={e => e.target.select()} />
-            <div className="share-link-actions">
-              <button type="button" className="button secondary" onClick={async () => { try { await navigator.clipboard.writeText(`${origin}/agent-setup.txt`); onNotify?.('Tautan prompt disalin.'); } catch { onNotify?.('Gagal menyalin tautan.', 'error'); } }}>Salin</button>
-              <a className="button secondary" href="/agent-setup.txt" target="_blank" rel="noreferrer">Buka</a>
-            </div>
-          </div>
-        </div>
-        <div className="share-link key-created">
-          <label htmlFor="settings-kit-url">Starter Kit Zip (Skill + Script Playwright + CI)</label>
-          <div className="share-link-row">
-            <input id="settings-kit-url" readOnly value={`${origin}/replay-agent-kit.zip`} onFocus={e => e.target.select()} />
-            <div className="share-link-actions">
-              <button type="button" className="button secondary" onClick={async () => { try { await navigator.clipboard.writeText(`${origin}/replay-agent-kit.zip`); onNotify?.('Tautan zip disalin.'); } catch { onNotify?.('Gagal menyalin tautan.', 'error'); } }}>Salin</button>
-              <a className="button secondary" href="/replay-agent-kit.zip" download>Unduh</a>
-            </div>
-          </div>
-        </div>
-        <pre className="usage-pre">{`# REST API
-curl -H "Authorization: Bearer rk_…" ${origin}/api/replay/projects
-
-# MCP client config
-{
-  "mcpServers": {
-    "replay": {
-      "url": "${origin}/mcp",
-      "headers": { "Authorization": "Bearer rk_…" }
-    }
-  }
-}`}</pre>
       </section>
     </div>
   </main>;

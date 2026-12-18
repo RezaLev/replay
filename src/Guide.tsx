@@ -121,6 +121,23 @@ jobs:
         <p>Setiap rekaman berisi video yang tersinkron dengan <strong>timeline langkah</strong>, tab <strong>Network</strong> (request XHR/fetch + payload), dan <strong>Console</strong>. Untuk tes gagal, agent MCP bisa langsung memanggil <code>get_failure_summary</code> untuk ringkasan error tanpa membuka video.</p>
         <p className="hint" style={{ marginTop: 10 }}>Catatan: video merekam layar apa adanya — jalankan di environment staging dengan data dummy, jangan di production.</p>
       </section>
+
+      <section className="settings-card">
+        <h2>6. REST API &amp; konfigurasi MCP manual</h2>
+        <p>Kirim header <code>Authorization: Bearer …</code> untuk REST API, atau daftarkan server MCP HTTP di <code>/mcp</code> secara manual:</p>
+        <pre className="usage-pre">{`# REST API
+curl -H "Authorization: Bearer rk_…" ${origin}/api/replay/projects
+
+# MCP client config
+{
+  "mcpServers": {
+    "replay": {
+      "url": "${origin}/mcp",
+      "headers": { "Authorization": "Bearer rk_…" }
+    }
+  }
+}`}</pre>
+      </section>
     </div>
   </main>;
 }
