@@ -20,6 +20,13 @@ export const clock = (e: ReplayEvent): string =>
 export const displayJson = (value: unknown): string =>
   value == null ? 'Tidak ada' : typeof value === 'string' ? value : JSON.stringify(sanitize(value), null, 2);
 
+/** Splits a Playwright "Suite › test name" title: `name` is the last segment, `context` the preceding ones. */
+export function splitTitle(title: string): { name: string; context: string[] } {
+  const parts = (title || '').split('›').map((p) => p.trim()).filter(Boolean);
+  if (parts.length < 2) return { name: (title || '').trim(), context: [] };
+  return { name: parts[parts.length - 1], context: parts.slice(0, -1) };
+}
+
 export function playerHeading(title: string, projectName?: string): { title: string; subtitle: string } {
   const cleanTitle = (title || '').trim();
   const sep = cleanTitle.indexOf(' › ');

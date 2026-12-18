@@ -5,7 +5,7 @@
 .danger-text { color: var(--bad); }
 
 /* ---------- page frame ---------- */
-.adm-page { padding: 8px 28px 56px; max-width: 1040px; width: 100%; margin: 0 auto; }
+.adm-page { padding: 36px 28px 56px; max-width: 1040px; width: 100%; margin: 0 auto; }
 .adm-narrow { max-width: 760px; }
 .adm-stack { display: flex; flex-direction: column; gap: 20px; }
 .adm-page code, .adm-code { font-family: var(--mono); font-size: 12.5px; }
@@ -143,7 +143,7 @@ select.ui-input { appearance: auto; }
   .adm-bar > div { transition: none; }
 }
 @media (max-width: 800px) {
-  .adm-page { padding: 8px 14px 40px; }
+  .adm-page { padding: 24px 14px 40px; }
   .adm-reg { grid-template-columns: 1fr; gap: 24px; }
   .adm-grid-2 { grid-template-columns: 1fr; }
   .adm-table { display: block; overflow-x: auto; }

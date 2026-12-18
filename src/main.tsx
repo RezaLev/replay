@@ -8,7 +8,7 @@ import Player, { type PlayerProps } from './Player.tsx';
 import Settings from './Settings.tsx';
 import Guide from './Guide.tsx';
 import Sidebar from './Sidebar.tsx';
-import TopBar from './TopBar.tsx';
+import { PageTitle } from './TopBar.tsx';
 import { focusLibrarySearch } from './librarySearch.ts';
 import Admin from './Admin.tsx';
 import FolderDialog from './FolderDialog.tsx';
@@ -352,7 +352,6 @@ function App() {
       onAction={handlePlayerMenuAction}
     />
   ) : null;
-  const pageBar = (title: string) => <TopBar crumbs={['Ruang pengujian', title]} />;
   const statusBadge = recording?.status === 'passed' ? <span className="ui-badge ui-badge-ok">Lulus</span>
     : recording?.status === 'failed' ? <span className="ui-badge ui-badge-bad">Gagal</span>
     : recording?.status === 'skipped' ? <span className="ui-badge ui-badge-muted">Dilewati</span> : null;
@@ -377,24 +376,22 @@ function App() {
             onFolderChange={(folderId) => navigate({ view: 'library', tab: 'recordings', folderId })}
           />
         )}
-        {route.view === 'settings' && <>{pageBar('Pengaturan')}<Settings user={authUser} onNotify={showToast} /></>}
-        {route.view === 'admin' && <>{pageBar('Pengguna & akses')}<Admin user={authUser} onNotify={showToast} /></>}
-        {route.view === 'guide' && <>{pageBar('Panduan')}<Guide onNotify={showToast} /></>}
+        {route.view === 'settings' && <Settings user={authUser} onNotify={showToast} />}
+        {route.view === 'admin' && <Admin user={authUser} onNotify={showToast} />}
+        {route.view === 'guide' && <Guide onNotify={showToast} />}
         {(route.view === 'player' || route.view === 'demo') && (
-          <div className="player-col">
+          <div className="player-col rp-page">
             {recordingLoading ? (
               <main className="library-main"><div className="library-state"><span className="spinner" /> Memuat rekaman…</div></main>
             ) : recordingError || !recording ? (
               <main className="library-main"><div className="library-state"><strong>Rekaman tidak ditemukan</strong><p>{recordingError || 'Rekaman tidak tersedia.'}</p><button className="button secondary" onClick={goHome}>Kembali ke semua rekaman</button></div></main>
             ) : (
               <>
-                <TopBar
-                  back={() => navigate({ view: 'library', tab: 'recordings', folderId: activeFolderId })}
-                  backLabel="Kembali ke perpustakaan"
-                  crumbs={['Ruang pengujian', recording.demo ? 'Contoh' : (recording.projectPill || 'Rekaman')]}
+                <PageTitle
+                  compact
                   title={recording.title}
                   badge={statusBadge}
-                  meta={recording.subtitle}
+                  subtitle={recording.subtitle}
                   actions={headingActions}
                 />
                 <Player

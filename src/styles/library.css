@@ -1,7 +1,7 @@
 /* Library: page, recordings table, stats, report, recording/folder dialogs, row menus. Uses ui- primitives. */
 
 /* ---------- page ---------- */
-.lib-main { padding: 8px 28px 48px; max-width: 1400px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
+.lib-main { padding: 36px 28px 48px; max-width: 1400px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: 24px; }
 .lib-main .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .lib-lead { margin: 0; color: var(--muted-foreground); font-size: 14px; }
 .lib-toggle.on { background: var(--primary-soft); color: var(--primary-strong); }
@@ -155,7 +155,7 @@ select.ui-input { appearance: auto; }
 
 /* ---------- responsive ---------- */
 @media (max-width: 900px) {
-  .lib-main { padding: 8px 16px 32px; }
+  .lib-main { padding: 24px 16px 32px; }
   .lib-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
   .lib-stats.report-summary { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .lib-table, .lib-table tbody { display: block; }

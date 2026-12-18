@@ -10,7 +10,7 @@ import {
   type ManageTarget,
   type RecordingAction,
 } from './RecordingManage.tsx';
-import TopBar, { PageTitle } from './TopBar.tsx';
+import { PageTitle } from './TopBar.tsx';
 import { LIBRARY_SEARCH_ID } from './librarySearch.ts';
 import { formatTime, playerHeading } from './utils.tsx';
 import type { LibraryTab } from './routes.ts';
@@ -219,7 +219,7 @@ interface LibraryProps {
   onFolderChange: (folderId: string | null) => void;
 }
 
-export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onAddFolder, onNotify, tab, folderId, onTabChange, onFolderChange }: LibraryProps) {
+export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onAddFolder, onNotify, tab, folderId, onTabChange }: LibraryProps) {
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState<ManageTarget | null>(null);
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
@@ -292,9 +292,6 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
 
   const pageTitle = selected ? selected.name : tab === 'archive' ? 'Arsip rekaman' : tab === 'trash' ? 'Tempat sampah' : 'Semua rekaman';
   const readOnlyFolder = Boolean(selected && selected.access && selected.access !== 'owner');
-  const crumbs = selected
-    ? ['Ruang pengujian', { label: 'Semua rekaman', onClick: () => onFolderChange(null) }, selected.name]
-    : ['Ruang pengujian', pageTitle];
   const pageSub = selected
     ? `${selected.path || 'Folder proyek'}${readOnlyFolder && selected.ownerEmail ? ` · Pemilik: ${selected.ownerEmail}` : ''}`
     : tab === 'archive' ? 'Rekaman yang diarsipkan dapat dipulihkan.' : tab === 'trash' ? 'Rekaman yang dihapus dapat dipulihkan ke folder asal.' : 'Hasil pengujian end-to-end dari seluruh folder Anda.';
@@ -317,9 +314,8 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
 
   return (
     <>
-      <TopBar crumbs={crumbs} actions={actions} />
       <main className="lib-main">
-        <PageTitle title={pageTitle} subtitle={pageSub} badge={readOnlyFolder ? <span className="ui-badge ui-badge-muted ui-badge-nodot">Baca-saja</span> : undefined} />
+        <PageTitle title={pageTitle} subtitle={pageSub} actions={actions} badge={readOnlyFolder ? <span className="ui-badge ui-badge-muted ui-badge-nodot">Baca-saja</span> : undefined} />
         {selected && tab === 'recordings' && (
           <div className="ui-tabs lib-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={folderView === 'rekaman'} onClick={() => setFolderView('rekaman')}>Rekaman <span className="ui-count">{selected.runs.filter(r => !r.archivedAt).length}</span></button>

@@ -1,57 +1,63 @@
 import type { ReactNode } from 'react';
 import { Icon } from './icons.tsx';
+import { splitTitle } from './utils.tsx';
 
-export type Crumb = string | { label: string; onClick?: () => void };
-
-export interface TopBarProps {
-  /** Shows a back button when provided. */
+export interface PageTitleProps {
+  title: string;
+  subtitle?: ReactNode;
+  badge?: ReactNode;
+  /** Right-aligned on the title row; wraps under the title on narrow screens. */
+  actions?: ReactNode;
+  /** Shows a small ghost back button before the title. */
   back?: () => void;
   backLabel?: string;
-  /** Parent path shown before the title, e.g. ['Ruang pengujian']. */
-  crumbs: Crumb[];
-  /** Current page / recording name (bold, truncates). */
-  title?: string;
-  badge?: ReactNode;
-  meta?: ReactNode;
-  actions?: ReactNode;
+  /** Smaller title for pages that need vertical room (player). */
+  compact?: boolean;
 }
 
-export default function TopBar({ back, backLabel = 'Kembali', crumbs, title, badge, meta, actions }: TopBarProps) {
+/** Page header at the top of the content area: big title (the page's h1) with a description underneath. */
+export function PageTitle({ title, subtitle, badge, actions, back, backLabel = 'Kembali', compact = false }: PageTitleProps) {
+  if (compact) {
+    const { name, context } = splitTitle(title);
+    const desc = [...context, typeof subtitle === 'string' ? subtitle : ''].filter(Boolean).join(' · ');
+    return (
+      <div className="page-head page-head-compact">
+        {back && (
+          <button type="button" className="page-back" onClick={back} aria-label={backLabel} title={backLabel}>
+            <Icon name="back" size={16} />
+          </button>
+        )}
+        <div className="page-head-main">
+          <h1 className="page-title" title={title}>{name}</h1>
+          {(badge || desc || (subtitle && typeof subtitle !== 'string')) && (
+            <p className="page-sub">
+              {badge}
+              {desc && <span className="page-sub-text" title={desc}>{desc}</span>}
+              {typeof subtitle !== 'string' && subtitle}
+            </p>
+          )}
+        </div>
+        {actions && <div className="page-actions">{actions}</div>}
+      </div>
+    );
+  }
   return (
-    <header className={`app-topbar${title ? '' : ' app-topbar-minimal'}`}>
+    <div className={`page-head${compact ? ' page-head-compact' : ''}`}>
       {back && (
-        <button type="button" className="app-topbar-back" onClick={back} aria-label={backLabel} title={backLabel}>
+        <button type="button" className="page-back" onClick={back} aria-label={backLabel} title={backLabel}>
           <Icon name="back" size={16} />
         </button>
       )}
-      {crumbs.length > 0 && (
-        <nav aria-label="Jejak halaman">
-          <ol className="app-topbar-crumbs">
-            {crumbs.map((c, i) => {
-              const crumb = typeof c === 'string' ? { label: c } : c;
-              return <li key={`${crumb.label}-${i}`}>{crumb.onClick ? <button type="button" onClick={crumb.onClick}>{crumb.label}</button> : <span {...(i === crumbs.length - 1 && !title ? { 'aria-current': 'page' as const } : {})}>{crumb.label}</span>}</li>;
-            })}
-          </ol>
-        </nav>
-      )}
-      {title && <h1 className="app-topbar-title" title={title}>{title}</h1>}
-      {badge}
-      {meta && <span className="app-topbar-meta">{meta}</span>}
-      <span className="app-topbar-spacer" />
-      {actions && <div className="app-topbar-actions">{actions}</div>}
-    </header>
-  );
-}
-
-/** Page title shown at the top of the content area (the page's h1). */
-export function PageTitle({ title, subtitle, badge }: { title: string; subtitle?: ReactNode; badge?: ReactNode }) {
-  return (
-    <div className="page-head">
-      <div className="page-head-row">
-        <h1 className="page-title">{title}</h1>
-        {badge}
+      <div className="page-head-main">
+        <div className="page-head-row">
+          <h1 className="page-title" title={title}>{title}</h1>
+          {badge}
+        </div>
+        {subtitle && <p className="page-sub">{subtitle}</p>}
       </div>
-      {subtitle && <p className="page-sub">{subtitle}</p>}
+      {actions && <div className="page-actions">{actions}</div>}
     </div>
   );
 }
+
+export default PageTitle;
