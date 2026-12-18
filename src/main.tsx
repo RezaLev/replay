@@ -7,6 +7,7 @@ import Player, { type PlayerProps } from './Player.tsx';
 import Settings from './Settings.tsx';
 import Guide from './Guide.tsx';
 import Sidebar from './Sidebar.tsx';
+import Admin from './Admin.tsx';
 import FolderDialog from './FolderDialog.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
 import {
@@ -163,6 +164,7 @@ function App() {
 
   useEffect(() => {
     if (route.view === 'settings') document.title = 'Replay — Profil & pengaturan';
+    else if (route.view === 'admin') document.title = 'Replay — Manajemen pengguna';
     else if (route.view === 'guide') document.title = 'Replay — Panduan';
     else if (route.view === 'demo') document.title = 'Replay — Contoh rekaman';
     else if (route.view === 'player') document.title = recording ? `Replay — ${recording.title}` : 'Replay — Rekaman';
@@ -277,12 +279,14 @@ function App() {
     onSelect: (p: Project) => navigate({ view: 'library', tab: 'recordings', folderId: p.id }),
     onShowAll: () => navigate({ view: 'library', tab: 'recordings', folderId: null }),
     onSettings: () => navigate({ view: 'settings' }),
+    onAdmin: () => navigate({ view: 'admin' }),
     onGuide: () => navigate({ view: 'guide' }),
     onLogout: logout,
     onAddFolder: () => setFolderModal({ action: 'create' }),
-    onFolderAction: (action: 'rename' | 'delete', project: Project) => setFolderModal({ action, project }),
+    onFolderAction: (action: 'rename' | 'delete' | 'share', project: Project) => setFolderModal({ action, project }),
     user: authUser,
   };
+  const canManagePlayer = Boolean(playerProject && playerRun && playerRun.access !== 'shared' && playerRun.access !== 'admin');
 
   return <>
     {route.view === 'library' && (
@@ -294,6 +298,7 @@ function App() {
         onOpen={openRun}
         onDemo={showDemo}
         onSettings={sidebarProps.onSettings}
+        onAdmin={sidebarProps.onAdmin}
         onGuide={sidebarProps.onGuide}
         onLogout={logout}
         onAddFolder={sidebarProps.onAddFolder}
@@ -310,6 +315,12 @@ function App() {
       <div className="library-app">
         <Sidebar {...sidebarProps} selected={null} settingsActive />
         <Settings user={authUser} onNotify={showToast} />
+      </div>
+    )}
+    {route.view === 'admin' && (
+      <div className="library-app">
+        <Sidebar {...sidebarProps} selected={null} adminActive />
+        <Admin user={authUser} onNotify={showToast} />
       </div>
     )}
     {route.view === 'guide' && (
@@ -329,9 +340,9 @@ function App() {
           ) : (
             <Player
               {...recording}
-              onAnnotate={recording.demo || !recording.meta ? null : (i, n) => annotate(i, n, recording.meta!)}
+              onAnnotate={recording.demo || !recording.meta || !canManagePlayer ? null : (i, n) => annotate(i, n, recording.meta!)}
               onBack={() => navigate({ view: 'library', tab: 'recordings', folderId: activeFolderId })}
-              headingActions={playerProject && playerRun ? (
+              headingActions={canManagePlayer && playerProject && playerRun ? (
                 <RecordingDropdown
                   variant="header"
                   project={playerProject}
@@ -347,7 +358,7 @@ function App() {
         </div>
       </div>
     )}
-    {folderModal && <FolderDialog key={`${folderModal.action}-${folderModal.project?.id || 'new'}`} target={folderModal} projects={projects} onClose={() => setFolderModal(null)} onDone={onFolderDone} />}
+    {folderModal && <FolderDialog key={`${folderModal.action}-${folderModal.project?.id || 'new'}`} target={folderModal} projects={projects} onClose={() => setFolderModal(null)} onDone={onFolderDone} onNotify={showToast} />}
     {playerManage && (
       <ManageDialog
         key={`${playerManage.project.id}-${playerManage.run.id}-${playerManage.action}`}

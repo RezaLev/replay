@@ -3,6 +3,7 @@ export type LibraryTab = 'recordings' | 'archive' | 'trash';
 export type AppRoute =
   | { view: 'library'; tab: LibraryTab; folderId: string | null }
   | { view: 'settings' }
+  | { view: 'admin' }
   | { view: 'guide' }
   | { view: 'player'; projectId: string; runId: string }
   | { view: 'demo' };
@@ -10,6 +11,7 @@ export type AppRoute =
 export function parseRoute(pathname: string): AppRoute {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   if (path === '/settings') return { view: 'settings' };
+  if (path === '/admin') return { view: 'admin' };
   if (path === '/panduan') return { view: 'guide' };
   if (path === '/archive') return { view: 'library', tab: 'archive', folderId: null };
   if (path === '/trash') return { view: 'library', tab: 'trash', folderId: null };
@@ -23,6 +25,7 @@ export function parseRoute(pathname: string): AppRoute {
 
 export function routePath(route: AppRoute): string {
   if (route.view === 'settings') return '/settings';
+  if (route.view === 'admin') return '/admin';
   if (route.view === 'guide') return '/panduan';
   if (route.view === 'demo') return '/demo';
   if (route.view === 'player') return `/recordings/${route.projectId}/${route.runId}`;

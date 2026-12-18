@@ -70,10 +70,22 @@ export interface Fetcher {
   fetch(input: Request | string | URL, init?: RequestInit): Promise<Response>;
 }
 
+export interface EmailMessage {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
+export interface EmailSender {
+  send(message: EmailMessage): Promise<void>;
+}
+
 export interface WorkerEnv {
   DB: D1Database;
   BUCKET: R2Bucket;
   ASSETS?: Fetcher;
+  MAILER?: EmailSender;
   SHARE_PUBLIC_URL?: string;
   R2_ACCOUNT_ID?: string;
   R2_ENDPOINT?: string;

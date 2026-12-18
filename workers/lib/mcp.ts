@@ -202,10 +202,11 @@ function flatRuns(projects: ProjectWithRuns[]) {
 async function callTool(name: string, args: Record<string, unknown>, cred: AuthCredential, env: WorkerEnv, baseUrl: string) {
   const need = SCOPES[name];
   if (need && cred.via === 'key' && !cred.scopes.includes(need)) throw httpError(403, 'API key tidak memiliki scope yang diperlukan.');
+  const actor = { userId: cred.user.id, role: cred.user.role };
 
   switch (name) {
     case 'list_projects':
-      return library(env.DB);
+      return library(env.DB, actor);
     case 'list_recordings': {
       const projectId = args.projectId as string | undefined;
       const status = args.status as string | undefined;
@@ -214,7 +215,7 @@ async function callTool(name: string, args: Record<string, unknown>, cred: AuthC
       const limit = typeof args.limit === 'number' ? args.limit : 50;
       if (projectId && !/^[a-f0-9]{16}$/.test(projectId)) throw httpError(400, 'projectId tidak valid.');
       if (status && !['passed', 'failed', 'skipped'].includes(status)) throw httpError(400, 'status tidak valid.');
-      let runs = flatRuns(await library(env.DB));
+      let runs = flatRuns(await library(env.DB, actor));
       if (!includeArchived) runs = runs.filter((r) => !r.archivedAt);
       if (projectId) runs = runs.filter((r) => r.projectId === projectId);
       if (status) runs = runs.filter((r) => r.status === status);
@@ -225,7 +226,7 @@ async function callTool(name: string, args: Record<string, unknown>, cred: AuthC
       const projectId = String(args.projectId || '');
       const runId = String(args.runId || '');
       if (!validIds(projectId, runId)) throw httpError(400, 'projectId/runId tidak valid.');
-      const { record } = await readRun(env.DB, env.BUCKET, projectId, runId);
+      const { record } = await readRun(env.DB, env.BUCKET, projectId, runId, actor);
       if (args.includeEvents === false) {
         const { events, ...rest } = record;
         return { ...rest, eventCount: Array.isArray(events) ? events.length : 0 };
@@ -233,31 +234,40 @@ async function callTool(name: string, args: Record<string, unknown>, cred: AuthC
       return record;
     }
     case 'get_failure_summary':
-      return getFailureSummary(env.DB, env.BUCKET, {
-        projectId: typeof args.projectId === 'string' ? args.projectId : undefined,
-        runId: typeof args.runId === 'string' ? args.runId : undefined,
-        limit: typeof args.limit === 'number' ? args.limit : 5,
-      });
+      return getFailureSummary(
+        env.DB,
+        env.BUCKET,
+        {
+          projectId: typeof args.projectId === 'string' ? args.projectId : undefined,
+          runId: typeof args.runId === 'string' ? args.runId : undefined,
+          limit: typeof args.limit === 'number' ? args.limit : 5,
+        },
+        actor,
+      );
     case 'get_storage_stats':
-      return storageStats(env.DB);
+      return storageStats(env.DB, actor);
     case 'get_share_link': {
       const projectId = String(args.projectId || '');
       const runId = String(args.runId || '');
       const expiresIn = typeof args.expiresIn === 'string' ? args.expiresIn : '7d';
-      const result = await manageRunAction(env, { action: 'share-public', projectId, runId, expiresIn });
+      const result = await manageRunAction(env, { action: 'share-public', projectId, runId, expiresIn }, actor);
       return { link: result.link, expiresAt: result.expiresAt ?? null, projectId, runId };
     }
     case 'add_annotation': {
       const projectId = String(args.projectId || '');
       const runId = String(args.runId || '');
-      await manageRunAction(env, {
-        action: 'annotate',
-        projectId,
-        runId,
-        index: args.index as number | undefined,
-        note: args.note as string | undefined,
-      });
-      const { record } = await readRun(env.DB, env.BUCKET, projectId, runId);
+      await manageRunAction(
+        env,
+        {
+          action: 'annotate',
+          projectId,
+          runId,
+          index: args.index as number | undefined,
+          note: args.note as string | undefined,
+        },
+        actor,
+      );
+      const { record } = await readRun(env.DB, env.BUCKET, projectId, runId, actor);
       return { ok: true, annotations: record.annotations || {} };
     }
     case 'manage_recording': {
@@ -269,43 +279,55 @@ async function callTool(name: string, args: Record<string, unknown>, cred: AuthC
       if (!['rename', 'move', 'archive', 'unarchive', 'delete', 'share-private'].includes(mapped)) {
         throw httpError(400, 'Aksi rekaman tidak valid.');
       }
-      return manageRunAction(env, {
-        action: mapped,
-        projectId: typeof args.projectId === 'string' ? args.projectId : undefined,
-        runId: typeof args.runId === 'string' ? args.runId : undefined,
-        title: typeof args.title === 'string' ? args.title : undefined,
-        destinationId: typeof args.destinationId === 'string' ? args.destinationId : undefined,
-      });
+      return manageRunAction(
+        env,
+        {
+          action: mapped,
+          projectId: typeof args.projectId === 'string' ? args.projectId : undefined,
+          runId: typeof args.runId === 'string' ? args.runId : undefined,
+          title: typeof args.title === 'string' ? args.title : undefined,
+          destinationId: typeof args.destinationId === 'string' ? args.destinationId : undefined,
+        },
+        actor,
+      );
     }
     case 'manage_folder': {
       const action = args.action;
-      if (action === 'create') return { ok: true, project: await createProject(env.DB, args.name, args.path) };
-      if (action === 'rename') return { ok: true, project: await renameProject(env.DB, args.projectId, args.name) };
-      if (action === 'delete') return deleteProject(env.DB, env.BUCKET, args.projectId, args.destinationId);
+      if (action === 'create') return { ok: true, project: await createProject(env.DB, args.name, args.path, actor) };
+      if (action === 'rename') return { ok: true, project: await renameProject(env.DB, args.projectId, args.name, actor) };
+      if (action === 'delete') return deleteProject(env.DB, env.BUCKET, args.projectId, args.destinationId, actor);
       throw httpError(400, 'Aksi folder tidak valid.');
     }
     case 'request_upload':
-      return initUpload(env, {
-        title: typeof args.title === 'string' ? args.title : undefined,
-        projectId: typeof args.projectId === 'string' ? args.projectId : undefined,
-        projectName: typeof args.projectName === 'string' ? args.projectName : undefined,
-        projectPath: typeof args.projectPath === 'string' ? args.projectPath : undefined,
-        reportTitle: typeof args.reportTitle === 'string' ? args.reportTitle : undefined,
-        status: typeof args.status === 'string' ? args.status : undefined,
-        startedAt: typeof args.startedAt === 'string' ? args.startedAt : undefined,
-        duration: typeof args.duration === 'number' ? args.duration : undefined,
-        hasVideo: typeof args.hasVideo === 'boolean' ? args.hasVideo : true,
-        videoExt: typeof args.videoExt === 'string' ? args.videoExt : 'webm',
-        baseUrl,
-      });
+      return initUpload(
+        env,
+        {
+          title: typeof args.title === 'string' ? args.title : undefined,
+          projectId: typeof args.projectId === 'string' ? args.projectId : undefined,
+          projectName: typeof args.projectName === 'string' ? args.projectName : undefined,
+          projectPath: typeof args.projectPath === 'string' ? args.projectPath : undefined,
+          reportTitle: typeof args.reportTitle === 'string' ? args.reportTitle : undefined,
+          status: typeof args.status === 'string' ? args.status : undefined,
+          startedAt: typeof args.startedAt === 'string' ? args.startedAt : undefined,
+          duration: typeof args.duration === 'number' ? args.duration : undefined,
+          hasVideo: typeof args.hasVideo === 'boolean' ? args.hasVideo : true,
+          videoExt: typeof args.videoExt === 'string' ? args.videoExt : 'webm',
+          baseUrl,
+        },
+        actor,
+      );
     case 'commit_recording':
-      return commitUpload(env, {
-        uploadToken: typeof args.uploadToken === 'string' ? args.uploadToken : undefined,
-        events: Array.isArray(args.events) ? args.events : [],
-        videoStart: typeof args.videoStart === 'string' || args.videoStart === null ? args.videoStart : null,
-        approximate: Boolean(args.approximate),
-        skema: args.skema,
-      });
+      return commitUpload(
+        env,
+        {
+          uploadToken: typeof args.uploadToken === 'string' ? args.uploadToken : undefined,
+          events: Array.isArray(args.events) ? args.events : [],
+          videoStart: typeof args.videoStart === 'string' || args.videoStart === null ? args.videoStart : null,
+          approximate: Boolean(args.approximate),
+          skema: args.skema,
+        },
+        actor,
+      );
     default:
       throw httpError(404, `Tool tidak dikenal: ${name}`);
   }

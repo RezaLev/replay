@@ -12,7 +12,20 @@ import {
   type ProjectWithRuns,
   type RunRecord,
   type RunSummary,
+  type UserRole,
 } from './types.ts';
+
+export interface AccessActor {
+  userId: string;
+  role: UserRole;
+}
+
+export interface UserShareItem {
+  id: string;
+  userId: string;
+  email: string;
+  createdAt: string;
+}
 
 const ID_RE = /^[a-f0-9]{16}$/;
 const RUN_RE = /^[a-f0-9]{20}$/;
@@ -34,6 +47,8 @@ interface ProjectRow {
   id: string;
   name: string;
   path: string;
+  owner_user_id: string | null;
+  owner_email?: string | null;
   created_at: string;
 }
 
@@ -61,6 +76,7 @@ interface RunRow {
 
 interface PendingUploadRow {
   token_hash: string;
+  owner_user_id: string | null;
   project_id: string;
   project_name: string;
   project_path: string;
@@ -84,7 +100,10 @@ function parseJsonObject<T>(raw: string | null | undefined): T | undefined {
   }
 }
 
-function rowToRunSummary(row: RunRow): RunSummary {
+function rowToRunSummary(
+  row: RunRow,
+  meta?: { access?: 'owner' | 'shared' | 'admin'; ownerEmail?: string },
+): RunSummary {
   const annotations = parseJsonObject<Record<string, string>>(row.annotations);
   const summary: RunSummary = {
     id: row.id,
@@ -103,35 +122,246 @@ function rowToRunSummary(row: RunRow): RunSummary {
     noteCount: Number(row.note_count || 0),
     shareVisibility: row.share_visibility === 'public' ? 'public' : 'private',
     shareExpiresAt: row.share_expires_at || null,
+    ...(meta?.access ? { access: meta.access } : {}),
+    ...(meta?.ownerEmail ? { ownerEmail: meta.ownerEmail } : {}),
   };
   if (row.deleted_at) summary.deleted = true;
   return summary;
 }
 
-export async function library(db: D1Database): Promise<ProjectWithRuns[]> {
-  const [projectsRes, runsRes] = await Promise.all([
-    db.prepare('SELECT id, name, path, created_at FROM projects ORDER BY name ASC').all<ProjectRow>(),
+export async function assertProjectWriteAccess(db: D1Database, projectId: string, actor: AccessActor): Promise<ProjectRow> {
+  if (!validProjectId(projectId)) throw httpError(400, 'Identitas folder tidak valid.');
+  const project = await db
+    .prepare('SELECT id, name, path, owner_user_id, created_at FROM projects WHERE id = ?')
+    .bind(projectId)
+    .first<ProjectRow>();
+  if (!project) throw httpError(404, 'Folder tidak ditemukan.');
+  if (project.owner_user_id !== actor.userId) {
+    throw httpError(403, 'Anda hanya dapat mengelola folder dan rekaman milik sendiri.');
+  }
+  return project;
+}
+
+export async function assertProjectReadAccess(
+  db: D1Database,
+  projectId: string,
+  actor: AccessActor,
+): Promise<{ project: ProjectRow; access: 'owner' | 'shared' | 'admin' }> {
+  if (!validProjectId(projectId)) throw httpError(400, 'Identitas folder tidak valid.');
+  const project = await db
+    .prepare(
+      `SELECT p.id, p.name, p.path, p.owner_user_id, u.email AS owner_email, p.created_at
+       FROM projects p LEFT JOIN users u ON u.id = p.owner_user_id
+       WHERE p.id = ?`,
+    )
+    .bind(projectId)
+    .first<ProjectRow>();
+  if (!project) throw httpError(404, 'Folder tidak ditemukan.');
+  if (project.owner_user_id === actor.userId) return { project, access: 'owner' };
+  if (actor.role === 'admin') return { project, access: 'admin' };
+  const shared = await db
+    .prepare(
+      `SELECT id FROM user_shares
+       WHERE resource_type = 'folder' AND project_id = ? AND shared_with_user_id = ?`,
+    )
+    .bind(projectId, actor.userId)
+    .first<{ id: string }>();
+  if (shared) return { project, access: 'shared' };
+  throw httpError(403, 'Anda tidak memiliki akses ke folder ini.');
+}
+
+export async function assertRunReadAccess(
+  db: D1Database,
+  projectId: string,
+  runId: string,
+  actor: AccessActor,
+): Promise<{ project: ProjectRow; access: 'owner' | 'shared' | 'admin' }> {
+  if (!validIds(projectId, runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
+  const project = await db
+    .prepare(
+      `SELECT p.id, p.name, p.path, p.owner_user_id, u.email AS owner_email, p.created_at
+       FROM projects p LEFT JOIN users u ON u.id = p.owner_user_id
+       WHERE p.id = ?`,
+    )
+    .bind(projectId)
+    .first<ProjectRow>();
+  if (!project) throw httpError(404, 'Rekaman atau folder tidak ditemukan.');
+  if (project.owner_user_id === actor.userId) return { project, access: 'owner' };
+  if (actor.role === 'admin') return { project, access: 'admin' };
+  const shared = await db
+    .prepare(
+      `SELECT id FROM user_shares
+       WHERE project_id = ? AND shared_with_user_id = ?
+         AND (resource_type = 'folder' OR (resource_type = 'recording' AND run_scope = ?))`,
+    )
+    .bind(projectId, actor.userId, runId)
+    .first<{ id: string }>();
+  if (shared) return { project, access: 'shared' };
+  throw httpError(403, 'Anda tidak memiliki akses ke rekaman ini.');
+}
+
+export async function library(db: D1Database, actor: AccessActor): Promise<ProjectWithRuns[]> {
+  if (actor.role === 'admin') {
+    const [projectsRes, runsRes] = await Promise.all([
+      db
+        .prepare(
+          `SELECT p.id, p.name, p.path, p.owner_user_id, u.email AS owner_email, p.created_at
+           FROM projects p
+           LEFT JOIN users u ON u.id = p.owner_user_id
+           ORDER BY p.name ASC`,
+        )
+        .all<ProjectRow>(),
+      db
+        .prepare(
+          `SELECT r.*, s.visibility AS share_visibility, s.expires_at AS share_expires_at
+           FROM runs r
+           LEFT JOIN shares s ON s.project_id = r.project_id AND s.run_id = r.id
+           ORDER BY r.started_at DESC, r.created_at DESC`,
+        )
+        .all<RunRow>(),
+    ]);
+
+    const byProject = new Map<string, ProjectWithRuns>();
+    for (const p of projectsRes.results) {
+      const access = p.owner_user_id === actor.userId ? 'owner' : 'admin';
+      byProject.set(p.id, {
+        id: p.id,
+        name: p.name,
+        path: p.path,
+        ownerUserId: p.owner_user_id || undefined,
+        ownerEmail: p.owner_email || undefined,
+        access,
+        runs: [],
+        trash: [],
+      });
+    }
+    for (const r of runsRes.results) {
+      const project = byProject.get(r.project_id);
+      if (!project) continue;
+      if (r.deleted_at && project.access !== 'owner') continue;
+      const summary = rowToRunSummary(r, { access: project.access, ownerEmail: project.ownerEmail });
+      if (r.deleted_at) project.trash.push(summary);
+      else project.runs.push(summary);
+    }
+    return [...byProject.values()];
+  }
+
+  const [ownedRes, sharedFolderRes, sharedRunRes] = await Promise.all([
     db
+      .prepare(
+        `SELECT p.id, p.name, p.path, p.owner_user_id, u.email AS owner_email, p.created_at
+         FROM projects p
+         LEFT JOIN users u ON u.id = p.owner_user_id
+         WHERE p.owner_user_id = ?
+         ORDER BY p.name ASC`,
+      )
+      .bind(actor.userId)
+      .all<ProjectRow>(),
+    db
+      .prepare(
+        `SELECT p.id, p.name, p.path, p.owner_user_id, u.email AS owner_email, p.created_at
+         FROM user_shares us
+         JOIN projects p ON p.id = us.project_id
+         LEFT JOIN users u ON u.id = p.owner_user_id
+         WHERE us.resource_type = 'folder' AND us.shared_with_user_id = ? AND p.owner_user_id != ?
+         ORDER BY p.name ASC`,
+      )
+      .bind(actor.userId, actor.userId)
+      .all<ProjectRow>(),
+    db
+      .prepare(
+        `SELECT r.*, s.visibility AS share_visibility, s.expires_at AS share_expires_at,
+                p.name AS proj_name, p.path AS proj_path, p.owner_user_id AS proj_owner_user_id, u.email AS proj_owner_email
+         FROM user_shares us
+         JOIN runs r ON r.project_id = us.project_id AND r.id = us.run_scope
+         JOIN projects p ON p.id = r.project_id
+         LEFT JOIN users u ON u.id = p.owner_user_id
+         LEFT JOIN shares s ON s.project_id = r.project_id AND s.run_id = r.id
+         WHERE us.resource_type = 'recording' AND us.shared_with_user_id = ? AND r.deleted_at IS NULL AND p.owner_user_id != ?
+         ORDER BY r.started_at DESC, r.created_at DESC`,
+      )
+      .bind(actor.userId, actor.userId)
+      .all<RunRow & { proj_name: string; proj_path: string; proj_owner_user_id: string | null; proj_owner_email: string | null }>(),
+  ]);
+
+  const byProject = new Map<string, ProjectWithRuns>();
+  const readableFolderIds: string[] = [];
+
+  for (const p of ownedRes.results) {
+    readableFolderIds.push(p.id);
+    byProject.set(p.id, {
+      id: p.id,
+      name: p.name,
+      path: p.path,
+      ownerUserId: p.owner_user_id || undefined,
+      ownerEmail: p.owner_email || undefined,
+      access: 'owner',
+      runs: [],
+      trash: [],
+    });
+  }
+  for (const p of sharedFolderRes.results) {
+    if (byProject.has(p.id)) continue;
+    readableFolderIds.push(p.id);
+    byProject.set(p.id, {
+      id: p.id,
+      name: p.name,
+      path: p.path,
+      ownerUserId: p.owner_user_id || undefined,
+      ownerEmail: p.owner_email || undefined,
+      access: 'shared',
+      runs: [],
+      trash: [],
+    });
+  }
+
+  if (readableFolderIds.length > 0) {
+    const placeholders = readableFolderIds.map(() => '?').join(', ');
+    const { results: folderRuns } = await db
       .prepare(
         `SELECT r.*, s.visibility AS share_visibility, s.expires_at AS share_expires_at
          FROM runs r
          LEFT JOIN shares s ON s.project_id = r.project_id AND s.run_id = r.id
+         WHERE r.project_id IN (${placeholders})
          ORDER BY r.started_at DESC, r.created_at DESC`,
       )
-      .all<RunRow>(),
-  ]);
+      .bind(...readableFolderIds)
+      .all<RunRow>();
 
-  const byProject = new Map<string, ProjectWithRuns>();
-  for (const p of projectsRes.results) {
-    byProject.set(p.id, { id: p.id, name: p.name, path: p.path, runs: [], trash: [] });
+    for (const r of folderRuns) {
+      const project = byProject.get(r.project_id);
+      if (!project) continue;
+      if (r.deleted_at && project.access !== 'owner') continue;
+      const summary = rowToRunSummary(r, { access: project.access, ownerEmail: project.ownerEmail });
+      if (r.deleted_at) project.trash.push(summary);
+      else project.runs.push(summary);
+    }
   }
-  for (const r of runsRes.results) {
-    const project = byProject.get(r.project_id);
-    if (!project) continue;
-    const summary = rowToRunSummary(r);
-    if (r.deleted_at) project.trash.push(summary);
-    else project.runs.push(summary);
+
+  for (const r of sharedRunRes.results) {
+    let project = byProject.get(r.project_id);
+    if (!project) {
+      project = {
+        id: r.project_id,
+        name: r.proj_name,
+        path: r.proj_path,
+        ownerUserId: r.proj_owner_user_id || undefined,
+        ownerEmail: r.proj_owner_email || undefined,
+        access: 'shared',
+        runs: [],
+        trash: [],
+      };
+      byProject.set(r.project_id, project);
+    }
+    if (project.runs.some((x) => x.id === r.id)) continue;
+    project.runs.push(
+      rowToRunSummary(r, {
+        access: 'shared',
+        ownerEmail: r.proj_owner_email || undefined,
+      }),
+    );
   }
+
   return [...byProject.values()];
 }
 
@@ -140,24 +370,28 @@ export async function readRun(
   bucket: R2Bucket,
   projectId: string,
   runId: string,
+  actor: AccessActor,
   { includeDeleted = false } = {},
-): Promise<{ record: RunRecord; row: RunRow }> {
+): Promise<{ record: RunRecord; row: RunRow; access: 'owner' | 'shared' | 'admin' }> {
+  const { access } = await assertRunReadAccess(db, projectId, runId, actor);
   const row = await db
     .prepare('SELECT * FROM runs WHERE project_id = ? AND id = ?')
     .bind(projectId, runId)
     .first<RunRow>();
-  if (!row || (!includeDeleted && row.deleted_at)) throw httpError(404, 'Rekaman atau folder tidak ditemukan.');
+  if (!row || ((!includeDeleted || access !== 'owner') && row.deleted_at)) {
+    throw httpError(404, 'Rekaman atau folder tidak ditemukan.');
+  }
 
   const obj = await bucket.get(runJsonKey(projectId, runId));
   let record: RunRecord;
   if (obj) {
     record = (await obj.json<RunRecord>()) as RunRecord;
   } else {
-    const summary = rowToRunSummary(row);
+    const summary = rowToRunSummary(row, { access });
     record = { ...summary, events: [] };
   }
   if (record.id !== runId || record.projectId !== projectId) throw httpError(409, 'Identitas rekaman tidak sesuai.');
-  return { record, row };
+  return { record, row, access };
 }
 
 function cleanFolderName(name: unknown): string {
@@ -167,30 +401,46 @@ function cleanFolderName(name: unknown): string {
   return name.trim();
 }
 
-export async function createProject(db: D1Database, name: unknown, projectPath: unknown = ''): Promise<ProjectWithRuns> {
+export async function createProject(
+  db: D1Database,
+  name: unknown,
+  projectPath: unknown = '',
+  actor: AccessActor,
+): Promise<ProjectWithRuns> {
   const cleanName = cleanFolderName(name);
   const rawPath = typeof projectPath === 'string' ? projectPath.trim() : '';
   if (rawPath.length > 300) throw httpError(400, 'Path proyek maksimal 300 karakter.');
   const cleanPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
-  const id = cleanPath ? (await sha256Hex(cleanPath)).slice(0, 16) : randomHex(8);
+  if (cleanPath) {
+    const samePath = await db
+      .prepare('SELECT id FROM projects WHERE owner_user_id = ? AND path = ?')
+      .bind(actor.userId, cleanPath)
+      .first<{ id: string }>();
+    if (samePath) throw httpError(409, 'Folder untuk path tersebut sudah ada.');
+  }
+  const id = cleanPath ? (await sha256Hex(`${actor.userId}:${cleanPath}`)).slice(0, 16) : randomHex(8);
 
   const existing = await db.prepare('SELECT id FROM projects WHERE id = ?').bind(id).first<{ id: string }>();
   if (existing) throw httpError(409, 'Folder untuk path tersebut sudah ada.');
 
   await db
-    .prepare('INSERT INTO projects (id, name, path, created_at) VALUES (?, ?, ?, ?)')
-    .bind(id, cleanName, cleanPath, new Date().toISOString())
+    .prepare('INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, ?, ?, ?, ?)')
+    .bind(id, cleanName, cleanPath, actor.userId, new Date().toISOString())
     .run();
-  return { id, name: cleanName, path: cleanPath, runs: [], trash: [] };
+  return { id, name: cleanName, path: cleanPath, ownerUserId: actor.userId, access: 'owner', runs: [], trash: [] };
 }
 
-export async function renameProject(db: D1Database, projectId: unknown, name: unknown): Promise<ProjectMeta> {
+export async function renameProject(
+  db: D1Database,
+  projectId: unknown,
+  name: unknown,
+  actor: AccessActor,
+): Promise<ProjectMeta> {
   if (typeof projectId !== 'string' || !validProjectId(projectId)) throw httpError(400, 'Identitas folder tidak valid.');
+  const project = await assertProjectWriteAccess(db, projectId, actor);
   const cleanName = cleanFolderName(name);
-  const project = await db.prepare('SELECT id, name, path FROM projects WHERE id = ?').bind(projectId).first<ProjectMeta>();
-  if (!project) throw httpError(404, 'Folder tidak ditemukan.');
   await db.prepare('UPDATE projects SET name = ? WHERE id = ?').bind(cleanName, projectId).run();
-  return { id: project.id, name: cleanName, path: project.path };
+  return { id: project.id, name: cleanName, path: project.path, ownerUserId: project.owner_user_id || undefined, access: 'owner' };
 }
 
 async function copyR2Object(bucket: R2Bucket, fromKey: string, toKey: string, contentType?: string): Promise<void> {
@@ -245,6 +495,9 @@ async function moveRunBetweenProjects(
     db
       .prepare('UPDATE shares SET project_id = ? WHERE project_id = ? AND run_id = ?')
       .bind(destinationProjectId, sourceProjectId, runId),
+    db
+      .prepare("UPDATE user_shares SET project_id = ? WHERE resource_type = 'recording' AND project_id = ? AND run_scope = ?")
+      .bind(destinationProjectId, sourceProjectId, runId),
   ]);
 
   const toDelete = [oldRunKey];
@@ -257,17 +510,26 @@ export async function deleteProject(
   bucket: R2Bucket,
   projectId: unknown,
   destinationId: unknown = '',
+  actor?: AccessActor,
 ): Promise<{ ok: true }> {
   if (typeof projectId !== 'string' || !validProjectId(projectId)) throw httpError(400, 'Identitas folder tidak valid.');
-  const existing = await db.prepare('SELECT id FROM projects WHERE id = ?').bind(projectId).first<{ id: string }>();
-  if (!existing) throw httpError(404, 'Folder tidak ditemukan.');
+  if (actor) {
+    await assertProjectWriteAccess(db, projectId, actor);
+  } else {
+    const existing = await db.prepare('SELECT id FROM projects WHERE id = ?').bind(projectId).first<{ id: string }>();
+    if (!existing) throw httpError(404, 'Folder tidak ditemukan.');
+  }
 
   if (destinationId) {
     if (typeof destinationId !== 'string' || !validProjectId(destinationId) || destinationId === projectId) {
       throw httpError(400, 'Pilih folder tujuan yang berbeda.');
     }
-    const dest = await db.prepare('SELECT id FROM projects WHERE id = ?').bind(destinationId).first<{ id: string }>();
-    if (!dest) throw httpError(404, 'Folder tujuan tidak ditemukan.');
+    if (actor) {
+      await assertProjectWriteAccess(db, destinationId, actor);
+    } else {
+      const dest = await db.prepare('SELECT id FROM projects WHERE id = ?').bind(destinationId).first<{ id: string }>();
+      if (!dest) throw httpError(404, 'Folder tujuan tidak ditemukan.');
+    }
     const { results: activeRuns } = await db
       .prepare('SELECT * FROM runs WHERE project_id = ? AND deleted_at IS NULL')
       .bind(projectId)
@@ -289,6 +551,7 @@ export async function deleteProject(
   if (r2Keys.length) await bucket.delete(r2Keys);
 
   await db.batch([
+    db.prepare('DELETE FROM user_shares WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM shares WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM runs WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM projects WHERE id = ?').bind(projectId),
@@ -296,18 +559,40 @@ export async function deleteProject(
   return { ok: true };
 }
 
-export async function emptyTrash(db: D1Database, bucket: R2Bucket): Promise<{ ok: true }> {
+export async function emptyTrash(db: D1Database, bucket: R2Bucket, actor: AccessActor): Promise<{ ok: true }> {
   const { results } = await db
-    .prepare('SELECT project_id, id, video_key FROM runs WHERE deleted_at IS NOT NULL')
+    .prepare(
+      `SELECT r.project_id, r.id, r.video_key
+       FROM runs r
+       JOIN projects p ON p.id = r.project_id
+       WHERE r.deleted_at IS NOT NULL AND p.owner_user_id = ?`,
+    )
+    .bind(actor.userId)
     .all<{ project_id: string; id: string; video_key: string | null }>();
+  if (results.length === 0) return { ok: true };
   const r2Keys: string[] = [];
+  const projectIds = [...new Set(results.map((r) => r.project_id))];
   for (const r of results) {
     r2Keys.push(runJsonKey(r.project_id, r.id));
     if (r.video_key) r2Keys.push(r.video_key);
   }
   if (r2Keys.length) await bucket.delete(r2Keys);
-  await db.prepare('DELETE FROM runs WHERE deleted_at IS NOT NULL').run();
+  const placeholders = projectIds.map(() => '?').join(', ');
+  await db
+    .prepare(`DELETE FROM runs WHERE deleted_at IS NOT NULL AND project_id IN (${placeholders})`)
+    .bind(...projectIds)
+    .run();
   return { ok: true };
+}
+
+export async function deleteUserOwnedResources(db: D1Database, bucket: R2Bucket, userId: string): Promise<void> {
+  const { results: ownedProjects } = await db
+    .prepare('SELECT id FROM projects WHERE owner_user_id = ?')
+    .bind(userId)
+    .all<{ id: string }>();
+  for (const p of ownedProjects) {
+    await deleteProject(db, bucket, p.id, '');
+  }
 }
 
 export interface ManageRunInput {
@@ -324,11 +609,14 @@ export interface ManageRunInput {
 export async function manageRunAction(
   env: Pick<WorkerEnv, 'DB' | 'BUCKET' | 'SHARE_PUBLIC_URL'>,
   input: ManageRunInput,
+  actor: AccessActor,
 ): Promise<{ ok: true; link?: string; expiresAt?: string | null }> {
   const { DB: db, BUCKET: bucket } = env;
   const { action, projectId, runId, title, destinationId, expiresIn, index, note } = input;
-  if (action === 'empty-trash') return emptyTrash(db, bucket);
+  if (action === 'empty-trash') return emptyTrash(db, bucket, actor);
   if (!validIds(projectId, runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
+
+  await assertProjectWriteAccess(db, projectId!, actor);
 
   const includeDeleted = action === 'restore' || action === 'purge';
   const row = await db
@@ -348,6 +636,7 @@ export async function manageRunAction(
     if (row.video_key) keys.push(row.video_key);
     await bucket.delete(keys);
     await db.batch([
+      db.prepare("DELETE FROM user_shares WHERE resource_type = 'recording' AND project_id = ? AND run_scope = ?").bind(projectId!, runId!),
       db.prepare('DELETE FROM shares WHERE project_id = ? AND run_id = ?').bind(projectId!, runId!),
       db.prepare('DELETE FROM runs WHERE project_id = ? AND id = ?').bind(projectId!, runId!),
     ]);
@@ -357,13 +646,12 @@ export async function manageRunAction(
     if (!validProjectId(destinationId) || destinationId === projectId) {
       throw httpError(400, 'Pilih folder tujuan yang berbeda.');
     }
-    const dest = await db.prepare('SELECT id FROM projects WHERE id = ?').bind(destinationId!).first<{ id: string }>();
-    if (!dest) throw httpError(404, 'Folder tujuan tidak ditemukan.');
+    await assertProjectWriteAccess(db, destinationId!, actor);
     await moveRunBetweenProjects(db, bucket, projectId!, destinationId!, row);
     return { ok: true };
   }
 
-  const { record } = await readRun(db, bucket, projectId!, runId!);
+  const { record } = await readRun(db, bucket, projectId!, runId!, actor);
   let shareOut: { link: string; expiresAt: string | null } | null = null;
 
   if (action === 'share-public') {
@@ -436,20 +724,39 @@ export async function manageRunAction(
   return shareOut ? { ok: true, link: shareOut.link, expiresAt: shareOut.expiresAt } : { ok: true };
 }
 
-export async function storageStats(db: D1Database) {
+export async function storageStats(db: D1Database, actor: AccessActor) {
+  const projectsStmt =
+    actor.role === 'admin'
+      ? db.prepare('SELECT id, name FROM projects')
+      : db.prepare('SELECT id, name FROM projects WHERE owner_user_id = ?').bind(actor.userId);
+  const runsStmt =
+    actor.role === 'admin'
+      ? db.prepare(
+          `SELECT project_id,
+                  SUM(CASE WHEN deleted_at IS NULL THEN video_bytes ELSE 0 END) AS active_bytes,
+                  SUM(CASE WHEN deleted_at IS NOT NULL THEN video_bytes ELSE 0 END) AS trash_bytes,
+                  SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END) AS active_count,
+                  SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS trash_count
+           FROM runs
+           GROUP BY project_id`,
+        )
+      : db
+          .prepare(
+            `SELECT r.project_id,
+                    SUM(CASE WHEN r.deleted_at IS NULL THEN r.video_bytes ELSE 0 END) AS active_bytes,
+                    SUM(CASE WHEN r.deleted_at IS NOT NULL THEN r.video_bytes ELSE 0 END) AS trash_bytes,
+                    SUM(CASE WHEN r.deleted_at IS NULL THEN 1 ELSE 0 END) AS active_count,
+                    SUM(CASE WHEN r.deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS trash_count
+             FROM runs r
+             JOIN projects p ON p.id = r.project_id
+             WHERE p.owner_user_id = ?
+             GROUP BY r.project_id`,
+          )
+          .bind(actor.userId);
+
   const [projectsRes, runsRes] = await Promise.all([
-    db.prepare('SELECT id, name FROM projects').all<{ id: string; name: string }>(),
-    db
-      .prepare(
-        `SELECT project_id,
-                SUM(CASE WHEN deleted_at IS NULL THEN video_bytes ELSE 0 END) AS active_bytes,
-                SUM(CASE WHEN deleted_at IS NOT NULL THEN video_bytes ELSE 0 END) AS trash_bytes,
-                SUM(CASE WHEN deleted_at IS NULL THEN 1 ELSE 0 END) AS active_count,
-                SUM(CASE WHEN deleted_at IS NOT NULL THEN 1 ELSE 0 END) AS trash_count
-         FROM runs
-         GROUP BY project_id`,
-      )
-      .all<{ project_id: string; active_bytes: number; trash_bytes: number; active_count: number; trash_count: number }>(),
+    projectsStmt.all<{ id: string; name: string }>(),
+    runsStmt.all<{ project_id: string; active_bytes: number; trash_bytes: number; active_count: number; trash_count: number }>(),
   ]);
 
   const byProject = new Map(runsRes.results.map((r) => [r.project_id, r]));
@@ -542,33 +849,34 @@ export async function getFailureSummary(
   db: D1Database,
   bucket: R2Bucket,
   { projectId, runId, limit = 5 }: { projectId?: string; runId?: string; limit?: number } = {},
+  actor?: AccessActor,
 ) {
+  const effActor = actor || { userId: '', role: 'admin' as const };
   if (projectId && runId) {
     if (!validIds(projectId, runId)) throw httpError(400, 'projectId/runId tidak valid.');
     const proj = await db.prepare('SELECT name FROM projects WHERE id = ?').bind(projectId).first<{ name: string }>();
-    const { record } = await readRun(db, bucket, projectId, runId);
+    const { record } = await readRun(db, bucket, projectId, runId, effActor);
     return summarizeRunFailure(proj?.name || '', record);
   }
   if (projectId && !validProjectId(projectId)) throw httpError(400, 'projectId tidak valid.');
 
   const clamped = Math.min(Math.max(1, limit), 20);
-  const query = projectId
-    ? `SELECT r.project_id, r.id, p.name AS project_name
-       FROM runs r JOIN projects p ON p.id = r.project_id
-       WHERE r.deleted_at IS NULL AND r.archived_at IS NULL AND r.status = 'failed' AND r.project_id = ?
-       ORDER BY r.started_at DESC LIMIT ?`
-    : `SELECT r.project_id, r.id, p.name AS project_name
-       FROM runs r JOIN projects p ON p.id = r.project_id
-       WHERE r.deleted_at IS NULL AND r.archived_at IS NULL AND r.status = 'failed'
-       ORDER BY r.started_at DESC LIMIT ?`;
+  const readableProjects = await library(db, effActor);
+  const candidates = readableProjects
+    .filter((p) => !projectId || p.id === projectId)
+    .flatMap((p) =>
+      p.runs
+        .filter((r) => !r.deleted && !r.archivedAt && r.status === 'failed')
+        .map((r) => ({ projectId: p.id, projectName: p.name, runId: r.id, startedAt: r.startedAt || '' })),
+    )
+    .sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+    .slice(0, clamped);
 
-  const stmt = projectId ? db.prepare(query).bind(projectId, clamped) : db.prepare(query).bind(clamped);
-  const { results } = await stmt.all<{ project_id: string; id: string; project_name: string }>();
   const out = [];
-  for (const row of results) {
+  for (const row of candidates) {
     try {
-      const { record } = await readRun(db, bucket, row.project_id, row.id);
-      out.push(summarizeRunFailure(row.project_name, record));
+      const { record } = await readRun(db, bucket, row.projectId, row.runId, effActor);
+      out.push(summarizeRunFailure(row.projectName, record));
     } catch {}
   }
   return out;
@@ -589,7 +897,7 @@ export interface InitUploadInput {
   baseUrl?: string;
 }
 
-export async function initUpload(env: WorkerEnv, input: InitUploadInput) {
+export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: AccessActor) {
   const { DB: db } = env;
   const now = Date.now();
   await db.prepare('DELETE FROM pending_uploads WHERE expires_at <= ?').bind(now).run();
@@ -615,11 +923,26 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput) {
         : 'Unggahan';
 
   if (projectId) {
-    const existing = await db.prepare('SELECT id FROM projects WHERE id = ?').bind(projectId).first<{ id: string }>();
+    const existing = await db
+      .prepare('SELECT id, owner_user_id FROM projects WHERE id = ?')
+      .bind(projectId)
+      .first<{ id: string; owner_user_id: string | null }>();
+    if (existing && existing.owner_user_id !== actor.userId) {
+      throw httpError(403, 'Anda hanya dapat mengunggah ke folder milik sendiri.');
+    }
     if (!existing && !input.projectName) throw httpError(404, 'Folder proyek tidak ditemukan.');
   } else {
-    const seed = cleanPath || `manual:${cleanProjectName}`;
-    projectId = (await sha256Hex(seed)).slice(0, 16);
+    if (cleanPath) {
+      const owned = await db
+        .prepare('SELECT id FROM projects WHERE owner_user_id = ? AND path = ?')
+        .bind(actor.userId, cleanPath)
+        .first<{ id: string }>();
+      if (owned) projectId = owned.id;
+    }
+    if (!projectId) {
+      const seed = `${actor.userId}:${cleanPath || `manual:${cleanProjectName}`}`;
+      projectId = (await sha256Hex(seed)).slice(0, 16);
+    }
   }
 
   const runId = typeof input.runId === 'string' && RUN_RE.test(input.runId) ? input.runId : randomHex(10);
@@ -646,11 +969,12 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput) {
   await db
     .prepare(
       `INSERT INTO pending_uploads
-       (token_hash, project_id, project_name, project_path, run_id, title, report_title, status, started_at, duration, video_ext, video_key, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (token_hash, owner_user_id, project_id, project_name, project_path, run_id, title, report_title, status, started_at, duration, video_ext, video_key, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       tokenHash,
+      actor.userId,
       projectId,
       cleanProjectName,
       cleanPath,
@@ -729,9 +1053,21 @@ export async function writeUploadedVideoToR2(env: WorkerEnv, uploadToken: string
 export async function commitUpload(
   env: WorkerEnv,
   input: { uploadToken?: string; events?: unknown[]; videoStart?: string | null; approximate?: boolean; skema?: unknown },
+  actor: AccessActor,
 ) {
   const { DB: db, BUCKET: bucket } = env;
   const row = await getPendingUpload(db, String(input.uploadToken || ''));
+  if (row.owner_user_id && row.owner_user_id !== actor.userId) {
+    throw httpError(403, 'Token upload ini bukan milik akun Anda.');
+  }
+  const existingProject = await db
+    .prepare('SELECT id, owner_user_id FROM projects WHERE id = ?')
+    .bind(row.project_id)
+    .first<{ id: string; owner_user_id: string | null }>();
+  if (existingProject && existingProject.owner_user_id !== actor.userId) {
+    throw httpError(403, 'Anda hanya dapat mengunggah ke folder milik sendiri.');
+  }
+  const ownerId = row.owner_user_id || actor.userId;
 
   let videoBytes = 0;
   if (row.video_key) {
@@ -774,8 +1110,8 @@ export async function commitUpload(
   const noteCount = annotations ? Object.keys(annotations).length : 0;
   await db.batch([
     db
-      .prepare('INSERT INTO projects (id, name, path, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING')
-      .bind(row.project_id, row.project_name, row.project_path, nowIso),
+      .prepare('INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING')
+      .bind(row.project_id, row.project_name, row.project_path, ownerId, nowIso),
     db
       .prepare(
         `INSERT INTO runs
@@ -885,18 +1221,61 @@ export async function lookupPublicShare(
   };
 }
 
-export async function reportData(db: D1Database, projectId: string): Promise<ReportData> {
+export async function reportData(db: D1Database, projectId: string, actor: AccessActor): Promise<ReportData> {
   if (!/^[a-f0-9]{16}$/.test(projectId)) throw httpError(400, 'Proyek tidak valid.');
-  const project = await db.prepare('SELECT id, name FROM projects WHERE id = ?').bind(projectId).first<{ id: string; name: string }>();
-  if (!project) throw httpError(404, 'Proyek tidak ditemukan.');
-  const { results } = await db
-    .prepare(
-      `SELECT r.id, r.title, r.status, r.started_at, r.duration, s.langkah, s.ekspektasi, s.bukti
-       FROM runs r LEFT JOIN scenarios s ON s.project_id = r.project_id AND s.run_id = r.id
-       WHERE r.project_id = ? AND r.deleted_at IS NULL AND r.archived_at IS NULL`,
-    )
+  const project = await db
+    .prepare('SELECT id, name, owner_user_id FROM projects WHERE id = ?')
     .bind(projectId)
-    .all<{ id: string; title: string; status: string; started_at: string | null; duration: number | null; langkah: string | null; ekspektasi: string | null; bukti: string | null }>();
+    .first<{ id: string; name: string; owner_user_id: string | null }>();
+  if (!project) throw httpError(404, 'Proyek tidak ditemukan.');
+
+  const isFullRead =
+    project.owner_user_id === actor.userId ||
+    actor.role === 'admin' ||
+    Boolean(
+      await db
+        .prepare("SELECT id FROM user_shares WHERE resource_type = 'folder' AND project_id = ? AND shared_with_user_id = ?")
+        .bind(projectId, actor.userId)
+        .first<{ id: string }>(),
+    );
+
+  let results: {
+    id: string;
+    title: string;
+    status: string;
+    started_at: string | null;
+    duration: number | null;
+    langkah: string | null;
+    ekspektasi: string | null;
+    bukti: string | null;
+  }[];
+
+  if (isFullRead) {
+    ({ results } = await db
+      .prepare(
+        `SELECT r.id, r.title, r.status, r.started_at, r.duration, s.langkah, s.ekspektasi, s.bukti
+         FROM runs r LEFT JOIN scenarios s ON s.project_id = r.project_id AND s.run_id = r.id
+         WHERE r.project_id = ? AND r.deleted_at IS NULL AND r.archived_at IS NULL`,
+      )
+      .bind(projectId)
+      .all());
+  } else {
+    ({ results } = await db
+      .prepare(
+        `SELECT r.id, r.title, r.status, r.started_at, r.duration, s.langkah, s.ekspektasi, s.bukti
+         FROM user_shares us
+         JOIN runs r ON r.project_id = us.project_id AND r.id = us.run_scope
+         LEFT JOIN scenarios s ON s.project_id = r.project_id AND s.run_id = r.id
+         WHERE us.resource_type = 'recording' AND us.project_id = ? AND us.shared_with_user_id = ?
+           AND r.deleted_at IS NULL AND r.archived_at IS NULL`,
+      )
+      .bind(projectId, actor.userId)
+      .all());
+    if (results.length === 0) {
+      throw httpError(403, 'Anda tidak memiliki akses ke proyek ini.');
+    }
+  }
+
   const inputs: SkemaInput[] = results.map((r) => {
     const skema = r.langkah === null ? null : cleanSkema({ langkah: safeJson(r.langkah), ekspektasi: safeJson(r.ekspektasi), bukti: r.bukti });
     return {
@@ -905,6 +1284,96 @@ export async function reportData(db: D1Database, projectId: string): Promise<Rep
     };
   });
   return buildReport(project.id, project.name, inputs);
+}
+
+export async function listResourceShares(
+  db: D1Database,
+  actor: AccessActor,
+  { projectId, runId }: { projectId: string; runId?: string },
+): Promise<UserShareItem[]> {
+  await assertProjectWriteAccess(db, projectId, actor);
+  const resourceType = runId ? 'recording' : 'folder';
+  const runScope = runId ? runId : '';
+  if (runId && !RUN_RE.test(runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
+  const { results } = await db
+    .prepare(
+      `SELECT us.id, us.shared_with_user_id AS user_id, u.email, us.created_at
+       FROM user_shares us
+       JOIN users u ON u.id = us.shared_with_user_id
+       WHERE us.resource_type = ? AND us.project_id = ? AND us.run_scope = ? AND u.status = 'active'
+       ORDER BY u.email ASC`,
+    )
+    .bind(resourceType, projectId, runScope)
+    .all<{ id: string; user_id: string; email: string; created_at: string }>();
+  return results.map((r) => ({ id: r.id, userId: r.user_id, email: r.email, createdAt: r.created_at }));
+}
+
+export async function addUserShare(
+  db: D1Database,
+  actor: AccessActor,
+  { projectId, runId, email }: { projectId: string; runId?: string; email: string },
+): Promise<UserShareItem> {
+  await assertProjectWriteAccess(db, projectId, actor);
+  const resourceType = runId ? 'recording' : 'folder';
+  const runScope = runId ? runId : '';
+  if (runId) {
+    if (!RUN_RE.test(runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
+    const run = await db
+      .prepare('SELECT id FROM runs WHERE project_id = ? AND id = ? AND deleted_at IS NULL')
+      .bind(projectId, runId)
+      .first<{ id: string }>();
+    if (!run) throw httpError(404, 'Rekaman tidak ditemukan.');
+  }
+
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  if (!cleanEmail) throw httpError(400, 'Email penerima wajib diisi.');
+  const target = await db
+    .prepare('SELECT id, email, status FROM users WHERE email = ?')
+    .bind(cleanEmail)
+    .first<{ id: string; email: string; status: string }>();
+  if (!target) throw httpError(404, 'Pengguna dengan email tersebut tidak terdaftar.');
+  if (target.status !== 'active') throw httpError(400, 'Akun pengguna tersebut belum aktif atau sedang diblokir.');
+  if (target.id === actor.userId) throw httpError(400, 'Tidak perlu membagikan ke akun Anda sendiri.');
+
+  const existing = await db
+    .prepare(
+      `SELECT id, created_at FROM user_shares
+       WHERE resource_type = ? AND project_id = ? AND run_scope = ? AND shared_with_user_id = ?`,
+    )
+    .bind(resourceType, projectId, runScope, target.id)
+    .first<{ id: string; created_at: string }>();
+  if (existing) {
+    return { id: existing.id, userId: target.id, email: target.email, createdAt: existing.created_at };
+  }
+
+  const id = randomToken(16);
+  const createdAt = new Date().toISOString();
+  await db
+    .prepare(
+      `INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    )
+    .bind(id, resourceType, projectId, runScope, target.id, actor.userId, createdAt)
+    .run();
+  return { id, userId: target.id, email: target.email, createdAt };
+}
+
+export async function removeUserShare(db: D1Database, actor: AccessActor, shareId: string | null): Promise<void> {
+  if (!shareId) throw httpError(404, 'Akses share tidak ditemukan.');
+  const row = await db
+    .prepare(
+      `SELECT us.id, p.owner_user_id
+       FROM user_shares us
+       JOIN projects p ON p.id = us.project_id
+       WHERE us.id = ?`,
+    )
+    .bind(shareId)
+    .first<{ id: string; owner_user_id: string | null }>();
+  if (!row) throw httpError(404, 'Akses share tidak ditemukan.');
+  if (row.owner_user_id !== actor.userId) {
+    throw httpError(403, 'Anda hanya dapat mencabut akses dari folder atau rekaman milik sendiri.');
+  }
+  await db.prepare('DELETE FROM user_shares WHERE id = ?').bind(shareId).run();
 }
 
 function safeJson(v: string | null): unknown {

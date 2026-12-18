@@ -1,20 +1,26 @@
 import type { WorkerEnv } from './env.d.ts';
+import { handleAdminRoutes } from './lib/admin.ts';
 import { handleAuthRoutes, originOk, requireAuth } from './lib/auth.ts';
 import { handleMcpWorker } from './lib/mcp.ts';
 import { serveR2Object } from './lib/media.ts';
 import {
+  addUserShare,
+  assertRunReadAccess,
   commitUpload,
   createProject,
   deleteProject,
   initUpload,
   library,
+  listResourceShares,
   manageRunAction,
+  removeUserShare,
   renameProject,
   reportData,
   runJsonKey,
   storageStats,
   videoObjectKey,
   writeUploadedVideoToR2,
+  type AccessActor,
   type InitUploadInput,
   type ManageRunInput,
 } from './lib/storage.ts';
@@ -30,15 +36,19 @@ interface ProjectActionBody {
 }
 
 const requestBaseUrl = (request: Request) => new URL(request.url).origin;
+const actorOf = (user: { id: string; role: 'admin' | 'user' }): AccessActor => ({ userId: user.id, role: user.role });
 
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
     const pathname = url.pathname;
 
-    const authHandled = await handleAuthRoutes(request, url, env.DB);
+    const authHandled = await handleAuthRoutes(request, url, env);
     if (authHandled !== null) return authHandled;
     if (pathname.startsWith('/api/auth/')) return jsonResponse({ error: 'Endpoint tidak ditemukan.' }, 404);
+
+    const adminHandled = await handleAdminRoutes(request, url, env);
+    if (adminHandled !== null) return adminHandled;
 
     if (pathname === '/api/replay/recordings/action') {
       if (request.method !== 'POST') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
@@ -61,7 +71,7 @@ export default {
         if (!auth.cred.scopes.includes(need)) return jsonResponse({ error: 'API key tidak memiliki scope yang diperlukan.' }, 403);
       }
       try {
-        return jsonResponse(await manageRunAction(env, body));
+        return jsonResponse(await manageRunAction(env, body, actorOf(auth.cred.user)));
       } catch (e) {
         return jsonResponse({ error: e instanceof Error ? e.message : 'Permintaan tidak dapat diselesaikan.' }, errStatus(e) || 400);
       }
@@ -84,9 +94,10 @@ export default {
         return jsonResponse({ error: 'Permintaan tidak valid.' }, 400);
       }
       try {
-        if (body.action === 'create') return jsonResponse({ ok: true, project: await createProject(env.DB, body.name, body.path) });
-        if (body.action === 'rename') return jsonResponse({ ok: true, project: await renameProject(env.DB, body.projectId, body.name) });
-        if (body.action === 'delete') return jsonResponse(await deleteProject(env.DB, env.BUCKET, body.projectId, body.destinationId));
+        const actor = actorOf(auth.cred.user);
+        if (body.action === 'create') return jsonResponse({ ok: true, project: await createProject(env.DB, body.name, body.path, actor) });
+        if (body.action === 'rename') return jsonResponse({ ok: true, project: await renameProject(env.DB, body.projectId, body.name, actor) });
+        if (body.action === 'delete') return jsonResponse(await deleteProject(env.DB, env.BUCKET, body.projectId, body.destinationId, actor));
         return jsonResponse({ error: 'Aksi folder tidak dikenal.' }, 400);
       } catch (e) {
         return jsonResponse(
@@ -96,11 +107,59 @@ export default {
       }
     }
 
+    if (pathname === '/api/replay/shares') {
+      const auth = await requireAuth(request, env.DB, request.method === 'GET' ? 'read' : 'share');
+      if ('response' in auth) return auth.response;
+      const actor = actorOf(auth.cred.user);
+      if (request.method === 'GET') {
+        try {
+          const projectId = url.searchParams.get('projectId') || '';
+          const runId = url.searchParams.get('runId') || undefined;
+          return jsonResponse({ items: await listResourceShares(env.DB, actor, { projectId, runId }) });
+        } catch (e) {
+          return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal memuat daftar share.' }, errStatus(e) || 400);
+        }
+      }
+      if (request.method === 'POST') {
+        if (!originOk(request)) return jsonResponse({ error: 'Asal permintaan tidak diizinkan.' }, 403);
+        const raw = await readBodyText(request, 16384);
+        if (raw === null) return jsonResponse({ error: 'Permintaan terlalu besar.' }, 413);
+        let body: { projectId?: string; runId?: string; email?: string };
+        try {
+          body = JSON.parse(raw || '{}') as { projectId?: string; runId?: string; email?: string };
+        } catch {
+          return jsonResponse({ error: 'Permintaan tidak valid.' }, 400);
+        }
+        try {
+          return jsonResponse({
+            ok: true,
+            item: await addUserShare(env.DB, actor, {
+              projectId: body.projectId || '',
+              runId: body.runId || undefined,
+              email: body.email || '',
+            }),
+          });
+        } catch (e) {
+          return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal membagikan akses.' }, errStatus(e) || 400);
+        }
+      }
+      if (request.method === 'DELETE') {
+        if (!originOk(request)) return jsonResponse({ error: 'Asal permintaan tidak diizinkan.' }, 403);
+        try {
+          await removeUserShare(env.DB, actor, url.searchParams.get('id'));
+          return jsonResponse({ ok: true });
+        } catch (e) {
+          return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal mencabut akses.' }, errStatus(e) || 400);
+        }
+      }
+      return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
+    }
+
     if (pathname === '/api/replay/projects') {
       if (request.method !== 'GET') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
       const auth = await requireAuth(request, env.DB, 'read');
       if ('response' in auth) return auth.response;
-      return jsonResponse(await library(env.DB));
+      return jsonResponse(await library(env.DB, actorOf(auth.cred.user)));
     }
 
     if (pathname === '/api/replay/report' || pathname === '/api/replay/export') {
@@ -109,7 +168,7 @@ export default {
       if ('response' in auth) return auth.response;
       try {
         const query = new URL(request.url).searchParams;
-        const data = await reportData(env.DB, query.get('projectId') || '');
+        const data = await reportData(env.DB, query.get('projectId') || '', actorOf(auth.cred.user));
         if (pathname.endsWith('/report')) return jsonResponse(data);
         const format = query.get('format') || '';
         if (!isFormat(format)) return jsonResponse({ error: 'Format tidak didukung.' }, 400);
@@ -126,7 +185,7 @@ export default {
       if (request.method !== 'GET') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
       const auth = await requireAuth(request, env.DB, 'read');
       if ('response' in auth) return auth.response;
-      return jsonResponse(await storageStats(env.DB));
+      return jsonResponse(await storageStats(env.DB, actorOf(auth.cred.user)));
     }
 
     if (pathname === '/api/replay/upload/init') {
@@ -141,7 +200,7 @@ export default {
       if (raw === null) return jsonResponse({ error: 'Permintaan terlalu besar.' }, 413);
       try {
         const body = JSON.parse(raw || '{}') as InitUploadInput;
-        return jsonResponse(await initUpload(env, { ...body, baseUrl: requestBaseUrl(request) }));
+        return jsonResponse(await initUpload(env, { ...body, baseUrl: requestBaseUrl(request) }, actorOf(auth.cred.user)));
       } catch (e) {
         return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal memulai upload.' }, errStatus(e) || 400);
       }
@@ -175,7 +234,7 @@ export default {
           approximate?: boolean;
           skema?: unknown;
         };
-        return jsonResponse(await commitUpload(env, body));
+        return jsonResponse(await commitUpload(env, body, actorOf(auth.cred.user)));
       } catch (e) {
         return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal menyimpan rekaman.' }, errStatus(e) || 400);
       }
@@ -199,6 +258,11 @@ export default {
       const auth = await requireAuth(request, env.DB, 'read');
       if ('response' in auth) return auth.response;
       const [, projectId, runId, filename] = fileMatch;
+      try {
+        await assertRunReadAccess(env.DB, projectId, runId, actorOf(auth.cred.user));
+      } catch (e) {
+        return jsonResponse({ error: e instanceof Error ? e.message : 'Akses ditolak.' }, errStatus(e) || 403);
+      }
       const key =
         filename === 'run.json'
           ? runJsonKey(projectId, runId)

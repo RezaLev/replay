@@ -8,12 +8,14 @@ import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { createNodeAppHandler, toWebRequest } from '../server/app.ts';
+import { createSmtpMailerFromEnv, readSmtpConfigFromEnv } from '../server/email.ts';
 import { createPostgresD1Adapter, toPostgresSql, type PgPoolLike, type PgQueryable } from '../server/postgres.ts';
 import { presignR2PutUrl } from '../workers/lib/sigv4.ts';
 import type {
   D1Database,
   D1PreparedStatement,
   D1Result,
+  EmailMessage,
   R2Bucket,
   R2GetOptions,
   R2HTTPMetadata,
@@ -406,6 +408,311 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
     );
     assert.equal(shareVideo.status, 206);
     assert.equal(shareVideo.headers.get('Content-Range'), 'bytes 0-3/8');
+  } finally {
+    await rm(tmpDist, { recursive: true, force: true });
+  }
+});
+
+test('readSmtpConfigFromEnv parses SMTP settings and rejects unconfigured mailer', async () => {
+  assert.equal(readSmtpConfigFromEnv({}), null);
+  const unconfigured = createSmtpMailerFromEnv({});
+  await assert.rejects(
+    () => unconfigured.send({ to: 'a@b.com', subject: 'hi', text: 'hi', html: 'hi' }),
+    /SMTP belum dikonfigurasi/i,
+  );
+  assert.deepEqual(
+    readSmtpConfigFromEnv({
+      SMTP_HOST: 'smtp.gmail.com',
+      SMTP_PORT: '465',
+      SMTP_USER: 'bot@example.com',
+      SMTP_PASS: 'secret',
+      MAIL_FROM: 'Replay <no-reply@example.com>',
+    }),
+    {
+      host: 'smtp.gmail.com',
+      port: 465,
+      secure: true,
+      user: 'bot@example.com',
+      pass: 'secret',
+      from: 'Replay <no-reply@example.com>',
+    },
+  );
+});
+
+test('Multi-user RBAC, allowlist, email activation, forgot password, ownership isolation, and private sharing', async () => {
+  const tmpDist = await mkdtemp(path.join(os.tmpdir(), 'replay-rbac-dist-'));
+  try {
+    await mkdir(tmpDist, { recursive: true });
+    await writeFile(path.join(tmpDist, 'index.html'), '<!doctype html><div id="root">app</div>');
+
+    const sqlite = new DatabaseSync(':memory:');
+    sqlite.exec(await readFile(path.join(rootDir, 'workers/schema.sql'), 'utf8'));
+    const db = createSqliteD1(sqlite);
+    const bucket = createMemoryR2();
+    const outbox: EmailMessage[] = [];
+
+    const handler = createNodeAppHandler({
+      distDir: tmpDist,
+      env: {
+        DB: db,
+        BUCKET: bucket,
+        SHARE_PUBLIC_URL: 'https://replay.venturo.pro',
+        MAILER: {
+          async send(msg) {
+            outbox.push(msg);
+          },
+        },
+      },
+    });
+
+    const jsonReq = (urlPath: string, method: string, body?: unknown, headers: Record<string, string> = {}) =>
+      handler(
+        new Request(`https://replay.venturo.pro${urlPath}`, {
+          method,
+          headers: {
+            Origin: 'https://replay.venturo.pro',
+            ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+            ...headers,
+          },
+          ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        }),
+      );
+
+    // 1. First user registers as active admin immediately without email activation
+    const regAdmin = await jsonReq('/api/auth/register', 'POST', {
+      email: 'admin@venturo.id',
+      password: 'adminpassword1',
+    });
+    assert.equal(regAdmin.status, 200);
+    const regAdminBody = (await regAdmin.json()) as {
+      requiresActivation: boolean;
+      user: { id: string; role: string; status: string };
+    };
+    assert.equal(regAdminBody.requiresActivation, false);
+    assert.equal(regAdminBody.user.role, 'admin');
+    assert.equal(regAdminBody.user.status, 'active');
+    assert.equal(outbox.length, 0);
+
+    const loginAdmin = await jsonReq('/api/auth/login', 'POST', {
+      email: 'admin@venturo.id',
+      password: 'adminpassword1',
+    });
+    assert.equal(loginAdmin.status, 200);
+    const adminCookie = (loginAdmin.headers.get('set-cookie') || '').split(';')[0];
+
+    // 2. Self-register rejected before allowlist rule exists
+    const blockedReg = await jsonReq('/api/auth/register', 'POST', {
+      email: 'qa@venturo.id',
+      password: 'userpassword1',
+    });
+    assert.equal(blockedReg.status, 403);
+
+    // Admin adds @venturo.id allowlist rule
+    const addAllow = await jsonReq(
+      '/api/admin/allowlist',
+      'POST',
+      { pattern: '@venturo.id', note: 'Internal' },
+      { Cookie: adminCookie },
+    );
+    assert.equal(addAllow.status, 200);
+
+    // 3. User B registers -> pending activation + activation email sent
+    const regB = await jsonReq('/api/auth/register', 'POST', {
+      email: 'qa@venturo.id',
+      password: 'userpassword1',
+    });
+    assert.equal(regB.status, 200);
+    const regBBody = (await regB.json()) as { requiresActivation: boolean; user: { id: string; role: string; status: string } };
+    assert.equal(regBBody.requiresActivation, true);
+    assert.equal(regBBody.user.role, 'user');
+    assert.equal(regBBody.user.status, 'pending');
+    assert.equal(outbox.length, 1);
+
+    const activateLinkMatch = outbox[0].text.match(/token=([^\s]+)/);
+    assert.ok(activateLinkMatch);
+    const activateToken = decodeURIComponent(activateLinkMatch[1]);
+
+    // Login fails while pending
+    const loginPending = await jsonReq('/api/auth/login', 'POST', {
+      email: 'qa@venturo.id',
+      password: 'userpassword1',
+    });
+    assert.equal(loginPending.status, 403);
+
+    // Activate account -> success, second reuse rejected
+    const actRes = await jsonReq('/api/auth/activate', 'POST', { token: activateToken });
+    assert.equal(actRes.status, 200);
+    const actReuse = await jsonReq('/api/auth/activate', 'POST', { token: activateToken });
+    assert.equal(actReuse.status, 400);
+
+    const loginB1 = await jsonReq('/api/auth/login', 'POST', {
+      email: 'qa@venturo.id',
+      password: 'userpassword1',
+    });
+    assert.equal(loginB1.status, 200);
+    const bCookieOld = (loginB1.headers.get('set-cookie') || '').split(';')[0];
+
+    // 4. Forgot password & reset password revokes existing session
+    const forgotRes = await jsonReq('/api/auth/forgot-password', 'POST', { email: 'qa@venturo.id' });
+    assert.equal(forgotRes.status, 200);
+    assert.equal(outbox.length, 2);
+    const resetMatch = outbox[1].text.match(/token=([^\s]+)/);
+    assert.ok(resetMatch);
+
+    const resetRes = await jsonReq('/api/auth/reset-password', 'POST', {
+      token: decodeURIComponent(resetMatch[1]),
+      newPassword: 'userpassword2',
+    });
+    assert.equal(resetRes.status, 200);
+
+    // Old session revoked
+    const meOld = await jsonReq('/api/auth/me', 'GET', undefined, { Cookie: bCookieOld });
+    assert.equal(meOld.status, 401);
+
+    const loginB2 = await jsonReq('/api/auth/login', 'POST', {
+      email: 'qa@venturo.id',
+      password: 'userpassword2',
+    });
+    assert.equal(loginB2.status, 200);
+    const bCookie = (loginB2.headers.get('set-cookie') || '').split(';')[0];
+
+    // User B cannot access admin APIs
+    assert.equal((await jsonReq('/api/admin/users', 'GET', undefined, { Cookie: bCookie })).status, 403);
+
+    // Admin creates User C directly active
+    const createC = await jsonReq(
+      '/api/admin/users',
+      'POST',
+      { email: 'dev@venturo.id', password: 'devpassword1', role: 'user', requireActivation: false },
+      { Cookie: adminCookie },
+    );
+    assert.equal(createC.status, 200);
+    const userCId = ((await createC.json()) as { user: { id: string } }).user.id;
+    const loginC = await jsonReq('/api/auth/login', 'POST', {
+      email: 'dev@venturo.id',
+      password: 'devpassword1',
+    });
+    const cCookie = (loginC.headers.get('set-cookie') || '').split(';')[0];
+
+    // 5. Same projectName uploaded by Admin & User B creates isolated projects without collision
+    const uploadFor = async (cookie: string, title: string) => {
+      const init = await jsonReq(
+        '/api/replay/upload/init',
+        'POST',
+        { title, projectName: 'shared-repo-name', hasVideo: false },
+        { Cookie: cookie },
+      );
+      assert.equal(init.status, 200);
+      const { uploadToken } = (await init.json()) as { uploadToken: string };
+      const commit = await jsonReq(
+        '/api/replay/upload/commit',
+        'POST',
+        { uploadToken, events: [{ waktu: '2026-12-18T00:00:00.000Z', langkah: 'Langkah uji' }] },
+        { Cookie: cookie },
+      );
+      assert.equal(commit.status, 200);
+      return (await commit.json()) as { projectId: string; runId: string };
+    };
+
+    const runA = await uploadFor(adminCookie, 'Run milik Admin');
+    const runB = await uploadFor(bCookie, 'Run milik QA');
+    assert.notEqual(runA.projectId, runB.projectId);
+
+    // User C sees nothing; User B sees only runB; Admin sees both
+    assert.equal(((await (await jsonReq('/api/replay/projects', 'GET', undefined, { Cookie: cCookie })).json()) as unknown[]).length, 0);
+    const bProjects = (await (await jsonReq('/api/replay/projects', 'GET', undefined, { Cookie: bCookie })).json()) as { id: string }[];
+    assert.deepEqual(
+      bProjects.map((p) => p.id),
+      [runB.projectId],
+    );
+    const adminProjects = (await (await jsonReq('/api/replay/projects', 'GET', undefined, { Cookie: adminCookie })).json()) as {
+      id: string;
+      access: string;
+    }[];
+    assert.equal(adminProjects.length, 2);
+    assert.equal(adminProjects.find((p) => p.id === runB.projectId)?.access, 'admin');
+
+    // Admin can read User B's run.json & report, but CANNOT rename or delete User B's run/folder
+    assert.equal((await jsonReq(`/replay-files/${runB.projectId}/${runB.runId}/run.json`, 'GET', undefined, { Cookie: adminCookie })).status, 200);
+    assert.equal((await jsonReq(`/api/replay/report?projectId=${runB.projectId}`, 'GET', undefined, { Cookie: adminCookie })).status, 200);
+    assert.equal(
+      (
+        await jsonReq(
+          '/api/replay/recordings/action',
+          'POST',
+          { action: 'rename', projectId: runB.projectId, runId: runB.runId, title: 'Hack' },
+          { Cookie: adminCookie },
+        )
+      ).status,
+      403,
+    );
+    assert.equal(
+      (
+        await jsonReq(
+          '/api/replay/projects/action',
+          'POST',
+          { action: 'delete', projectId: runB.projectId },
+          { Cookie: adminCookie },
+        )
+      ).status,
+      403,
+    );
+
+    // 6. Private sharing from User B to User C
+    assert.equal((await jsonReq(`/replay-files/${runB.projectId}/${runB.runId}/run.json`, 'GET', undefined, { Cookie: cCookie })).status, 403);
+    const shareRes = await jsonReq(
+      '/api/replay/shares',
+      'POST',
+      { projectId: runB.projectId, runId: runB.runId, email: 'dev@venturo.id' },
+      { Cookie: bCookie },
+    );
+    assert.equal(shareRes.status, 200);
+    const shareId = ((await shareRes.json()) as { item: { id: string } }).item.id;
+
+    // User C now sees shared run (read-only), cannot rename/delete/annotate
+    const cProjects = (await (await jsonReq('/api/replay/projects', 'GET', undefined, { Cookie: cCookie })).json()) as {
+      id: string;
+      access: string;
+      runs: { id: string }[];
+    }[];
+    assert.equal(cProjects.length, 1);
+    assert.equal(cProjects[0].access, 'shared');
+    assert.equal(cProjects[0].runs[0].id, runB.runId);
+    assert.equal((await jsonReq(`/replay-files/${runB.projectId}/${runB.runId}/run.json`, 'GET', undefined, { Cookie: cCookie })).status, 200);
+    assert.equal(
+      (
+        await jsonReq(
+          '/api/replay/recordings/action',
+          'POST',
+          { action: 'annotate', projectId: runB.projectId, runId: runB.runId, index: 0, note: 'hack' },
+          { Cookie: cCookie },
+        )
+      ).status,
+      403,
+    );
+
+    // Revoke share -> User C immediately blocked
+    assert.equal((await jsonReq(`/api/replay/shares?id=${encodeURIComponent(shareId)}`, 'DELETE', undefined, { Cookie: bCookie })).status, 200);
+    assert.equal((await jsonReq(`/replay-files/${runB.projectId}/${runB.runId}/run.json`, 'GET', undefined, { Cookie: cCookie })).status, 403);
+
+    // 7. Admin blocking kills session & API key; anti-lockout prevents self-block
+    const cKeyRes = await jsonReq(
+      '/api/auth/keys',
+      'POST',
+      { name: 'c-key', scopes: ['read'] },
+      { Cookie: cCookie },
+    );
+    assert.equal(cKeyRes.status, 200);
+    const cKey = ((await cKeyRes.json()) as { key: string }).key;
+
+    assert.equal((await jsonReq(`/api/admin/users/${encodeURIComponent(regAdminBody.user.id)}`, 'PATCH', { status: 'blocked' }, { Cookie: adminCookie })).status, 400);
+    assert.equal((await jsonReq(`/api/admin/users/${encodeURIComponent(userCId)}`, 'PATCH', { status: 'blocked', blockedReason: 'Nonaktif' }, { Cookie: adminCookie })).status, 200);
+    assert.equal((await jsonReq('/api/auth/me', 'GET', undefined, { Cookie: cCookie })).status, 401);
+    assert.equal((await jsonReq('/api/replay/projects', 'GET', undefined, { Authorization: `Bearer ${cKey}` })).status, 401);
+
+    // Admin deletes User B -> User B's R2 run.json cleaned up
+    assert.equal((await jsonReq(`/api/admin/users/${encodeURIComponent(regBBody.user.id)}`, 'DELETE', undefined, { Cookie: adminCookie })).status, 200);
+    assert.equal(await bucket.head(`recordings/${runB.projectId}/${runB.runId}/run.json`), null);
   } finally {
     await rm(tmpDist, { recursive: true, force: true });
   }

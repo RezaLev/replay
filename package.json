@@ -17,6 +17,7 @@
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1193.0",
     "fflate": "^0.8.2",
+    "nodemailer": "^10.6.7",
     "pdf-lib": "^1.17.1",
     "pg": "^8.23.1",
     "react": "^19.2.0",
@@ -24,6 +25,7 @@
   },
   "devDependencies": {
     "@types/node": "^26.6.12",
+    "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",

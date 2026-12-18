@@ -101,3 +101,12 @@ dialog[open]{animation:dialog-in .18s cubic-bezier(.2,.8,.3,1)}
 .detail-copy:hover{border-color:var(--primary-line);color:var(--primary);background:var(--primary-ghost)}
 
 main.player-main{width:100%;max-width:1600px;padding:42px 4.4% 70px}.player-main .heading{margin-bottom:26px}.player-main .crumb{margin:0 0 9px}.player-main h1{font-size:28px;letter-spacing:-1px;margin:0}.player-main .subtitle{font-size:13px;margin-top:9px}@media(max-width:600px){main.player-main{padding:26px 16px 48px}.player-main h1{font-size:22px}}
+
+.auth-tabs{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;border-radius:10px;background:#eef1f7}
+.auth-tab{border:0;border-radius:8px;padding:8px 10px;background:transparent;font:inherit;font-size:12px;font-weight:700;color:var(--muted);cursor:pointer}
+.auth-tab.active{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px #181f3814}
+.auth-info{margin:0;padding:10px 12px;border-radius:9px;background:#eef7f1;border:1px solid #cbe6d3;color:#1b6e42;font-size:12px;line-height:1.45}
+.auth-secondary{justify-content:center}
+.auth-links{display:flex;justify-content:center;padding-top:2px}
+.auth-link-btn{border:0;background:none;padding:4px 8px;font:inherit;font-size:12px;font-weight:600;color:var(--primary);cursor:pointer}
+.auth-link-btn:hover{text-decoration:underline}

@@ -152,7 +152,7 @@ export default function Settings({ user, onNotify }: SettingsProps) {
           <div className="profile-avatar" aria-hidden="true">{initial}</div>
           <div className="profile-meta">
             <strong>{user?.email || 'Replay lokal'}</strong>
-            <small>Administrator · Sesi lokal aktif 30 hari</small>
+            <small>{user?.role === 'admin' ? 'Administrator' : 'Pengguna'} · Sesi aktif 30 hari</small>
           </div>
           <span className="profile-status">Aktif</span>
         </div>

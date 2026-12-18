@@ -21,7 +21,43 @@ CREATE TABLE IF NOT EXISTS users (
   salt TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   iterations INTEGER NOT NULL DEFAULT 100000,
+  role TEXT NOT NULL DEFAULT 'user',
+  status TEXT NOT NULL DEFAULT 'active',
+  email_verified_at TEXT,
+  blocked_at TEXT,
+  blocked_reason TEXT,
   created_at TEXT NOT NULL
+);
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active';
+ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified_at TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_at TEXT;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS blocked_reason TEXT;
+
+CREATE TABLE IF NOT EXISTS email_allowlist (
+  id TEXT PRIMARY KEY,
+  pattern TEXT NOT NULL UNIQUE,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL,
+  expires_at BIGINT NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_expires ON auth_tokens(expires_at);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -49,8 +85,11 @@ CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   path TEXT NOT NULL DEFAULT '',
+  owner_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL
 );
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS owner_user_id TEXT REFERENCES users(id) ON DELETE CASCADE;
+CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner_user_id);
 
 CREATE TABLE IF NOT EXISTS runs (
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -97,8 +136,22 @@ CREATE TABLE IF NOT EXISTS shares (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_shares_run ON shares(project_id, run_id);
 
+CREATE TABLE IF NOT EXISTS user_shares (
+  id TEXT PRIMARY KEY,
+  resource_type TEXT NOT NULL,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  run_scope TEXT NOT NULL DEFAULT '',
+  shared_with_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  granted_by_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_shares_unique ON user_shares(resource_type, project_id, run_scope, shared_with_user_id);
+CREATE INDEX IF NOT EXISTS idx_user_shares_target ON user_shares(shared_with_user_id);
+CREATE INDEX IF NOT EXISTS idx_user_shares_project ON user_shares(project_id);
+
 CREATE TABLE IF NOT EXISTS pending_uploads (
   token_hash TEXT PRIMARY KEY,
+  owner_user_id TEXT,
   project_id TEXT NOT NULL,
   project_name TEXT NOT NULL,
   project_path TEXT NOT NULL DEFAULT '',
@@ -112,6 +165,7 @@ CREATE TABLE IF NOT EXISTS pending_uploads (
   video_key TEXT,
   expires_at BIGINT NOT NULL
 );
+ALTER TABLE pending_uploads ADD COLUMN IF NOT EXISTS owner_user_id TEXT;
 CREATE INDEX IF NOT EXISTS idx_pending_uploads_expires ON pending_uploads(expires_at);
 `;
 
@@ -216,6 +270,25 @@ export function createPostgresD1Adapter(pool: PgPoolLike): D1Database {
 
 export async function ensurePostgresSchema(pool: PgQueryable): Promise<void> {
   await pool.query(POSTGRES_SCHEMA_SQL);
+  await pool.query(`
+    UPDATE users
+    SET role = 'admin', status = 'active', email_verified_at = COALESCE(email_verified_at, created_at)
+    WHERE id = (SELECT id FROM users ORDER BY created_at ASC LIMIT 1)
+      AND NOT EXISTS (SELECT 1 FROM users WHERE role = 'admin');
+
+    UPDATE users
+    SET email_verified_at = COALESCE(email_verified_at, created_at)
+    WHERE status = 'active' AND email_verified_at IS NULL;
+
+    UPDATE projects
+    SET owner_user_id = (SELECT id FROM users WHERE role = 'admin' ORDER BY created_at ASC LIMIT 1)
+    WHERE owner_user_id IS NULL
+      AND EXISTS (SELECT 1 FROM users WHERE role = 'admin');
+  `);
+  await pool.query(
+    `INSERT INTO app_settings (key, value, updated_at) VALUES ('registration_mode', 'allowlist', $1) ON CONFLICT (key) DO NOTHING`,
+    [new Date().toISOString()],
+  );
 }
 
 export function createPostgresPoolFromEnv(env: Record<string, string | undefined> = process.env): pg.Pool {

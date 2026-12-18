@@ -8,7 +8,37 @@ CREATE TABLE IF NOT EXISTS users (
   salt TEXT NOT NULL,
   password_hash TEXT NOT NULL,
   iterations INTEGER NOT NULL DEFAULT 100000,
+  role TEXT NOT NULL DEFAULT 'user',
+  status TEXT NOT NULL DEFAULT 'active',
+  email_verified_at TEXT,
+  blocked_at TEXT,
+  blocked_reason TEXT,
   created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS email_allowlist (
+  id TEXT PRIMARY KEY,
+  pattern TEXT NOT NULL UNIQUE,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT REFERENCES users(id) ON DELETE SET NULL,
+  created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS auth_tokens (
+  token_hash TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL,
+  expires_at INTEGER NOT NULL,
+  used_at TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_user ON auth_tokens(user_id);
+CREATE INDEX IF NOT EXISTS idx_auth_tokens_expires ON auth_tokens(expires_at);
+
+CREATE TABLE IF NOT EXISTS app_settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL,
+  updated_at TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
@@ -36,8 +66,10 @@ CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL,
   path TEXT NOT NULL DEFAULT '',
+  owner_user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
   created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_projects_owner ON projects(owner_user_id);
 
 CREATE TABLE IF NOT EXISTS runs (
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -85,8 +117,22 @@ CREATE TABLE IF NOT EXISTS shares (
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_shares_run ON shares(project_id, run_id);
 
+CREATE TABLE IF NOT EXISTS user_shares (
+  id TEXT PRIMARY KEY,
+  resource_type TEXT NOT NULL,
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  run_scope TEXT NOT NULL DEFAULT '',
+  shared_with_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  granted_by_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at TEXT NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_user_shares_unique ON user_shares(resource_type, project_id, run_scope, shared_with_user_id);
+CREATE INDEX IF NOT EXISTS idx_user_shares_target ON user_shares(shared_with_user_id);
+CREATE INDEX IF NOT EXISTS idx_user_shares_project ON user_shares(project_id);
+
 CREATE TABLE IF NOT EXISTS pending_uploads (
   token_hash TEXT PRIMARY KEY,
+  owner_user_id TEXT,
   project_id TEXT NOT NULL,
   project_name TEXT NOT NULL,
   project_path TEXT NOT NULL DEFAULT '',

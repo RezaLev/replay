@@ -45,6 +45,8 @@ interface RecordingCardProps {
 function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMenu, onAction }: RecordingCardProps) {
   const status = run.status === 'passed' ? 'Lulus' : run.status === 'failed' ? 'Gagal' : run.status === 'skipped' ? 'Dilewati' : 'Tidak diketahui';
   const heading = playerHeading(run.title, project.name);
+  const canManage = run.access !== 'shared' && run.access !== 'admin';
+  const ownerBadge = run.access === 'shared' ? `Shared${run.ownerEmail ? ` · ${run.ownerEmail}` : ''}` : run.access === 'admin' ? (run.ownerEmail || 'Read-only') : '';
 
   return (
     <div className={`record-card${menuOpen ? ' menu-open' : ''}`}>
@@ -55,25 +57,28 @@ function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMe
             : <div className="record-placeholder"><Icon name="library" size={32} /><span>Video tidak tersedia</span></div>}
           <span className="record-play"><Icon name="play" size={15} /></span>
           {run.shareVisibility === 'public' && <span className="record-visibility public" title={run.shareExpiresAt ? `Berlaku hingga ${date(run.shareExpiresAt)}` : 'Aktif tanpa kedaluwarsa'}>Public</span>}
+          {!canManage && ownerBadge && <span className="record-visibility shared-badge" title={ownerBadge}>{run.access === 'shared' ? 'Dibagikan' : ownerBadge}</span>}
           {run.status !== 'passed' && <span className={`record-result ${run.status === 'failed' ? 'failed' : 'neutral'}`}>{status}</span>}
         </div>
         <div className="record-info">
           <h3 title={run.title}>{heading.title}</h3>
-          <p className="record-project" title={heading.subtitle}><Icon name="folder" size={14} /><span>{heading.subtitle}</span></p>
+          <p className="record-project" title={heading.subtitle}><Icon name="folder" size={14} /><span>{heading.subtitle}{!canManage && run.ownerEmail ? ` · ${run.ownerEmail}` : ''}</span></p>
           <div className="record-meta">
             <span title={date(run.startedAt)}>{relDate(run.startedAt)}</span>
             <span>{length(run.duration)}</span>
           </div>
         </div>
       </button>
-      <RecordingDropdown
-        project={project}
-        run={run}
-        open={menuOpen}
-        onToggle={onToggleMenu}
-        onClose={onCloseMenu}
-        onAction={onAction}
-      />
+      {canManage && (
+        <RecordingDropdown
+          project={project}
+          run={run}
+          open={menuOpen}
+          onToggle={onToggleMenu}
+          onClose={onCloseMenu}
+          onAction={onAction}
+        />
+      )}
     </div>
   );
 }
@@ -134,10 +139,11 @@ interface LibraryProps {
   onOpen: (project: Project, run: RunSummary) => void;
   onDemo: () => void;
   onSettings: () => void;
+  onAdmin?: () => void;
   onGuide?: () => void;
   onLogout: () => void;
   onAddFolder: () => void;
-  onFolderAction: (action: 'rename' | 'delete', project: Project) => void;
+  onFolderAction: (action: 'rename' | 'delete' | 'share', project: Project) => void;
   onNotify?: (text: string, tone?: 'ok' | 'error') => void;
   user: AuthUser | null;
   tab: LibraryTab;
@@ -146,7 +152,7 @@ interface LibraryProps {
   onFolderChange: (folderId: string | null) => void;
 }
 
-export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onSettings, onGuide, onLogout, onAddFolder, onFolderAction, onNotify, user, tab, folderId, onTabChange, onFolderChange }: LibraryProps) {
+export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onSettings, onAdmin, onGuide, onLogout, onAddFolder, onFolderAction, onNotify, user, tab, folderId, onTabChange, onFolderChange }: LibraryProps) {
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState<ManageTarget | null>(null);
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
@@ -188,13 +194,13 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
 
   return (
     <div className="library-app">
-      <Sidebar projects={projects} selected={selected} homeActive={!selected && tab === 'recordings'} onSelect={selectFolder} onShowAll={showAll} onSettings={onSettings} onGuide={onGuide} onLogout={onLogout} onAddFolder={onAddFolder} onFolderAction={onFolderAction} user={user} />
+      <Sidebar projects={projects} selected={selected} homeActive={!selected && tab === 'recordings'} onSelect={selectFolder} onShowAll={showAll} onSettings={onSettings} onAdmin={onAdmin} onGuide={onGuide} onLogout={onLogout} onAddFolder={onAddFolder} onFolderAction={onFolderAction} user={user} />
       <main className="library-main">
         <div className="library-top">
           <div>
             <p className="library-kicker">Ruang pengujian</p>
             <h1>{selected ? selected.name : 'Rekaman & folder'}</h1>
-            <p className="library-subtitle">{selected ? (selected.path || 'Folder proyek') : 'Temukan kembali setiap pengujian dan detailnya.'}</p>
+            <p className="library-subtitle">{selected ? `${selected.path || 'Folder proyek'}${selected.access && selected.access !== 'owner' && selected.ownerEmail ? ` · Pemilik: ${selected.ownerEmail} (baca-saja)` : ''}` : 'Temukan kembali setiap pengujian dan detailnya.'}</p>
           </div>
           <div className="library-top-actions">
             {!selected && tab === 'trash' && trash.length > 0 && (

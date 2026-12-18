@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from './icons.tsx';
+import ShareUsersBox from './ShareUsersBox.tsx';
 import type { Project, RunSummary } from './types';
 
 export type RecordingDialogAction = 'share' | 'rename' | 'move' | 'delete' | 'purge';
@@ -235,15 +236,17 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
       </div>
       <div className="dialog-body">
           {action === 'share' && <>
-            <p>Pilih siapa yang dapat membuka rekaman ini.</p>
+            <ShareUsersBox projectId={target.project.id} runId={target.run.id} onNotify={onNotify} />
+            <div className="share-divider" />
+            <p><strong>Tautan publik (opsional)</strong></p>
             <div className="share-choices">
               <label>
                 <input type="radio" name="visibility" value="private" checked={visibility === 'private'} onChange={() => { setVisibility('private'); setShareLink(''); }} />
-                <span><strong>Private</strong><small>Hanya tersedia di Replay lokal Anda. Tautan publik sebelumnya dinonaktifkan.</small></span>
+                <span><strong>Tanpa tautan publik</strong><small>Hanya pemilik, penerima share private di atas, dan admin yang dapat melihat rekaman.</small></span>
               </label>
               <label>
                 <input type="radio" name="visibility" value="public" checked={visibility === 'public'} onChange={() => { setVisibility('public'); setShareLink(''); }} />
-                <span><strong>Public</strong><small>Siapa pun yang memiliki tautan dapat melihat rekaman dan detail aktivitas.</small></span>
+                <span><strong>Public link</strong><small>Siapa pun yang memiliki tautan dapat melihat rekaman dan detail aktivitas tanpa login.</small></span>
               </label>
             </div>
             {target.run.shareVisibility === 'public' && !shareLink && (
@@ -256,7 +259,10 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
             {shareLink && <div className="share-link"><label htmlFor="share-public-url">Tautan publik</label><div className="share-link-row"><input id="share-public-url" readOnly value={shareLink} onFocus={e => e.target.select()} /><div className="share-link-actions"><button type="button" className="button secondary" onClick={async () => { try { await navigator.clipboard.writeText(shareLink); setCopied(true); onNotify?.('Tautan disalin.'); } catch { setCopied(false); } }}>{copied ? 'Tersalin' : 'Salin tautan'}</button></div></div></div>}
           </>}
           {action === 'rename' && <label>Nama rekaman<input autoFocus value={title} maxLength={200} required onChange={e => setTitle(e.target.value)} /></label>}
-          {action === 'move' && <label>Folder tujuan<select required value={destination} onChange={e => setDestination(e.target.value)}><option value="">Pilih folder tujuan</option>{projects.filter(p => p.id !== target.project.id).map(p => <option key={p.id} value={p.id}>{p.path ? `${p.name} — ${p.path}` : p.name}</option>)}</select>{projects.length < 2 && <small>Belum ada folder proyek lain.</small>}</label>}
+          {action === 'move' && (() => {
+            const ownedTargets = projects.filter(p => p.id !== target.project.id && p.access !== 'shared' && p.access !== 'admin');
+            return <label>Folder tujuan<select required value={destination} onChange={e => setDestination(e.target.value)}><option value="">Pilih folder tujuan</option>{ownedTargets.map(p => <option key={p.id} value={p.id}>{p.path ? `${p.name} — ${p.path}` : p.name}</option>)}</select>{ownedTargets.length === 0 && <small>Belum ada folder milik sendiri lain.</small>}</label>;
+          })()}
           {action === 'delete' && <p>Rekaman akan dihapus permanen dan tidak dapat dipulihkan.</p>}
           {action === 'purge' && <p>Rekaman akan dihapus permanen dari tempat sampah.</p>}
           {error && <p className="error" role="alert">{error}</p>}

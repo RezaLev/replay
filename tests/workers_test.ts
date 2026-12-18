@@ -180,7 +180,7 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
   try {
     // 1. Register & login
     const status0 = await appWorker.fetch(new Request('https://app.example.workers.dev/api/auth/status'), env);
-    assert.deepEqual(await status0.json(), { setup: true });
+    assert.deepEqual(await status0.json(), { setup: true, registrationMode: 'allowlist' });
 
     const reg = await appWorker.fetch(
       new Request('https://app.example.workers.dev/api/auth/register', {

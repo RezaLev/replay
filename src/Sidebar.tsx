@@ -8,12 +8,14 @@ interface SidebarProps {
   onSelect?: (project: Project) => void;
   onShowAll?: () => void;
   onSettings?: () => void;
+  onAdmin?: () => void;
   onGuide?: () => void;
   onLogout?: () => void;
   onAddFolder?: () => void;
-  onFolderAction?: (action: 'rename' | 'delete', project: Project) => void;
+  onFolderAction?: (action: 'rename' | 'delete' | 'share', project: Project) => void;
   homeActive?: boolean;
   settingsActive?: boolean;
+  adminActive?: boolean;
   guideActive?: boolean;
   user?: AuthUser | null;
 }
@@ -25,10 +27,44 @@ interface FolderMenuState {
   openUp: boolean;
 }
 
-export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onGuide, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, guideActive = false, user }: SidebarProps) {
+export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, user }: SidebarProps) {
   const [menu, setMenu] = useState<FolderMenuState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
+  const ownedProjects = projects.filter((p) => p.access !== 'shared' && p.access !== 'admin');
+  const sharedProjects = projects.filter((p) => p.access === 'shared');
+  const otherProjects = projects.filter((p) => p.access === 'admin');
+
+  function renderFolderRow(p: Project, canManage: boolean) {
+    const open = canManage && menu?.project.id === p.id;
+    const hint = !canManage && p.ownerEmail ? `Dari ${p.ownerEmail}` : p.name;
+    return (
+      <div key={p.id} className={`side-folder-row${open ? ' menu-open' : ''}`}>
+        <button
+          type="button"
+          title={hint}
+          className={`side-folder${selected?.id === p.id ? ' active' : ''}`}
+          onClick={() => { setDrawerOpen(false); onSelect?.(p); }}
+        >
+          <span>{p.name}</span>
+          <small>{p.runs.length}</small>
+        </button>
+        {canManage && onFolderAction && (
+          <button
+            type="button"
+            className={`side-folder-more${open ? ' open' : ''}`}
+            aria-label={`Kelola folder ${p.name}`}
+            aria-expanded={open}
+            aria-haspopup="menu"
+            title="Kelola folder"
+            onClick={(e) => toggleMenu(e, p)}
+          >
+            ⋯
+          </button>
+        )}
+      </div>
+    );
+  }
 
   useEffect(() => {
     if (!menu && !drawerOpen) return;
@@ -73,30 +109,39 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
       </div>
       <div className="sidebar-caption">Ruang pengujian</div>
       <nav aria-label="Navigasi utama">
-        <button className={`side-link${(homeActive ?? (!selected && !settingsActive && !guideActive)) ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onShowAll?.(); }}>
+        <button className={`side-link${(homeActive ?? (!selected && !settingsActive && !adminActive && !guideActive)) ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onShowAll?.(); }}>
           <Icon name="library" /><span>Semua rekaman</span>
         </button>
+        {user?.role === 'admin' && onAdmin && (
+          <button className={`side-link${adminActive ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onAdmin(); }}>
+            <Icon name="users" /><span>Kelola pengguna</span>
+          </button>
+        )}
         {onGuide && <button className={`side-link${guideActive ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onGuide(); }}>
           <Icon name="guide" /><span>Panduan</span>
         </button>}
       </nav>
       <div className="sidebar-caption sidebar-caption-row">
-        <span>Folder proyek</span>
+        <span>Folder saya</span>
         {onAddFolder && <button type="button" className="sidebar-add" onClick={() => { setDrawerOpen(false); onAddFolder(); }} aria-label="Tambah folder" title="Tambah folder"><Icon name="plus" size={14} /></button>}
       </div>
       <div className="sidebar-folders" onScroll={() => menu && setMenu(null)}>
-        {projects.map((p) => {
-          const open = menu?.project.id === p.id;
-          return <div key={p.id} className={`side-folder-row${open ? ' menu-open' : ''}`}>
-            <button type="button" className={`side-folder${selected?.id === p.id ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onSelect?.(p); }}>
-              <span>{p.name}</span>
-              <small>{p.runs.length}</small>
-            </button>
-            {onFolderAction && <button type="button" className={`side-folder-more${open ? ' open' : ''}`} aria-label={`Kelola folder ${p.name}`} aria-expanded={open} aria-haspopup="menu" title="Kelola folder" onClick={(e) => toggleMenu(e, p)}>⋯</button>}
-          </div>;
-        })}
+        {ownedProjects.map((p) => renderFolderRow(p, true))}
+        {sharedProjects.length > 0 && (
+          <>
+            <div className="sidebar-caption sidebar-subcaption">Dibagikan ke saya</div>
+            {sharedProjects.map((p) => renderFolderRow(p, false))}
+          </>
+        )}
+        {otherProjects.length > 0 && (
+          <>
+            <div className="sidebar-caption sidebar-subcaption">Semua pengguna</div>
+            {otherProjects.map((p) => renderFolderRow(p, false))}
+          </>
+        )}
       </div>
       {menu && <div ref={menuRef} className={`record-dropdown folder-dropdown${menu.openUp ? ' up-fixed' : ''}`} role="menu" style={{ left: `${menu.left}px`, top: `${menu.top}px` }}>
+        <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); setDrawerOpen(false); onFolderAction?.('share', p); }}><Icon name="share" size={15} /><span>Bagikan folder</span></button>
         <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); setDrawerOpen(false); onFolderAction?.('rename', p); }}><Icon name="edit" size={15} /><span>Ubah nama</span></button>
         <div className="record-menu-sep" role="separator" />
         <button type="button" role="menuitem" className="danger" onClick={() => { const p = menu.project; setMenu(null); setDrawerOpen(false); onFolderAction?.('delete', p); }}><Icon name="trash" size={15} /><span>Hapus folder</span></button>

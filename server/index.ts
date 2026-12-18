@@ -2,6 +2,7 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createNodeAppHandler, createNodeHttpListener } from './app.ts';
+import { createSmtpMailerFromEnv } from './email.ts';
 import { createPostgresD1Adapter, createPostgresPoolFromEnv, ensurePostgresSchema } from './postgres.ts';
 import { createS3R2Bucket, readS3ConfigFromEnv } from './s3.ts';
 
@@ -16,6 +17,7 @@ async function main() {
 
   const s3Config = readS3ConfigFromEnv(process.env);
   const bucket = createS3R2Bucket(s3Config);
+  const mailer = createSmtpMailerFromEnv(process.env);
   const db = createPostgresD1Adapter(pool);
 
   const handler = createNodeAppHandler({
@@ -23,6 +25,7 @@ async function main() {
     env: {
       DB: db,
       BUCKET: bucket,
+      MAILER: mailer,
       SHARE_PUBLIC_URL: process.env.SHARE_PUBLIC_URL,
       R2_ENDPOINT: s3Config.endpoint,
       R2_REGION: s3Config.region,

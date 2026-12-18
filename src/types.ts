@@ -1,6 +1,13 @@
+export type UserRole = 'admin' | 'user';
+export type UserStatus = 'pending' | 'active' | 'blocked';
+export type RegistrationMode = 'allowlist' | 'open' | 'closed';
+export type ResourceAccess = 'owner' | 'shared' | 'admin';
+
 export interface AuthUser {
   id: string;
   email: string;
+  role: UserRole;
+  status?: UserStatus;
 }
 
 export interface RunSummary {
@@ -18,12 +25,17 @@ export interface RunSummary {
   noteCount?: number;
   shareVisibility?: 'public' | 'private';
   shareExpiresAt?: string | null;
+  access?: ResourceAccess;
+  ownerEmail?: string;
 }
 
 export interface Project {
   id: string;
   name: string;
   path: string;
+  ownerUserId?: string;
+  ownerEmail?: string;
+  access?: ResourceAccess;
   runs: RunSummary[];
   trash?: RunSummary[];
 }
@@ -48,4 +60,4 @@ export interface ReplayEvent {
 
 export type FolderModalTarget =
   | { action: 'create'; project?: undefined }
-  | { action: 'rename' | 'delete'; project: Project };
+  | { action: 'rename' | 'delete' | 'share'; project: Project };

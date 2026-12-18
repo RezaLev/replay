@@ -1,8 +1,13 @@
 export type ApiScope = 'read' | 'write' | 'share';
+export type UserRole = 'admin' | 'user';
+export type UserStatus = 'pending' | 'active' | 'blocked';
+export type RegistrationMode = 'allowlist' | 'open' | 'closed';
 
 export interface PublicUser {
   id: string;
   email: string;
+  role: UserRole;
+  status: UserStatus;
 }
 
 export interface AuthCredential {
@@ -41,12 +46,17 @@ export interface RunSummary extends Omit<RunRecord, 'events' | 'share'> {
   shareVisibility?: 'public' | 'private';
   shareExpiresAt?: string | null;
   deleted?: boolean;
+  access?: 'owner' | 'shared' | 'admin';
+  ownerEmail?: string;
 }
 
 export interface ProjectMeta {
   id: string;
   name: string;
   path: string;
+  ownerUserId?: string;
+  ownerEmail?: string;
+  access?: 'owner' | 'shared' | 'admin';
 }
 
 export interface ProjectWithRuns extends ProjectMeta {

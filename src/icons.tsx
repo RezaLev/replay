@@ -21,7 +21,8 @@ export type IconName =
   | 'copy'
   | 'check'
   | 'guide'
-  | 'download';
+  | 'download'
+  | 'users';
 
 export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
   const paths: Record<IconName, React.ReactNode> = {
@@ -46,6 +47,7 @@ export function Icon({ name, size = 20 }: { name: IconName; size?: number }) {
     check: <path d="m5 12 5 5L20 7" />,
     guide: <><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20V3H6.5A2.5 2.5 0 0 0 4 5.5z" /><path d="M4 19.5A2.5 2.5 0 0 0 6.5 22H20v-5" /><path d="M9 8h7M9 12h5" /></>,
     download: <><path d="M12 4v11m-4-4 4 4 4-4" /><path d="M4 17v3h16v-3" /></>,
+    users: <><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" /><circle cx="9" cy="7" r="4" /><path d="M22 21v-2a4 4 0 0 0-3-3.87" /><path d="M16 3.13a4 4 0 0 1 0 7.75" /></>,
   };
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
 }
