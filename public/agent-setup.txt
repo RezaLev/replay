@@ -53,7 +53,7 @@ Periksa apakah proyek ini memiliki `playwright.config.ts` / `.js` / `.mjs`:
   ```
 - Saat menulis atau memodifikasi tes Playwright untuk Replay, wajib gunakan `await test.step('Nama langkah', async () => { ... })` (atau lampirkan JSON `Replay timeline`) agar panel **Timeline skenario** terisi rapi.
 - Jika proyek juga memakai AI rule (`AGENTS.md`, `CLAUDE.md`, atau `.cursor/rules/`) dan pengguna setuju, tambahkan isi `/tmp/replay-agent-kit/rules/AGENTS-replay-snippet.md` agar agent otomatis memakai `get_failure_summary` saat tes gagal.
-- Jika pengguna ingin upload otomatis dari GitHub Actions (tanpa AI agent), bantu pasang workflow dari `/tmp/replay-agent-kit/ci/github-actions-replay.yml` dan ingatkan untuk mengisi GitHub Secrets `REPLAY_URL` & `REPLAY_API_KEY`.
+- Jika pengguna ingin upload otomatis dari GitHub Actions (tanpa AI agent), bantu pasang workflow dari `/tmp/replay-agent-kit/ci/github-actions-replay.yml` dan ingatkan untuk mengisi GitHub Secrets `REPLAY_URL` & `REPLAY_API_KEY`. Panduan lengkap integrasi CI/CD (GitHub Actions, GitLab CI, troubleshooting) ada di `docs/playwright-cicd.md` pada repo dan ringkasnya di halaman `/panduan` pada web Replay.
 
 ## Langkah 5 — Verifikasi & Laporkan
 1. Panggil MCP tool `list_projects` dan `get_storage_stats` untuk memastikan autentikasi + koneksi ke `<REPLAY_URL>/mcp` berhasil.

@@ -1,0 +1,90 @@
+import './library.css';
+
+export default function Guide() {
+  const origin = typeof location !== 'undefined' ? location.origin : 'http://127.0.0.1:5173';
+
+  return <main className="library-main settings-main">
+    <div className="library-top">
+      <div>
+        <p className="library-kicker">Panduan</p>
+        <h1>Cara pakai Replay</h1>
+        <p className="library-subtitle">Rekam pengujian Playwright — secara manual, lewat AI agent, atau otomatis dari CI/CD — lalu analisa video, timeline, network, dan console-nya di sini.</p>
+      </div>
+    </div>
+
+    <div className="settings-stack">
+      <section className="settings-card">
+        <h2>1. Persiapan: API key</h2>
+        <p>Buat API key di <strong>Profil &amp; pengaturan → API keys</strong> dengan scope minimal <code>read,write</code> (<code>share</code> hanya jika perlu membuat link publik). Key berbentuk <code>rk_…</code> dan hanya ditampilkan sekali — simpan di tempat aman, jangan commit ke Git.</p>
+      </section>
+
+      <section className="settings-card">
+        <h2>2. Dengan AI agent (paling mudah)</h2>
+        <p>Bagikan tautan prompt setup di bawah ke AI coding agent Anda (Claude Code, Codex, Cursor, dll.). Agent akan memasang skill Replay, mendaftarkan MCP server <code>/mcp</code>, dan mengonfigurasi proyek Anda otomatis.</p>
+        <div className="share-link key-created">
+          <label>Prompt setup Agent<input readOnly value={`${origin}/agent-setup.txt`} onFocus={e => e.target.select()} /></label>
+          <a className="button secondary" href="/agent-setup.txt" target="_blank" rel="noreferrer">Buka</a>
+        </div>
+        <p>Starter kit (skill + script + contoh CI) juga tersedia sebagai zip:</p>
+        <div className="share-link key-created">
+          <label>Replay Agent Kit Zip<input readOnly value={`${origin}/replay-agent-kit.zip`} onFocus={e => e.target.select()} /></label>
+          <a className="button secondary" href="/replay-agent-kit.zip" download>Unduh</a>
+        </div>
+      </section>
+
+      <section className="settings-card">
+        <h2>3. Menjalankan Playwright secara manual</h2>
+        <p>Set environment lalu jalankan wrapper — ia menyetel <code>REPLAY_RECORD=1</code> dan <code>--trace=on</code>, lalu mengunggah hasilnya:</p>
+        <pre className="usage-pre">{`export REPLAY_URL="${origin}"
+export REPLAY_API_KEY="rk_…"
+
+node <skill-dir>/scripts/run_playwright_replay.mjs \\
+  --title "Uji checkout" \\
+  --project-root "$PWD" \\
+  -- tests/checkout.spec.ts --project=chromium`}</pre>
+        <p>Agar video &amp; trace terekam juga saat tes <strong>lulus</strong>, atur <code>playwright.config.*</code> proyek Anda:</p>
+        <pre className="usage-pre">{`use: {
+  video: process.env.REPLAY_RECORD ? 'on' : 'retain-on-failure',
+  trace: process.env.REPLAY_RECORD ? 'on' : 'on-first-retry',
+}`}</pre>
+      </section>
+
+      <section className="settings-card">
+        <h2>4. Otomatis dari CI/CD (tanpa AI agent)</h2>
+        <p>Tambahkan dua <strong>GitHub Secrets</strong> — <code>REPLAY_URL</code> dan <code>REPLAY_API_KEY</code> — lalu pakai workflow ini di <code>.github/workflows/replay-e2e.yml</code>:</p>
+        <pre className="usage-pre">{`name: E2E with Replay
+on: [push, pull_request]
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      - name: Unduh helper Replay
+        run: |
+          mkdir -p .replay-kit
+          curl -fsSL "\${{ secrets.REPLAY_URL }}/replay-agent-kit.zip" -o /tmp/k.zip
+          unzip -oq /tmp/k.zip -d .replay-kit
+      - name: Tes & unggah ke Replay
+        if: always()
+        env:
+          REPLAY_URL: \${{ secrets.REPLAY_URL }}
+          REPLAY_API_KEY: \${{ secrets.REPLAY_API_KEY }}
+        run: node .replay-kit/skills/replay/scripts/run_playwright_replay.mjs \\
+          --title "CI \${{ github.ref_name }}" --project-root "\${{ github.workspace }}" \\
+          -- tests/`}</pre>
+        <p><code>if: always()</code> memastikan rekaman tetap terunggah saat tes gagal. Panduan lengkap (GitLab CI, troubleshooting, keamanan) ada di <code>docs/playwright-cicd.md</code> pada repository.</p>
+      </section>
+
+      <section className="settings-card">
+        <h2>5. Menganalisa rekaman</h2>
+        <p>Setiap rekaman berisi video yang tersinkron dengan <strong>timeline langkah</strong>, tab <strong>Network</strong> (request XHR/fetch + payload), dan <strong>Console</strong>. Untuk tes gagal, agent MCP bisa langsung memanggil <code>get_failure_summary</code> untuk ringkasan error tanpa membuka video.</p>
+        <p className="hint" style={{ marginTop: 10 }}>Catatan: video merekam layar apa adanya — jalankan di environment staging dengan data dummy, jangan di production.</p>
+      </section>
+    </div>
+  </main>;
+}

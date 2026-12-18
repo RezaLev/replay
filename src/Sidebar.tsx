@@ -8,11 +8,13 @@ interface SidebarProps {
   onSelect?: (project: Project) => void;
   onShowAll?: () => void;
   onSettings?: () => void;
+  onGuide?: () => void;
   onLogout?: () => void;
   onAddFolder?: () => void;
   onFolderAction?: (action: 'rename' | 'delete', project: Project) => void;
   homeActive?: boolean;
   settingsActive?: boolean;
+  guideActive?: boolean;
   user?: AuthUser | null;
 }
 
@@ -23,7 +25,7 @@ interface FolderMenuState {
   openUp: boolean;
 }
 
-export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, user }: SidebarProps) {
+export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onGuide, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, guideActive = false, user }: SidebarProps) {
   const [menu, setMenu] = useState<FolderMenuState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -71,9 +73,12 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
       </div>
       <div className="sidebar-caption">Ruang pengujian</div>
       <nav aria-label="Navigasi utama">
-        <button className={`side-link${(homeActive ?? (!selected && !settingsActive)) ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onShowAll?.(); }}>
+        <button className={`side-link${(homeActive ?? (!selected && !settingsActive && !guideActive)) ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onShowAll?.(); }}>
           <Icon name="library" /><span>Semua rekaman</span>
         </button>
+        {onGuide && <button className={`side-link${guideActive ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onGuide(); }}>
+          <Icon name="guide" /><span>Panduan</span>
+        </button>}
       </nav>
       <div className="sidebar-caption sidebar-caption-row">
         <span>Folder proyek</span>

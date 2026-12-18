@@ -8,3 +8,5 @@ Isi paket ini:
 - `mcp/mcp-config.example.json`: contoh konfigurasi MCP HTTP server.
 - `ci/github-actions-replay.yml`: contoh workflow GitHub Actions untuk upload rekaman CI/CD (tanpa AI agent).
 - `rules/AGENTS-replay-snippet.md`: snippet opsional untuk `AGENTS.md` / `CLAUDE.md`.
+
+Dokumentasi integrasi Playwright CI/CD lengkap (GitHub Actions, GitLab CI, troubleshooting, keamanan) ada di [`docs/playwright-cicd.md`](../docs/playwright-cicd.md) dan versi interaktif di halaman **Panduan** (`/panduan`) pada aplikasi web.

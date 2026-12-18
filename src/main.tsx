@@ -5,6 +5,7 @@ import './style.css';
 import Library from './Library.tsx';
 import Player, { type PlayerProps } from './Player.tsx';
 import Settings from './Settings.tsx';
+import Guide from './Guide.tsx';
 import Sidebar from './Sidebar.tsx';
 import FolderDialog from './FolderDialog.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
@@ -148,6 +149,7 @@ function App() {
 
   useEffect(() => {
     if (route.view === 'settings') document.title = 'Replay — Profil & pengaturan';
+    else if (route.view === 'guide') document.title = 'Replay — Panduan';
     else if (route.view === 'demo') document.title = 'Replay — Contoh rekaman';
     else if (route.view === 'player') document.title = recording ? `Replay — ${recording.title}` : 'Replay — Rekaman';
     else if (route.folderId) {
@@ -211,6 +213,7 @@ function App() {
     onSelect: (p: Project) => navigate({ view: 'library', tab: 'recordings', folderId: p.id }),
     onShowAll: () => navigate({ view: 'library', tab: 'recordings', folderId: null }),
     onSettings: () => navigate({ view: 'settings' }),
+    onGuide: () => navigate({ view: 'guide' }),
     onLogout: logout,
     onAddFolder: () => setFolderModal({ action: 'create' }),
     onFolderAction: (action: 'rename' | 'delete', project: Project) => setFolderModal({ action, project }),
@@ -227,6 +230,7 @@ function App() {
         onOpen={openRun}
         onDemo={showDemo}
         onSettings={sidebarProps.onSettings}
+        onGuide={sidebarProps.onGuide}
         onLogout={logout}
         onAddFolder={sidebarProps.onAddFolder}
         onFolderAction={sidebarProps.onFolderAction}
@@ -242,6 +246,12 @@ function App() {
       <div className="library-app">
         <Sidebar {...sidebarProps} selected={null} settingsActive />
         <Settings user={authUser} onNotify={showToast} />
+      </div>
+    )}
+    {route.view === 'guide' && (
+      <div className="library-app">
+        <Sidebar {...sidebarProps} selected={null} guideActive />
+        <Guide />
       </div>
     )}
     {(route.view === 'player' || route.view === 'demo') && (

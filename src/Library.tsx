@@ -287,6 +287,7 @@ interface LibraryProps {
   onOpen: (project: Project, run: RunSummary) => void;
   onDemo: () => void;
   onSettings: () => void;
+  onGuide?: () => void;
   onLogout: () => void;
   onAddFolder: () => void;
   onFolderAction: (action: 'rename' | 'delete', project: Project) => void;
@@ -298,7 +299,7 @@ interface LibraryProps {
   onFolderChange: (folderId: string | null) => void;
 }
 
-export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onSettings, onLogout, onAddFolder, onFolderAction, onNotify, user, tab, folderId, onTabChange, onFolderChange }: LibraryProps) {
+export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onSettings, onGuide, onLogout, onAddFolder, onFolderAction, onNotify, user, tab, folderId, onTabChange, onFolderChange }: LibraryProps) {
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState<ManageTarget | null>(null);
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
@@ -350,7 +351,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
 
   return (
     <div className="library-app">
-      <Sidebar projects={projects} selected={selected} homeActive={!selected && tab === 'recordings'} onSelect={selectFolder} onShowAll={showAll} onSettings={onSettings} onLogout={onLogout} onAddFolder={onAddFolder} onFolderAction={onFolderAction} user={user} />
+      <Sidebar projects={projects} selected={selected} homeActive={!selected && tab === 'recordings'} onSelect={selectFolder} onShowAll={showAll} onSettings={onSettings} onGuide={onGuide} onLogout={onLogout} onAddFolder={onAddFolder} onFolderAction={onFolderAction} user={user} />
       <main className="library-main">
         <div className="library-top">
           <div>
