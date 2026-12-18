@@ -13,6 +13,11 @@ export const formatTime = (n: number): string => {
   const sec = Math.max(0, Math.floor(Number.isFinite(n) ? n : 0));
   return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 };
+export const formatTimeMs = (n: number): string => {
+  const ms = Math.max(0, Math.round((Number.isFinite(n) ? n : 0) * 1000));
+  const m = Math.floor(ms / 60000), sec = Math.floor((ms % 60000) / 1000);
+  return `${m}:${String(sec).padStart(2, '0')}.${String(ms % 1000).padStart(3, '0')}`;
+};
 export const clock = (e: ReplayEvent): string =>
   new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
     .format(new Date(stamp(e)))
