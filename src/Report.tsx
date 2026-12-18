@@ -75,6 +75,7 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
           const expanded = openIds.has(s.id);
           return (
             <div className={`report-row${expanded ? ' open' : ''}`} key={s.id} role="row">
+              <div className="report-top">
               <button type="button" className="report-head" aria-expanded={expanded} onClick={() => toggle(s.id)}>
                 <span className="report-chevron"><Icon name="chevron" size={16} /></span>
                 <span className="report-id">{s.id}</span>
@@ -82,6 +83,7 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
                 <span className={`record-result report-result ${s.hasil === 'passed' ? '' : s.hasil === 'failed' ? 'failed' : 'neutral'}`}>{LABEL[s.hasil]}</span>
               </button>
               {run && <button type="button" className="button secondary report-replay" onClick={() => onOpen(project, run)}><Icon name="play" size={14} /> Buka replay</button>}
+              </div>
               {expanded && (
                 <div className="report-detail">
                   {!s.hasSkema && <p className="hint">Skema belum tersedia — jalankan ulang pengujian dengan versi collect terbaru.</p>}
