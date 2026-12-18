@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import './library.css';
 import { Icon } from './icons.tsx';
+import Report, { ExportMenu } from './Report.tsx';
 import Sidebar from './Sidebar.tsx';
 import {
   formatRecordingDate as date,
@@ -151,6 +152,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
+  const [folderView, setFolderView] = useState<'skema' | 'rekaman'>('skema');
   const selected = useMemo(() => (folderId ? projects.find(p => p.id === folderId) || null : null), [folderId, projects]);
 
   const entries = useMemo(
@@ -170,6 +172,8 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   const showAll = () => onTabChange('recordings');
 
   useEffect(() => { setQuery(''); setMenuKey(null); }, [tab, folderId]);
+  useEffect(() => { setFolderView('skema'); }, [folderId]);
+  const skemaView = Boolean(selected) && tab === 'recordings' && folderView === 'skema';
 
   async function handleMenuAction(project: Project, run: RunSummary, action: RecordingAction) {
     setMenuKey(null);
@@ -200,6 +204,16 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
             <button type="button" className={`library-icon-btn${!selected && tab === 'trash' ? ' active' : ''}`} aria-label="Tempat sampah" aria-pressed={!selected && tab === 'trash'} title="Tempat sampah" onClick={() => toggleView('trash')}><Icon name="trash" size={18} /></button>
           </div>
         </div>
+        {selected && tab === 'recordings' && (
+          <div className="library-tabs-row">
+            <div className="tabs library-tabs" role="tablist">
+              <button type="button" role="tab" className={`tab${folderView === 'skema' ? ' active' : ''}`} aria-selected={folderView === 'skema'} onClick={() => setFolderView('skema')}>Skema</button>
+              <button type="button" role="tab" className={`tab${folderView === 'rekaman' ? ' active' : ''}`} aria-selected={folderView === 'rekaman'} onClick={() => setFolderView('rekaman')}>Rekaman <span>{selected.runs.filter(r => !r.archivedAt).length}</span></button>
+            </div>
+            {skemaView && <ExportMenu projectId={selected.id} />}
+          </div>
+        )}
+        {skemaView && selected ? <Report project={selected} onOpen={onOpen} /> : <>
         <div className="library-toolbar">
           <label className="library-query"><Icon name="search" size={19} /><input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Cari proyek atau pengujian" aria-label="Cari proyek atau pengujian" /></label>
         </div>
@@ -212,6 +226,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
               return <RecordingCard key={key} project={project} run={run} onOpen={onOpen} menuOpen={menuKey === key} onToggleMenu={() => setMenuKey(menuKey === key ? null : key)} onCloseMenu={() => setMenuKey(k => k === key ? null : k)} onAction={handleMenuAction} />;
             })}</div>
               : <div className="library-state"><span className="empty-icon"><Icon name={tab === 'archive' ? 'archive' : tab === 'trash' ? 'trash' : selected ? 'folder' : 'library'} size={26} /></span><strong>{q ? 'Rekaman tidak ditemukan' : selected ? 'Folder ini masih kosong' : tab === 'archive' ? 'Arsip masih kosong' : tab === 'trash' ? 'Tempat sampah kosong' : 'Belum ada rekaman'}</strong><p>{q ? 'Coba gunakan kata kunci lain.' : selected ? 'Belum ada rekaman tersimpan di folder ini.' : tab === 'archive' ? 'Rekaman yang Anda arsipkan akan muncul di sini.' : tab === 'trash' ? 'Rekaman yang ada di tempat sampah dapat dipulihkan atau dihapus permanen.' : 'Jalankan pengujian untuk menambahkan rekaman di sini.'}</p>{!q && !selected && tab === 'recordings' && <button className="button secondary" onClick={onDemo}>Lihat rekaman contoh</button>}</div>}
+        </>}
       </main>
       {target && <ManageDialog key={`${target.project.id}-${target.run.id}-${target.action}`} target={target} projects={projects} onClose={() => setTarget(null)} onDone={onRefresh} onNotify={onNotify} />}
       {emptyTrashOpen && <EmptyTrashDialog count={trash.length} onClose={() => setEmptyTrashOpen(false)} onDone={onRefresh} onNotify={onNotify} />}

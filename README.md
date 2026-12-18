@@ -12,6 +12,7 @@ Aplikasi web untuk memutar dan membagikan rekaman pengujian Playwright (video + 
 ## Fitur utama
 
 - **Library lintas folder:** melihat seluruh rekaman terbaru atau filter per folder proyek di sidebar, pencarian instan, arsip, serta hapus permanen (beserta rename/pindah/hapus folder).
+- **Tab Skema (laporan terbaca):** tiap folder proyek punya tab *Skema* berisi skenario terbaru dengan Langkah, Ekspektasi, Bukti, tombol **Buka replay**, dan menu **Ekspor** (PDF / Excel / CSV / Markdown) via `GET /api/replay/export?projectId=…&format=…`. Langkah dibuat otomatis saat `collect.py` memproses trace (`skema.json` per rekaman; tabel D1 `scenarios` di Cloudflare — jalankan ulang `wrangler d1 execute replay-db --remote --file=workers/schema.sql`). Nilai pada kolom password disamarkan.
 - **Player sinkron:** memutar video `.webm`/`.mp4` (mendukung HTTP `Range` 206), melompat langsung ke timestamp tiap langkah, inspeksi payload/respons network dan log console, serta catatan langkah (annotations).
 - **Auth & API key:** pendaftaran akun admin pertama di `/login.html`, sesi cookie `httpOnly` (PBKDF2 SHA-256), manajemen API key `rk_…` dengan scope granular (`read`, `write`, `share`), serta monitor kuota penyimpanan.
 - **MCP HTTP endpoint (`/mcp`):** JSON-RPC 2.0 langsung tanpa dependency eksternal (`list_projects`, `list_recordings`, `get_recording`, `get_failure_summary`, `get_storage_stats`, `get_share_link`, `add_annotation`, `manage_recording`, `manage_folder`, `request_upload`, `commit_recording`).
