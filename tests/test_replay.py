@@ -49,6 +49,21 @@ class TraceCaptureTest(unittest.TestCase):
         self.assertEqual(len(network), 1)  # document request filtered out
         self.assertEqual(network[0]['response'], {'ok': True})
 
+    def test_body_reads_playwright_sha1_resources(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / 'trace.zip'
+            with zipfile.ZipFile(path, 'w') as z:
+                z.writestr('resources/aaa.json', json.dumps({'email': 'a@b.test', 'password': 'rahasia'}))
+                z.writestr('resources/bbb.json', json.dumps({'ok': True}))
+            with zipfile.ZipFile(path) as z:
+                req = trace_capture.body(z, {'mimeType': 'application/json', 'text': '', '_sha1': 'aaa.json'})
+                res = trace_capture.body(z, {'mimeType': 'application/json; charset=utf-8', 'size': 11, '_sha1': 'bbb.json'})
+                self.assertEqual(req['email'], 'a@b.test')
+                self.assertNotEqual(req['password'], 'rahasia')
+                self.assertEqual(res, {'ok': True})
+                self.assertIsNone(trace_capture.body(z, {'mimeType': 'application/json', 'size': -1}))
+                self.assertEqual(trace_capture.body(z, {'mimeType': 'text/html', '_sha1': 'bbb.json'}), '[Konten non-JSON tidak disertakan]')
+
     def test_scrub_hides_secrets(self):
         value = trace_capture.scrub({'password': 'rahasia', 'nested': {'api_key': 'x', 'ok': 1}})
         self.assertEqual(value['password'], '[disembunyikan]')

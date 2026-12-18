@@ -30,16 +30,21 @@ def scrub(value):
 def iso(ms): return datetime.fromtimestamp(ms/1000,timezone.utc).isoformat().replace('+00:00','Z')
 def body(z,data):
     if not isinstance(data,dict): return None
+    # Playwright stores bodies in the zip under resources/<_sha1>; older/other writers may use _file or inline text.
+    ref=data.get('_sha1') or data.get('_file')
+    path=None
+    if ref:
+        path=ref if ref in z.namelist() else f'resources/{ref}'
+    text=data.get('text') or None
     mime=data.get('mimeType','').lower()
-    if 'json' not in mime: return '[Konten non-JSON tidak disertakan]' if data.get('_file') or data.get('text') else None
-    text=data.get('text')
-    if text is None and data.get('_file'):
+    if 'json' not in mime: return '[Konten non-JSON tidak disertakan]' if path or text else None
+    if text is None and path:
         try:
-            info=z.getinfo(data['_file'])
+            info=z.getinfo(path)
             if info.file_size>1_000_000:return '[Respons terlalu besar]'
             text=z.read(info).decode('utf-8')
         except (KeyError,UnicodeDecodeError): return '[Tidak tersedia]'
-    if text is None:return None
+    if not text:return None
     try:return scrub(json.loads(text))
     except (TypeError,ValueError):return '[JSON tidak dapat dibaca]'
 
