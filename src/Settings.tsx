@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import './library.css';
+import { Icon } from './icons.tsx';
 import type { AuthUser } from './types';
 
 type ApiScope = 'read' | 'write' | 'share';
@@ -47,6 +48,7 @@ export default function Settings({ user, onNotify }: SettingsProps) {
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [confirmRevokeId, setConfirmRevokeId] = useState<string | null>(null);
+  const [showRevoked, setShowRevoked] = useState(false);
 
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -116,6 +118,25 @@ export default function Settings({ user, onNotify }: SettingsProps) {
 
   const origin = typeof location !== 'undefined' ? location.origin : 'http://127.0.0.1:5173';
   const initial = (user?.email || 'R').slice(0, 1).toUpperCase();
+  const activeKeys = keys ? keys.filter(k => !k.revokedAt) : [];
+  const revokedKeys = keys ? keys.filter(k => k.revokedAt) : [];
+
+  function renderKeyRow(k: ApiKeyItem) {
+    return (
+      <div className={`key-row${k.revokedAt ? ' revoked' : ''}`} key={k.id}>
+        <div className="key-info">
+          <strong>{k.name}</strong>
+          <code>{k.prefix}…</code>
+          <span className="key-meta">{k.scopes.map(s => SCOPE_LABEL[s]).join(' · ')}{k.lastUsedAt ? ` · dipakai ${new Date(k.lastUsedAt).toLocaleDateString('id-ID')}` : ' · belum dipakai'}</span>
+        </div>
+        {k.revokedAt
+          ? <span className="key-revoked">Dicabut</span>
+          : confirmRevokeId === k.id
+            ? <div className="key-confirm"><button type="button" className="button secondary" onClick={() => setConfirmRevokeId(null)}>Batal</button><button type="button" className="button danger-button" onClick={() => revoke(k.id)}>Ya, cabut</button></div>
+            : <button type="button" className="button secondary danger-text" onClick={() => setConfirmRevokeId(k.id)}>Cabut</button>}
+      </div>
+    );
+  }
 
   return <main className="library-main settings-main">
     <div className="library-top">
@@ -181,18 +202,25 @@ export default function Settings({ user, onNotify }: SettingsProps) {
           </div>
         </div>}
         <div className="key-list">
-          {keys === null ? <p className="hint">Memuat…</p> : keys.length === 0 ? <p className="hint">Belum ada API key.</p> : keys.map(k => <div className="key-row" key={k.id}>
-            <div className="key-info">
-              <strong>{k.name}</strong>
-              <code>{k.prefix}…</code>
-              <span className="key-meta">{k.scopes.map(s => SCOPE_LABEL[s]).join(' · ')}{k.lastUsedAt ? ` · dipakai ${new Date(k.lastUsedAt).toLocaleDateString('id-ID')}` : ' · belum dipakai'}</span>
-            </div>
-            {k.revokedAt
-              ? <span className="key-revoked">Dicabut</span>
-              : confirmRevokeId === k.id
-                ? <div className="key-confirm"><button type="button" className="button secondary" onClick={() => setConfirmRevokeId(null)}>Batal</button><button type="button" className="button danger-button" onClick={() => revoke(k.id)}>Ya, cabut</button></div>
-                : <button type="button" className="button secondary danger-text" onClick={() => setConfirmRevokeId(k.id)}>Cabut</button>}
-          </div>)}
+          {keys === null ? <p className="hint">Memuat…</p> : keys.length === 0 ? <p className="hint">Belum ada API key.</p> : <>
+            {activeKeys.length > 0
+              ? activeKeys.map(renderKeyRow)
+              : <p className="hint">Tidak ada API key aktif.</p>}
+            {revokedKeys.length > 0 && (
+              <div className="key-revoked-group">
+                <button
+                  type="button"
+                  className="key-revoked-toggle"
+                  aria-expanded={showRevoked}
+                  onClick={() => setShowRevoked(v => !v)}
+                >
+                  <span>Key dicabut ({revokedKeys.length})</span>
+                  <Icon name="chevron" size={15} />
+                </button>
+                {showRevoked && <div className="key-revoked-list">{revokedKeys.map(renderKeyRow)}</div>}
+              </div>
+            )}
+          </>}
         </div>
       </section>
 
