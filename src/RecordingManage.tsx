@@ -228,12 +228,12 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
 
   return (
     <dialog ref={ref} className="manage-dialog" onClose={onClose} onCancel={onClose} aria-label={labels[action]}>
+      <form onSubmit={submit} className="manage-form">
       <div className="dialog-head">
         <div><span className="eyebrow">{labels[action]}</span><h2>{target.run.title}</h2></div>
-        <button className="icon-button" onClick={onClose} aria-label="Tutup">×</button>
+        <button type="button" className="icon-button" onClick={onClose} aria-label="Tutup"><Icon name="close" size={16} /></button>
       </div>
       <div className="dialog-body">
-        <form onSubmit={submit} className="manage-form">
           {action === 'share' && <>
             <p>Pilih siapa yang dapat membuka rekaman ini.</p>
             <div className="share-choices">
@@ -260,14 +260,14 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
           {action === 'delete' && <p>Rekaman akan dihapus permanen dan tidak dapat dipulihkan.</p>}
           {action === 'purge' && <p>Rekaman akan dihapus permanen dari tempat sampah.</p>}
           {error && <p className="error" role="alert">{error}</p>}
-          <div className="manage-actions">
+          </div>
+          <div className="dialog-foot">
             <button type="button" className="button secondary" onClick={onClose} disabled={pending}>{shareLink ? 'Tutup' : 'Batal'}</button>
             <button className={`button ${(action === 'delete' || action === 'purge') ? 'danger-button' : 'primary'}`} disabled={pending || (action === 'move' && !destination)}>
               {pending ? 'Menyimpan…' : action === 'delete' || action === 'purge' ? 'Hapus permanen' : action === 'share' && visibility === 'public' ? 'Buat tautan' : 'Simpan'}
             </button>
           </div>
         </form>
-      </div>
     </dialog>
   );
 }

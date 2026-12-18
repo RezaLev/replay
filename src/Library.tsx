@@ -108,20 +108,20 @@ function EmptyTrashDialog({ count, onClose, onDone, onNotify }: { count: number;
 
   return (
     <dialog ref={ref} className="manage-dialog" onClose={onClose} onCancel={onClose} aria-label="Kosongkan tempat sampah">
+      <form onSubmit={submit} className="manage-form">
       <div className="dialog-head">
         <div><span className="eyebrow">Tempat sampah</span><h2>Kosongkan tempat sampah</h2></div>
-        <button className="icon-button" onClick={onClose} aria-label="Tutup">×</button>
+        <button type="button" className="icon-button" onClick={onClose} aria-label="Tutup"><Icon name="close" size={16} /></button>
       </div>
       <div className="dialog-body">
-        <form onSubmit={submit} className="manage-form">
           <p>Semua <strong>{count} rekaman</strong> di tempat sampah akan dihapus permanen dan tidak dapat dipulihkan.</p>
           {error && <p className="error" role="alert">{error}</p>}
-          <div className="manage-actions">
+          </div>
+          <div className="dialog-foot">
             <button type="button" className="button secondary" onClick={onClose} disabled={pending}>Batal</button>
             <button className="button danger-button" disabled={pending}>{pending ? 'Menghapus…' : 'Kosongkan'}</button>
           </div>
         </form>
-      </div>
     </dialog>
   );
 }

@@ -203,3 +203,14 @@
 
 .side-folder-row:has(.side-folder.active),.side-folder-row:has(.side-folder.active):hover{background:#dcd7fc}.side-folder-row:has(.side-folder.active) .side-folder small{background:#eceafe;color:#4338c9}.side-folder-row:has(.side-folder.active) .side-folder-more{color:#4338c9}.side-folder-row:has(.side-folder.active) .side-folder-more:hover,.side-folder-row:has(.side-folder.active) .side-folder-more.open{background:#c9c2fa}
 
+/* Dialog = header / scrollable body / footer */
+dialog[open]{display:flex;flex-direction:column;overflow:hidden;max-height:min(85vh,680px)}
+dialog>.manage-form{display:flex;flex-direction:column;flex:1;min-height:0}
+dialog .dialog-head{flex:none;align-items:center;padding:18px 24px}
+dialog .dialog-head h2{margin-top:4px}
+dialog .icon-button{display:grid;place-items:center;padding:0;flex:none;color:#727c8f}
+dialog .dialog-body{flex:1;min-height:0;max-height:none;overflow-y:auto;padding:20px 24px}
+dialog .dialog-body label{margin:0 0 16px}
+dialog .dialog-body label:last-child,dialog .dialog-body>*:last-child{margin-bottom:0}
+dialog .dialog-foot{flex:none;display:flex;justify-content:flex-end;gap:8px;padding:14px 24px;border-top:1px solid var(--line);background:var(--surface)}
+dialog .manage-form .error{margin:12px 0 0}

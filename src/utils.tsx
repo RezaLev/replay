@@ -1,4 +1,5 @@
 import React, { useEffect, useRef } from 'react';
+import { Icon } from './icons.tsx';
 import type { ReplayEvent } from './types';
 
 export const stamp = (e: ReplayEvent): number => Date.parse(String(e.waktu || e.timestamp || e.time || ''));
@@ -51,7 +52,7 @@ export function Dialog({ open, onClose, title, label, children }: DialogProps) {
     <dialog ref={ref} onClose={onClose} onCancel={onClose} aria-label={title}>
       <div className="dialog-head">
         <div><span className="eyebrow">{label}</span><h2>{title}</h2></div>
-        <button className="icon-button" onClick={onClose} aria-label="Tutup">×</button>
+        <button className="icon-button" onClick={onClose} aria-label="Tutup"><Icon name="close" size={16} /></button>
       </div>
       {children}
     </dialog>

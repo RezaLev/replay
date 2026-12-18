@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Icon } from './icons.tsx';
 import type { FolderModalTarget, Project } from './types';
 
 interface FolderActionResponse {
@@ -58,15 +59,15 @@ export default function FolderDialog({ target, projects, onClose, onDone }: Fold
   const moveRequired = action === 'delete' && deleteMode === 'move' && !destinationId;
 
   return <dialog ref={ref} className="manage-dialog" onClose={onClose} onCancel={onClose} aria-label={titles[action]}>
-    <div className="dialog-head">
+    <form onSubmit={submit} className="manage-form">
+      <div className="dialog-head">
       <div>
         <span className="eyebrow">Folder proyek</span>
         <h2>{action === 'create' ? 'Folder baru' : project?.name}</h2>
       </div>
-      <button className="icon-button" onClick={onClose} aria-label="Tutup">×</button>
+      <button type="button" className="icon-button" onClick={onClose} aria-label="Tutup"><Icon name="close" size={16} /></button>
     </div>
     <div className="dialog-body">
-      <form onSubmit={submit} className="manage-form">
         {action === 'create' && <>
           <label>Nama folder<input autoFocus value={name} maxLength={100} required placeholder="mis. Aplikasi Checkout" onChange={(e) => setName(e.target.value)} /></label>
           <label>Path proyek (opsional)<input value={folderPath} maxLength={300} placeholder="mis. /Users/nama/Project/app" onChange={(e) => setFolderPath(e.target.value)} /></label>
@@ -97,13 +98,13 @@ export default function FolderDialog({ target, projects, onClose, onDone }: Fold
             </>}
         </>}
         {error && <p className="error" role="alert">{error}</p>}
-        <div className="manage-actions">
+        </div>
+          <div className="dialog-foot">
           <button type="button" className="button secondary" onClick={onClose} disabled={pending}>Batal</button>
           <button className={`button ${action === 'delete' && deleteMode === 'purge' ? 'danger-button' : 'primary'}`} disabled={pending || moveRequired}>
             {pending ? 'Menyimpan…' : action === 'create' ? 'Buat folder' : action === 'delete' ? (deleteMode === 'move' ? 'Pindahkan & hapus' : 'Hapus folder') : 'Simpan'}
           </button>
         </div>
       </form>
-    </div>
   </dialog>;
 }
