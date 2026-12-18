@@ -9,6 +9,14 @@ import Guide from './Guide.tsx';
 import Sidebar from './Sidebar.tsx';
 import FolderDialog from './FolderDialog.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
+import {
+  ManageDialog,
+  RecordingDropdown,
+  runImmediateRecordingAction,
+  type ManageOutcome,
+  type ManageTarget,
+  type RecordingAction,
+} from './RecordingManage.tsx';
 import { parseRoute, routePath, type AppRoute } from './routes.ts';
 import { playerHeading } from './utils.tsx';
 import type { AuthUser, FolderModalTarget, Project, ReplayEvent, RunSummary } from './types';
@@ -41,6 +49,8 @@ function App() {
   const [recordingLoading, setRecordingLoading] = useState(false);
   const [recordingError, setRecordingError] = useState('');
   const [folderModal, setFolderModal] = useState<FolderModalTarget | null>(null);
+  const [playerMenuOpen, setPlayerMenuOpen] = useState(false);
+  const [playerManage, setPlayerManage] = useState<ManageTarget | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -77,6 +87,10 @@ function App() {
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
+
+  useEffect(() => {
+    setPlayerMenuOpen(false);
+  }, [route]);
 
   useEffect(() => {
     fetch('/api/auth/me').then(r => r.ok ? r.json() : Promise.reject())
@@ -205,9 +219,59 @@ function App() {
     showToast(action === 'rename' ? 'Nama folder diperbarui.' : 'Folder dihapus.');
   }
 
+  async function handlePlayerMenuAction(project: Project, run: RunSummary, action: RecordingAction) {
+    setPlayerMenuOpen(false);
+    if (action === 'archive' || action === 'unarchive' || action === 'restore') {
+      await runImmediateRecordingAction(project, run, action, refreshProjects, showToast);
+      return;
+    }
+    setPlayerManage({ project, run, action });
+  }
+
+  async function handlePlayerManageDone(outcome?: ManageOutcome) {
+    await refreshProjects();
+    if (!outcome) return;
+    if (outcome.action === 'rename' && outcome.title) {
+      const nextTitle = outcome.title;
+      setRecording(r => {
+        if (!r) return r;
+        const proj = projects.find(p => p.id === outcome.projectId);
+        const heading = playerHeading(nextTitle, proj?.name || r.projectPill);
+        return { ...r, title: heading.title, subtitle: heading.subtitle || r.subtitle, rawTitle: nextTitle };
+      });
+    } else if (outcome.action === 'move' && outcome.destinationId) {
+      const destProj = projects.find(p => p.id === outcome.destinationId);
+      setRecording(r => {
+        if (!r) return r;
+        const heading = playerHeading(r.rawTitle || r.title, destProj?.name);
+        return {
+          ...r,
+          title: heading.title,
+          subtitle: heading.subtitle || destProj?.name || r.subtitle,
+          projectPill: destProj?.name || r.projectPill,
+          meta: { projectId: outcome.destinationId!, runId: outcome.runId },
+        };
+      });
+      navigate({ view: 'player', projectId: outcome.destinationId, runId: outcome.runId }, { replace: true });
+    } else if (outcome.action === 'delete' || outcome.action === 'purge') {
+      navigate(
+        {
+          view: 'library',
+          tab: outcome.action === 'purge' ? 'trash' : 'recordings',
+          folderId: outcome.action === 'purge' ? null : outcome.projectId,
+        },
+        { replace: true },
+      );
+    }
+  }
+
   if (authUser === undefined) return null;
 
   const activeFolderId = route.view === 'library' ? route.folderId : route.view === 'player' ? route.projectId : null;
+  const playerProject = route.view === 'player' ? projects.find(p => p.id === route.projectId) || null : null;
+  const playerRun = route.view === 'player' && playerProject
+    ? playerProject.runs.find(r => r.id === route.runId) || playerProject.trash?.find(r => r.id === route.runId) || null
+    : null;
   const sidebarProps = {
     projects,
     onSelect: (p: Project) => navigate({ view: 'library', tab: 'recordings', folderId: p.id }),
@@ -267,12 +331,33 @@ function App() {
               {...recording}
               onAnnotate={recording.demo || !recording.meta ? null : (i, n) => annotate(i, n, recording.meta!)}
               onBack={() => navigate({ view: 'library', tab: 'recordings', folderId: activeFolderId })}
+              headingActions={playerProject && playerRun ? (
+                <RecordingDropdown
+                  variant="header"
+                  project={playerProject}
+                  run={playerRun}
+                  open={playerMenuOpen}
+                  onToggle={() => setPlayerMenuOpen(v => !v)}
+                  onClose={() => setPlayerMenuOpen(false)}
+                  onAction={handlePlayerMenuAction}
+                />
+              ) : null}
             />
           )}
         </div>
       </div>
     )}
     {folderModal && <FolderDialog key={`${folderModal.action}-${folderModal.project?.id || 'new'}`} target={folderModal} projects={projects} onClose={() => setFolderModal(null)} onDone={onFolderDone} />}
+    {playerManage && (
+      <ManageDialog
+        key={`${playerManage.project.id}-${playerManage.run.id}-${playerManage.action}`}
+        target={playerManage}
+        projects={projects}
+        onClose={() => setPlayerManage(null)}
+        onDone={handlePlayerManageDone}
+        onNotify={showToast}
+      />
+    )}
     <Toast toast={toast} />
   </>;
 }

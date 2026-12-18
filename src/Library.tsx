@@ -1,27 +1,18 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import './library.css';
-import { Icon, type IconName } from './icons.tsx';
+import { Icon } from './icons.tsx';
 import Sidebar from './Sidebar.tsx';
+import {
+  formatRecordingDate as date,
+  ManageDialog,
+  RecordingDropdown,
+  runImmediateRecordingAction,
+  type ManageTarget,
+  type RecordingAction,
+} from './RecordingManage.tsx';
 import type { LibraryTab } from './routes.ts';
 import type { AuthUser, Project, RunSummary } from './types';
 
-type RecordingDialogAction = 'share' | 'rename' | 'move' | 'delete' | 'purge';
-type RecordingAction = RecordingDialogAction | 'archive' | 'unarchive' | 'restore';
-
-interface ManageTarget {
-  project: Project;
-  run: RunSummary;
-  action: RecordingDialogAction;
-}
-
-type MenuItem =
-  | ['sep']
-  | [RecordingAction, string, IconName, boolean?, string?];
-
-const date = (value?: string) => {
-  if (!value || !Number.isFinite(Date.parse(value))) return 'Waktu tidak tersedia';
-  return new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
-};
 const length = (ms?: number) => {
   if (typeof ms !== 'number' || !Number.isFinite(ms)) return 'Durasi tidak tersedia';
   const seconds = Math.max(0, Math.round(ms / 1000));
@@ -51,30 +42,6 @@ interface RecordingCardProps {
 
 function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMenu, onAction }: RecordingCardProps) {
   const status = run.status === 'passed' ? 'Lulus' : run.status === 'failed' ? 'Gagal' : run.status === 'skipped' ? 'Dilewati' : 'Tidak diketahui';
-  const wrapRef = useRef<HTMLDivElement>(null);
-  const [openUp, setOpenUp] = useState(false);
-
-  useEffect(() => {
-    if (!menuOpen) return;
-    const rect = wrapRef.current?.getBoundingClientRect();
-    if (rect) setOpenUp(rect.bottom + 240 > window.innerHeight && rect.top > 240);
-    const onDown = (e: PointerEvent) => { if (!wrapRef.current?.contains(e.target as Node)) onCloseMenu(); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onCloseMenu(); };
-    document.addEventListener('pointerdown', onDown);
-    document.addEventListener('keydown', onKey);
-    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
-  }, [menuOpen, onCloseMenu]);
-
-  const items: MenuItem[] = run.deleted
-    ? [['restore', 'Pulihkan', 'restore'], ['sep'], ['purge', 'Hapus permanen', 'trash', true]]
-    : [
-        ['share', 'Bagikan', 'share', false, run.shareVisibility === 'public' ? 'Public' : undefined],
-        ['rename', 'Ubah nama', 'edit'],
-        ['move', 'Pindahkan ke folder', 'folder'],
-        [run.archivedAt ? 'unarchive' : 'archive', run.archivedAt ? 'Keluarkan dari arsip' : 'Arsipkan', 'archive'],
-        ['sep'],
-        ['delete', 'Hapus rekaman', 'trash', true],
-      ];
 
   return (
     <div className={`record-card${menuOpen ? ' menu-open' : ''}`}>
@@ -96,138 +63,15 @@ function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMe
           </div>
         </div>
       </button>
-      <div className="record-menu-wrap" ref={wrapRef}>
-        <button type="button" className={`record-manage${menuOpen ? ' open' : ''}`} aria-label={`Kelola rekaman ${run.title}`} aria-expanded={menuOpen} aria-haspopup="menu" title="Kelola rekaman" onClick={onToggleMenu}>⋯</button>
-        {menuOpen && <div className={`record-dropdown${openUp ? ' up' : ''}`} role="menu">
-          {items.map((item, i) => item[0] === 'sep'
-            ? <div key={`sep-${i}`} className="record-menu-sep" role="separator" />
-            : <button key={item[0]} type="button" role="menuitem" className={item[3] ? 'danger' : ''} onClick={() => onAction(project, run, item[0])}>
-                <Icon name={item[2]} size={15} />
-                <span>{item[1]}</span>
-                {item[4] && <small className="record-menu-tag">{item[4]}</small>}
-              </button>)}
-        </div>}
-      </div>
+      <RecordingDropdown
+        project={project}
+        run={run}
+        open={menuOpen}
+        onToggle={onToggleMenu}
+        onClose={onCloseMenu}
+        onAction={onAction}
+      />
     </div>
-  );
-}
-
-interface ManageDialogProps {
-  target: ManageTarget;
-  projects: Project[];
-  onClose: () => void;
-  onDone: () => Promise<void>;
-  onNotify?: (text: string, tone?: 'ok' | 'error') => void;
-}
-
-function ManageDialog({ target, projects, onClose, onDone, onNotify }: ManageDialogProps) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const action = target.action;
-  const [title, setTitle] = useState(target.run.title);
-  const [destination, setDestination] = useState('');
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const [visibility, setVisibility] = useState<'public' | 'private'>(target.run.shareVisibility || 'private');
-  const [shareLink, setShareLink] = useState('');
-  const [copied, setCopied] = useState(false);
-  const [expiresIn, setExpiresIn] = useState('7d');
-
-  useEffect(() => { ref.current?.showModal(); }, []);
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    setPending(true);
-    setError('');
-    try {
-      const sentAction = action === 'share' ? `share-${visibility}` : action;
-      const response = await fetch('/api/replay/recordings/action', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: sentAction,
-          projectId: target.project.id,
-          runId: target.run.id,
-          title,
-          destinationId: destination,
-          expiresIn,
-        }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw Error(result.error || 'Aksi gagal.');
-      await onDone();
-      if (action === 'share' && result.link) {
-        setShareLink(result.link);
-        setVisibility('public');
-        onNotify?.('Tautan publik dibuat.');
-      } else {
-        const msg: Record<string, string> = {
-          'share-private': 'Akses publik dicabut.',
-          rename: 'Nama rekaman diperbarui.',
-          move: 'Rekaman dipindahkan.',
-          delete: 'Rekaman dihapus permanen.',
-          purge: 'Rekaman dihapus permanen.',
-        };
-        if (msg[sentAction]) onNotify?.(msg[sentAction]);
-        onClose();
-      }
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Aksi gagal.');
-    } finally {
-      setPending(false);
-    }
-  }
-
-  const labels: Record<RecordingDialogAction, string> = {
-    share: 'Bagikan rekaman',
-    rename: 'Ubah nama',
-    move: 'Pindahkan ke folder',
-    delete: 'Hapus rekaman',
-    purge: 'Hapus permanen',
-  };
-
-  return (
-    <dialog ref={ref} className="manage-dialog" onClose={onClose} onCancel={onClose} aria-label={labels[action]}>
-      <div className="dialog-head">
-        <div><span className="eyebrow">{labels[action]}</span><h2>{target.run.title}</h2></div>
-        <button className="icon-button" onClick={onClose} aria-label="Tutup">×</button>
-      </div>
-      <div className="dialog-body">
-        <form onSubmit={submit} className="manage-form">
-          {action === 'share' && <>
-            <p>Pilih siapa yang dapat membuka rekaman ini.</p>
-            <div className="share-choices">
-              <label>
-                <input type="radio" name="visibility" value="private" checked={visibility === 'private'} onChange={() => { setVisibility('private'); setShareLink(''); }} />
-                <span><strong>Private</strong><small>Hanya tersedia di Replay lokal Anda. Tautan publik sebelumnya dinonaktifkan.</small></span>
-              </label>
-              <label>
-                <input type="radio" name="visibility" value="public" checked={visibility === 'public'} onChange={() => { setVisibility('public'); setShareLink(''); }} />
-                <span><strong>Public</strong><small>Siapa pun yang memiliki tautan dapat melihat rekaman dan detail aktivitas.</small></span>
-              </label>
-            </div>
-            {target.run.shareVisibility === 'public' && !shareLink && (
-              <p className="share-active-info">
-                Tautan publik aktif · {target.run.shareExpiresAt ? `kedaluwarsa ${date(target.run.shareExpiresAt)}` : 'tanpa kedaluwarsa'}
-              </p>
-            )}
-            {visibility === 'public' && !shareLink && <label>Masa berlaku<select value={expiresIn} onChange={e => setExpiresIn(e.target.value)}><option value="1d">1 hari</option><option value="7d">7 hari</option><option value="30d">30 hari</option><option value="never">Tanpa kedaluwarsa</option></select></label>}
-            {visibility === 'public' && !shareLink && <p>Tautan baru menggantikan tautan publik sebelumnya dan tetap aktif selama Replay berjalan.</p>}
-            {shareLink && <div className="share-link"><label htmlFor="share-public-url">Tautan publik</label><div className="share-link-row"><input id="share-public-url" readOnly value={shareLink} onFocus={e => e.target.select()} /><div className="share-link-actions"><button type="button" className="button secondary" onClick={async () => { try { await navigator.clipboard.writeText(shareLink); setCopied(true); onNotify?.('Tautan disalin.'); } catch { setCopied(false); } }}>{copied ? 'Tersalin' : 'Salin tautan'}</button></div></div></div>}
-          </>}
-          {action === 'rename' && <label>Nama rekaman<input autoFocus value={title} maxLength={200} required onChange={e => setTitle(e.target.value)} /></label>}
-          {action === 'move' && <label>Folder tujuan<select required value={destination} onChange={e => setDestination(e.target.value)}><option value="">Pilih folder tujuan</option>{projects.filter(p => p.id !== target.project.id).map(p => <option key={p.id} value={p.id}>{p.path ? `${p.name} — ${p.path}` : p.name}</option>)}</select>{projects.length < 2 && <small>Belum ada folder proyek lain.</small>}</label>}
-          {action === 'delete' && <p>Rekaman akan dihapus permanen dan tidak dapat dipulihkan.</p>}
-          {action === 'purge' && <p>Rekaman akan dihapus permanen dari tempat sampah.</p>}
-          {error && <p className="error" role="alert">{error}</p>}
-          <div className="manage-actions">
-            <button type="button" className="button secondary" onClick={onClose} disabled={pending}>{shareLink ? 'Tutup' : 'Batal'}</button>
-            <button className={`button ${(action === 'delete' || action === 'purge') ? 'danger-button' : 'primary'}`} disabled={pending || (action === 'move' && !destination)}>
-              {pending ? 'Menyimpan…' : action === 'delete' || action === 'purge' ? 'Hapus permanen' : action === 'share' && visibility === 'public' ? 'Buat tautan' : 'Simpan'}
-            </button>
-          </div>
-        </form>
-      </div>
-    </dialog>
   );
 }
 
@@ -329,21 +173,8 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
     setMenuKey(null);
     setActionError('');
     if (action === 'archive' || action === 'unarchive' || action === 'restore') {
-      try {
-        const res = await fetch('/api/replay/recordings/action', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ action, projectId: project.id, runId: run.id }),
-        });
-        const data = await res.json();
-        if (!res.ok) throw Error(data.error || 'Aksi gagal.');
-        await onRefresh();
-        onNotify?.(action === 'archive' ? 'Rekaman diarsipkan.' : action === 'unarchive' ? 'Rekaman dikeluarkan dari arsip.' : 'Rekaman dipulihkan.');
-      } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Aksi gagal.';
-        setActionError(msg);
-        onNotify?.(msg, 'error');
-      }
+      const err = await runImmediateRecordingAction(project, run, action, onRefresh, onNotify);
+      if (err) setActionError(err);
       return;
     }
     setTarget({ project, run, action });
