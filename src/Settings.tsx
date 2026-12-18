@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import './library.css';
+import './styles/admin.css';
 import { Icon } from './icons.tsx';
+import { PageTitle } from './TopBar.tsx';
 import type { AuthUser } from './types';
 
 type ApiScope = 'read' | 'write' | 'share';
@@ -122,125 +123,125 @@ export default function Settings({ user, onNotify }: SettingsProps) {
 
   function renderKeyRow(k: ApiKeyItem) {
     return (
-      <div className={`key-row${k.revokedAt ? ' revoked' : ''}`} key={k.id}>
-        <div className="key-info">
-          <strong>{k.name}</strong>
-          <code>{k.prefix}…</code>
-          <span className="key-meta">{k.scopes.map(s => SCOPE_LABEL[s]).join(' · ')}{k.lastUsedAt ? ` · dipakai ${new Date(k.lastUsedAt).toLocaleDateString('id-ID')}` : ' · belum dipakai'}</span>
-        </div>
-        {k.revokedAt
-          ? <span className="key-revoked">Dicabut</span>
-          : confirmRevokeId === k.id
-            ? <div className="key-confirm"><button type="button" className="button secondary" onClick={() => setConfirmRevokeId(null)}>Batal</button><button type="button" className="button danger-button" onClick={() => revoke(k.id)}>Ya, cabut</button></div>
-            : <button type="button" className="button secondary danger-text" onClick={() => setConfirmRevokeId(k.id)}>Cabut</button>}
-      </div>
+      <tr className={k.revokedAt ? 'adm-revoked' : ''} key={k.id}>
+        <td><strong>{k.name}</strong></td>
+        <td><code className="adm-code">{k.prefix}…</code></td>
+        <td>{k.scopes.map(s => SCOPE_LABEL[s]).join(' · ')}</td>
+        <td className="adm-dim">{k.lastUsedAt ? new Date(k.lastUsedAt).toLocaleDateString('id-ID') : 'Belum dipakai'}</td>
+        <td className="adm-actions">
+          {k.revokedAt
+            ? <span className="ui-badge ui-badge-bad">Dicabut</span>
+            : confirmRevokeId === k.id
+              ? <div className="adm-confirm"><button type="button" className="ui-btn" onClick={() => setConfirmRevokeId(null)}>Batal</button><button type="button" className="ui-btn ui-btn-danger ui-btn-primary" onClick={() => revoke(k.id)}>Ya, cabut</button></div>
+              : <button type="button" className="ui-btn ui-btn-ghost ui-btn-danger" onClick={() => setConfirmRevokeId(k.id)}>Cabut</button>}
+        </td>
+      </tr>
     );
   }
 
-  return <main className="library-main settings-main">
-    <div className="library-top">
-      <div>
-        <p className="library-kicker">Akun &amp; akses</p>
-        <h1>Profil &amp; pengaturan</h1>
-        <p className="library-subtitle">Kelola profil akun, kata sandi, dan API key untuk integrasi agent.</p>
-      </div>
-    </div>
+  const keyTable = (rows: ApiKeyItem[]) => (
+    <table className="ui-table adm-table">
+      <thead><tr><th>Nama</th><th>Prefix</th><th>Scope</th><th>Terakhir dipakai</th><th aria-label="Aksi" /></tr></thead>
+      <tbody>{rows.map(renderKeyRow)}</tbody>
+    </table>
+  );
 
-    <div className="settings-stack">
-      <section className="settings-card">
-        <div className="profile-card">
-          <div className="profile-avatar" aria-hidden="true">{initial}</div>
-          <div className="profile-meta">
+  return <main className="adm-page adm-narrow">
+    <PageTitle title="Pengaturan" subtitle="Profil, kata sandi, API key, dan penyimpanan Anda." />
+    <div className="adm-stack">
+      <section className="adm-card">
+        <div className="adm-profile">
+          <span className="ui-avatar ui-avatar-lg" aria-hidden="true">{initial}</span>
+          <div className="adm-profile-meta">
             <strong>{user?.email || 'Replay lokal'}</strong>
-            <small>{user?.role === 'admin' ? 'Administrator' : 'Pengguna'} · Sesi aktif 30 hari</small>
+            <small>Sesi aktif 30 hari</small>
           </div>
-          <span className="profile-status">Aktif</span>
+          <span className={`ui-badge ui-badge-nodot ${user?.role === 'admin' ? 'ui-badge-accent' : 'ui-badge-muted'}`}>{user?.role === 'admin' ? 'Administrator' : 'Pengguna'}</span>
+          <span className="ui-badge ui-badge-ok">Aktif</span>
         </div>
       </section>
 
-      <section className="settings-card">
-        <h2>Ubah kata sandi</h2>
-        <p>Perbarui kata sandi akun Anda. Sesi di perangkat lain akan otomatis keluar.</p>
-        <form className="password-form" onSubmit={updatePassword}>
-          <label>Kata sandi saat ini
-            <input type="password" required autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} />
+      <section className="adm-card">
+        <h2 className="adm-h2">Ubah kata sandi</h2>
+        <p className="adm-sub">Perbarui kata sandi akun Anda. Sesi di perangkat lain akan otomatis keluar.</p>
+        <form className="adm-form" onSubmit={updatePassword}>
+          <label className="adm-field"><span>Kata sandi saat ini</span>
+            <input className="ui-input" type="password" required autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} />
           </label>
-          <div className="password-grid">
-            <label>Kata sandi baru
-              <input type="password" required minLength={8} maxLength={200} autoComplete="new-password" placeholder="Minimal 8 karakter" value={newPassword} onChange={e => setNewPassword(e.target.value)} />
+          <div className="adm-grid-2">
+            <label className="adm-field"><span>Kata sandi baru</span>
+              <input className="ui-input" type="password" required minLength={8} maxLength={200} autoComplete="new-password" placeholder="Minimal 8 karakter" value={newPassword} onChange={e => setNewPassword(e.target.value)} />
             </label>
-            <label>Ulangi kata sandi baru
-              <input type="password" required minLength={8} maxLength={200} autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} />
+            <label className="adm-field"><span>Ulangi kata sandi baru</span>
+              <input className="ui-input" type="password" required minLength={8} maxLength={200} autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} />
             </label>
           </div>
-          {pwError && <p className="error" role="alert">{pwError}</p>}
-          <button className="button primary" disabled={pwPending}>{pwPending ? 'Menyimpan…' : 'Simpan kata sandi'}</button>
+          {pwError && <p className="ui-callout ui-callout-bad" role="alert">{pwError}</p>}
+          <div><button className="ui-btn ui-btn-primary" disabled={pwPending}>{pwPending ? 'Menyimpan…' : 'Simpan kata sandi'}</button></div>
         </form>
       </section>
 
-      <section className="settings-card">
-        <h2>API keys</h2>
-        <p>Digunakan agent atau skrip untuk mengakses Replay tanpa login. Key hanya ditampilkan sekali saat dibuat.</p>
-        <form className="key-form" onSubmit={create}>
-          <div className="key-input-row">
-            <input value={name} maxLength={80} required placeholder="Nama key (mis. laptop kantor, CI agent)" aria-label="Nama key" onChange={e => setName(e.target.value)} />
-            <button className="button primary" disabled={pending || !scopes.length}>{pending ? 'Membuat…' : 'Buat key'}</button>
+      <section className="adm-card">
+        <h2 className="adm-h2">API keys</h2>
+        <p className="adm-sub">Digunakan agent atau skrip untuk mengakses Replay tanpa login. Key hanya ditampilkan sekali saat dibuat.</p>
+        <form className="adm-form" onSubmit={create}>
+          <div className="adm-inline-row">
+            <input className="ui-input" value={name} maxLength={80} required placeholder="Nama key (mis. laptop kantor, CI agent)" aria-label="Nama key" onChange={e => setName(e.target.value)} />
+            <button className="ui-btn ui-btn-primary" disabled={pending || !scopes.length}>{pending ? 'Membuat…' : 'Buat key'}</button>
           </div>
-          <div className="scope-row" role="group" aria-label="Scope">
-            {(Object.entries(SCOPE_LABEL) as [ApiScope, string][]).map(([v, l]) => <label key={v} className="scope-check"><input type="checkbox" checked={scopes.includes(v)} onChange={e => setScopes(s => e.target.checked ? [...s, v] : s.filter(x => x !== v))} /><span>{l}</span></label>)}
+          <div className="adm-scopes" role="group" aria-label="Scope">
+            {(Object.entries(SCOPE_LABEL) as [ApiScope, string][]).map(([v, l]) => <label key={v} className="adm-check"><input type="checkbox" checked={scopes.includes(v)} onChange={e => setScopes(s => e.target.checked ? [...s, v] : s.filter(x => x !== v))} /><span>{l}</span></label>)}
           </div>
-          {error && <p className="error" role="alert">{error}</p>}
+          {error && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
         </form>
-        {created && <div className="share-link key-created">
+        {created && <div className="adm-created">
           <label htmlFor="settings-created-key">Key baru — salin sekarang</label>
-          <div className="share-link-row">
-            <input id="settings-created-key" readOnly value={created} onFocus={e => e.target.select()} />
-            <div className="share-link-actions">
-              <button type="button" className="button secondary" onClick={async () => { try { await navigator.clipboard.writeText(created); setCopied(true); onNotify?.('API key disalin.'); } catch { setCopied(false); } }}>{copied ? 'Tersalin' : 'Salin'}</button>
-            </div>
+          <div className="adm-inline-row">
+            <input id="settings-created-key" className="ui-input adm-mono" readOnly value={created} onFocus={e => e.target.select()} />
+            <button type="button" className="ui-btn" onClick={async () => { try { await navigator.clipboard.writeText(created); setCopied(true); onNotify?.('API key disalin.'); } catch { setCopied(false); } }}><Icon name={copied ? 'check' : 'copy'} size={14} />{copied ? 'Tersalin' : 'Salin'}</button>
           </div>
         </div>}
-        <div className="key-list">
-          {keys === null ? <p className="hint">Memuat…</p> : keys.length === 0 ? <p className="hint">Belum ada API key.</p> : <>
+        <div className="adm-keys">
+          {keys === null ? <p className="adm-muted">Memuat…</p> : keys.length === 0 ? <p className="adm-muted">Belum ada API key.</p> : <>
             {activeKeys.length > 0
-              ? activeKeys.map(renderKeyRow)
-              : <p className="hint">Tidak ada API key aktif.</p>}
+              ? keyTable(activeKeys)
+              : <p className="adm-muted">Tidak ada API key aktif.</p>}
             {revokedKeys.length > 0 && (
-              <div className="key-revoked-group">
+              <div className="adm-revoked-group">
                 <button
                   type="button"
-                  className="key-revoked-toggle"
+                  className="adm-revoked-toggle"
                   aria-expanded={showRevoked}
                   onClick={() => setShowRevoked(v => !v)}
                 >
                   <span>Key dicabut ({revokedKeys.length})</span>
                   <Icon name="chevron" size={15} />
                 </button>
-                {showRevoked && <div className="key-revoked-list">{revokedKeys.map(renderKeyRow)}</div>}
+                {showRevoked && keyTable(revokedKeys)}
               </div>
             )}
           </>}
         </div>
       </section>
 
-      <section className="settings-card">
-        <h2>Penyimpanan</h2>
-        <p>Total pemakaian rekaman saat ini dibandingkan batas gratis Cloudflare R2 (10 GB).</p>
-        {storage === null ? <p className="hint">Menghitung ukuran penyimpanan…</p> : (() => {
+      <section className="adm-card">
+        <h2 className="adm-h2">Penyimpanan</h2>
+        <p className="adm-sub">Total pemakaian rekaman saat ini dibandingkan batas gratis Cloudflare R2 (10 GB).</p>
+        {storage === null ? <p className="adm-muted">Menghitung ukuran penyimpanan…</p> : (() => {
           const pct = Math.min(100, (storage.totalBytes / storage.limitBytes) * 100);
           return <>
-            <div className="storage-summary">
+            <div className="adm-storage-sum">
               <div>
                 <strong>{formatBytes(storage.totalBytes)}</strong>
                 <span> dari {formatBytes(storage.limitBytes)}</span>
               </div>
               <small>{storage.recordingCount} rekaman aktif{storage.trashCount > 0 ? ` · ${storage.trashCount} di tempat sampah (${formatBytes(storage.trashBytes)})` : ''}</small>
             </div>
-            <div className="storage-bar" role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
+            <div className="adm-bar" role="progressbar" aria-label="Pemakaian penyimpanan" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
               <div style={{ width: `${Math.max(pct, storage.totalBytes > 0 ? 1.5 : 0)}%` }} />
             </div>
-            {storage.projects.length > 0 && <div className="storage-list">
-              {storage.projects.map(p => <div key={p.id} className="storage-row">
+            {storage.projects.length > 0 && <div className="adm-storage-list">
+              {storage.projects.map(p => <div key={p.id} className="adm-storage-row">
                 <span>{p.name}</span>
                 <small>{p.count} rekaman · {formatBytes(p.bytes)}</small>
               </div>)}

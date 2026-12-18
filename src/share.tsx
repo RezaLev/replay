@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import './style.css';
+import './styles/index.css';
+import './styles/shell.css';
+import './styles/player.css';
+import './styles/auth.css';
 import Player from './Player.tsx';
 import { playerHeading } from './utils.tsx';
 import type { ReplayEvent } from './types';
@@ -28,8 +31,8 @@ function ShareApp() {
       .catch(e => setError(e instanceof Error ? e.message : 'Rekaman tidak tersedia.'));
   }, [token]);
 
-  if (error) return <main className="share-state"><div className="share-card"><span className="share-card-icon">▶</span><h1>Rekaman tidak tersedia</h1><p>{error}</p><small>Tautan mungkin sudah dicabut, kedaluwarsa, atau salah ketik.</small></div></main>;
-  if (!data) return <main className="share-state"><div className="share-card"><span className="spinner" /><p>Memuat rekaman…</p></div></main>;
+  if (error) return <main className="share-state"><div className="share-card" role="alert"><span className="share-card-icon" aria-hidden="true">▶</span><h1>Rekaman tidak tersedia</h1><p>{error}</p><small>Tautan mungkin sudah dicabut, kedaluwarsa, atau salah ketik.</small></div></main>;
+  if (!data) return <main className="share-state"><div className="share-card" role="status" aria-live="polite"><span className="spinner" /><p>Memuat rekaman…</p></div></main>;
 
   const heading = playerHeading(data.title, data.projectName);
   return <Player

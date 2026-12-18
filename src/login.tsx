@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import './style.css';
+import './styles/index.css';
+import './styles/shell.css';
+import './styles/auth.css';
 import type { RegistrationMode } from './types';
 
 type AuthView = 'login' | 'register' | 'forgot' | 'activate' | 'reset';
@@ -203,10 +205,12 @@ function Login() {
 
   if (status === 'loading') {
     return (
-      <div className="auth-wrap">
-        <div className="auth-card">
-          <span className="spinner" />
-        </div>
+      <div className="auth-split">
+        <main className="auth-main">
+          <div className="auth-form" aria-busy="true">
+            <span className="spinner" role="status" aria-label="Memuat" />
+          </div>
+        </main>
       </div>
     );
   }
@@ -238,152 +242,177 @@ function Login() {
             ? 'Masukkan kata sandi baru minimal 8 karakter.'
             : 'Masukkan email dan kata sandi Anda.';
 
+  const submitLabel = pending
+    ? 'Memproses…'
+    : setup
+      ? 'Buat akun'
+      : view === 'register'
+        ? 'Daftar & kirim aktivasi'
+        : view === 'forgot'
+          ? 'Kirim tautan reset'
+          : view === 'reset'
+            ? 'Simpan kata sandi baru'
+            : 'Masuk';
+
+  const messages = (
+    <div className="auth-msgs" aria-live="polite">
+      {error && (
+        <p className="ui-callout ui-callout-bad" role="alert">
+          {error}
+        </p>
+      )}
+      {info && (
+        <p className="ui-callout ui-callout-ok" role="status">
+          {info}
+        </p>
+      )}
+    </div>
+  );
+
   return (
-    <div className="auth-wrap">
-      <form className="auth-card" onSubmit={submitAuth}>
-        <div className="auth-brand">
-          <span className="brandmark">▶</span>
-          <strong>Replay</strong>
-        </div>
-
-        {!setup && (view === 'login' || view === 'register') && canSelfRegister && (
-          <div className="auth-tabs" role="tablist">
-            <button
-              type="button"
-              role="tab"
-              className={`auth-tab${view === 'login' ? ' active' : ''}`}
-              aria-selected={view === 'login'}
-              onClick={() => switchView('login')}
-            >
-              Masuk
-            </button>
-            <button
-              type="button"
-              role="tab"
-              className={`auth-tab${view === 'register' ? ' active' : ''}`}
-              aria-selected={view === 'register'}
-              onClick={() => switchView('register')}
-            >
-              Daftar
-            </button>
+    <div className="auth-split">
+      <main className="auth-main">
+        <form className="auth-form" onSubmit={submitAuth}>
+          <div className="auth-brand">
+            <span className="auth-logo" aria-hidden="true">▶</span>
+            <strong>Replay</strong>
           </div>
-        )}
 
-        <h1>{heading}</h1>
-        <p className="auth-sub">{subtitle}</p>
+          <h1>{heading}</h1>
+          <p className="auth-sub">{subtitle}</p>
 
-        {view === 'activate' ? (
-          <>
-            {pending && <span className="spinner" />}
-            {info && <p className="auth-info" role="status">{info}</p>}
-            {error && <p className="error" role="alert">{error}</p>}
-            {!pending && (
-              <button type="button" className="button primary auth-submit" onClick={() => switchView('login')}>
-                {activateOk ? 'Masuk sekarang' : 'Kembali ke login'}
+          {!setup && (view === 'login' || view === 'register') && canSelfRegister && (
+            <div className="ui-seg auth-seg" role="tablist" aria-label="Masuk atau daftar">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'login'}
+                onClick={() => switchView('login')}
+              >
+                Masuk
               </button>
-            )}
-          </>
-        ) : view === 'reset' && resetOk ? (
-          <>
-            {info && <p className="auth-info" role="status">{info}</p>}
-            <button type="button" className="button primary auth-submit" onClick={() => switchView('login')}>
-              Masuk dengan kata sandi baru
-            </button>
-          </>
-        ) : (
-          <>
-            {view !== 'reset' && (
-              <label>
-                Email
-                <input
-                  type="email"
-                  required
-                  autoFocus
-                  autoComplete="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                />
-              </label>
-            )}
-
-            {view !== 'forgot' && (
-              <label>
-                {view === 'reset' ? 'Kata sandi baru' : 'Kata sandi'}
-                <input
-                  type="password"
-                  required
-                  minLength={view === 'login' ? 1 : 8}
-                  maxLength={200}
-                  autoComplete={view === 'login' ? 'current-password' : 'new-password'}
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                />
-              </label>
-            )}
-
-            {(view === 'register' || view === 'reset') && (
-              <label>
-                Ulangi kata sandi
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  maxLength={200}
-                  autoComplete="new-password"
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                />
-              </label>
-            )}
-
-            {error && (
-              <p className="error" role="alert">
-                {error}
-              </p>
-            )}
-            {info && (
-              <p className="auth-info" role="status">
-                {info}
-              </p>
-            )}
-
-            <button className="button primary auth-submit" disabled={pending}>
-              {pending
-                ? 'Memproses…'
-                : setup
-                  ? 'Buat akun'
-                  : view === 'register'
-                    ? 'Daftar & kirim aktivasi'
-                    : view === 'forgot'
-                      ? 'Kirim tautan reset'
-                      : view === 'reset'
-                        ? 'Simpan kata sandi baru'
-                        : 'Masuk'}
-            </button>
-
-            {showResend && email.trim() && (
-              <button type="button" className="button secondary auth-secondary" disabled={pending} onClick={resendActivation}>
-                Kirim ulang email aktivasi
+              <button
+                type="button"
+                role="tab"
+                aria-selected={view === 'register'}
+                onClick={() => switchView('register')}
+              >
+                Daftar
               </button>
-            )}
+            </div>
+          )}
 
-            {!setup && (
-              <div className="auth-links">
-                {view === 'login' && (
-                  <button type="button" className="auth-link-btn" onClick={() => switchView('forgot')}>
-                    Lupa kata sandi?
-                  </button>
-                )}
-                {(view === 'forgot' || view === 'reset') && (
+          {view === 'activate' ? (
+            <>
+              {pending && <span className="spinner" role="status" aria-label="Memverifikasi" />}
+              {messages}
+              {!pending && (
+                <button type="button" className="ui-btn ui-btn-primary auth-submit" onClick={() => switchView('login')}>
+                  {activateOk ? 'Masuk sekarang' : 'Kembali ke login'}
+                </button>
+              )}
+            </>
+          ) : view === 'reset' && resetOk ? (
+            <>
+              {messages}
+              <button type="button" className="ui-btn ui-btn-primary auth-submit" onClick={() => switchView('login')}>
+                Masuk dengan kata sandi baru
+              </button>
+            </>
+          ) : (
+            <>
+              {view !== 'reset' && (
+                <div className="auth-field">
+                  <label htmlFor="auth-email">Email</label>
+                  <input
+                    id="auth-email"
+                    className="ui-input ui-input-lg"
+                    type="email"
+                    required
+                    autoFocus
+                    autoComplete="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                  />
+                </div>
+              )}
+
+              {view !== 'forgot' && (
+                <div className="auth-field auth-field-link">
+                  <div className="auth-label-row">
+                    <label htmlFor="auth-password">{view === 'reset' ? 'Kata sandi baru' : 'Kata sandi'}</label>
+                  </div>
+                  <input
+                    id="auth-password"
+                    className="ui-input ui-input-lg"
+                    type="password"
+                    required
+                    minLength={view === 'login' ? 1 : 8}
+                    maxLength={200}
+                    autoComplete={view === 'login' ? 'current-password' : 'new-password'}
+                    value={password}
+                    onChange={(e) => setPassword(e.target.value)}
+                  />
+                  {view === 'login' && !setup && (
+                    <button type="button" className="auth-link-btn auth-forgot" onClick={() => switchView('forgot')}>
+                      Lupa kata sandi?
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {(view === 'register' || view === 'reset') && (
+                <div className="auth-field">
+                  <label htmlFor="auth-confirm">Ulangi kata sandi</label>
+                  <input
+                    id="auth-confirm"
+                    className="ui-input ui-input-lg"
+                    type="password"
+                    required
+                    minLength={8}
+                    maxLength={200}
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                  />
+                </div>
+              )}
+
+              {messages}
+
+              <button className="ui-btn ui-btn-primary auth-submit" disabled={pending}>
+                {submitLabel}
+              </button>
+
+              {showResend && email.trim() && (
+                <button type="button" className="ui-btn auth-submit" disabled={pending} onClick={resendActivation}>
+                  Kirim ulang email aktivasi
+                </button>
+              )}
+
+              {!setup && (view === 'forgot' || view === 'reset') && (
+                <div className="auth-links">
                   <button type="button" className="auth-link-btn" onClick={() => switchView('login')}>
                     Kembali ke halaman masuk
                   </button>
-                )}
-              </div>
-            )}
-          </>
-        )}
-      </form>
+                </div>
+              )}
+            </>
+          )}
+        </form>
+      </main>
+
+      <aside className="auth-aside" aria-hidden="true">
+        <div className="auth-aside-inner">
+          <h2>Setiap test gagal, lengkap dengan video, network, dan console.</h2>
+          <p>Rekam pengujian Playwright, lihat langkah mana yang gagal, lalu bagikan ke tim dalam satu tautan.</p>
+          <ul className="auth-preview">
+            <li><span className="ui-badge ui-badge-ok">Lulus</span><span className="auth-preview-title">Alur lengkap admin kelola user</span><span className="auth-preview-time">0:03</span></li>
+            <li><span className="ui-badge ui-badge-bad">Gagal</span><span className="auth-preview-title">Registrasi di luar allowlist</span><span className="auth-preview-time">0:11</span></li>
+            <li><span className="ui-badge ui-badge-ok">Lulus</span><span className="auth-preview-title">Tap kartu RFID dan sinkron saldo</span><span className="auth-preview-time">1:24</span></li>
+          </ul>
+        </div>
+      </aside>
     </div>
   );
 }

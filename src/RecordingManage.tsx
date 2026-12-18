@@ -109,8 +109,8 @@ export function RecordingDropdown({
   const items = getRecordingMenuItems(run);
   const wrapClass = variant === 'header' ? 'heading-menu-wrap' : 'record-menu-wrap';
   const btnClass = variant === 'header'
-    ? `library-icon-btn heading-menu-btn${open ? ' active' : ''}`
-    : `record-manage${open ? ' open' : ''}`;
+    ? `ui-btn ui-btn-icon library-icon-btn heading-menu-btn${open ? ' active' : ''}`
+    : `ui-btn ui-btn-ghost ui-btn-icon record-manage${open ? ' open' : ''}`;
 
   return (
     <div className={wrapClass} ref={wrapRef}>
@@ -123,18 +123,18 @@ export function RecordingDropdown({
         title="Kelola rekaman"
         onClick={onToggle}
       >
-        ⋯
+        <Icon name="more" size={16} />
       </button>
       {open && (
-        <div className={`record-dropdown${openUp ? ' up' : ''}`} role="menu">
+        <div className={`record-dropdown ui-menu${openUp ? ' up' : ''}`} role="menu">
           {items.map((item, i) => item[0] === 'sep'
-            ? <div key={`sep-${i}`} className="record-menu-sep" role="separator" />
+            ? <div key={`sep-${i}`} className="ui-menu-sep" role="separator" />
             : (
               <button
                 key={item[0]}
                 type="button"
                 role="menuitem"
-                className={item[3] ? 'danger' : ''}
+                className={item[3] ? 'danger ui-danger' : ''}
                 onClick={() => onAction(project, run, item[0])}
               >
                 <Icon name={item[2]} size={15} />
@@ -228,18 +228,18 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
   };
 
   return (
-    <dialog ref={ref} className="manage-dialog" onClose={onClose} onCancel={onClose} aria-label={labels[action]}>
-      <form onSubmit={submit} className="manage-form">
-      <div className="dialog-head">
-        <div><span className="eyebrow">{labels[action]}</span><h2>{target.run.title}</h2></div>
-        <button type="button" className="icon-button" onClick={onClose} aria-label="Tutup"><Icon name="close" size={16} /></button>
-      </div>
-      <div className="dialog-body">
+    <dialog ref={ref} className="ui-dialog" onClose={onClose} onCancel={onClose} aria-label={labels[action]}>
+      <form onSubmit={submit}>
+        <div className="ui-dialog-head">
+          <div><span className="ui-dialog-eyebrow">{labels[action]}</span><h2 title={target.run.title}>{target.run.title}</h2></div>
+          <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon" onClick={onClose} aria-label="Tutup"><Icon name="close" size={16} /></button>
+        </div>
+        <div className="ui-dialog-body">
           {action === 'share' && <>
             <ShareUsersBox projectId={target.project.id} runId={target.run.id} onNotify={onNotify} />
-            <div className="share-divider" />
-            <p><strong>Tautan publik (opsional)</strong></p>
-            <div className="share-choices">
+            <div className="ui-dialog-divider" />
+            <p className="ui-dialog-text"><strong>Tautan publik (opsional)</strong></p>
+            <div className="lib-choices">
               <label>
                 <input type="radio" name="visibility" value="private" checked={visibility === 'private'} onChange={() => { setVisibility('private'); setShareLink(''); }} />
                 <span><strong>Tanpa tautan publik</strong><small>Hanya pemilik, penerima share private di atas, dan admin yang dapat melihat rekaman.</small></span>
@@ -250,30 +250,30 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
               </label>
             </div>
             {target.run.shareVisibility === 'public' && !shareLink && (
-              <p className="share-active-info">
+              <p className="ui-callout">
                 Tautan publik aktif · {target.run.shareExpiresAt ? `kedaluwarsa ${formatRecordingDate(target.run.shareExpiresAt)}` : 'tanpa kedaluwarsa'}
               </p>
             )}
-            {visibility === 'public' && !shareLink && <label>Masa berlaku<select value={expiresIn} onChange={e => setExpiresIn(e.target.value)}><option value="1d">1 hari</option><option value="7d">7 hari</option><option value="30d">30 hari</option><option value="never">Tanpa kedaluwarsa</option></select></label>}
-            {visibility === 'public' && !shareLink && <p>Tautan baru menggantikan tautan publik sebelumnya dan tetap aktif selama Replay berjalan.</p>}
-            {shareLink && <div className="share-link"><label htmlFor="share-public-url">Tautan publik</label><div className="share-link-row"><input id="share-public-url" readOnly value={shareLink} onFocus={e => e.target.select()} /><div className="share-link-actions"><button type="button" className="button secondary" onClick={async () => { try { await navigator.clipboard.writeText(shareLink); setCopied(true); onNotify?.('Tautan disalin.'); } catch { setCopied(false); } }}>{copied ? 'Tersalin' : 'Salin tautan'}</button></div></div></div>}
+            {visibility === 'public' && !shareLink && <label className="ui-field"><span>Masa berlaku</span><select className="ui-input" value={expiresIn} onChange={e => setExpiresIn(e.target.value)}><option value="1d">1 hari</option><option value="7d">7 hari</option><option value="30d">30 hari</option><option value="never">Tanpa kedaluwarsa</option></select></label>}
+            {visibility === 'public' && !shareLink && <p className="ui-dialog-text">Tautan baru menggantikan tautan publik sebelumnya dan tetap aktif selama Replay berjalan.</p>}
+            {shareLink && <div className="ui-field"><label htmlFor="share-public-url">Tautan publik</label><div className="lib-link-row"><input id="share-public-url" className="ui-input" readOnly value={shareLink} onFocus={e => e.target.select()} /><button type="button" className="ui-btn" onClick={async () => { try { await navigator.clipboard.writeText(shareLink); setCopied(true); onNotify?.('Tautan disalin.'); } catch { setCopied(false); } }}>{copied ? 'Tersalin' : 'Salin tautan'}</button></div></div>}
           </>}
-          {action === 'rename' && <label>Nama rekaman<input autoFocus value={title} maxLength={200} required onChange={e => setTitle(e.target.value)} /></label>}
+          {action === 'rename' && <label className="ui-field"><span>Nama rekaman</span><input className="ui-input" autoFocus value={title} maxLength={200} required onChange={e => setTitle(e.target.value)} /></label>}
           {action === 'move' && (() => {
             const ownedTargets = projects.filter(p => p.id !== target.project.id && p.access !== 'shared' && p.access !== 'admin');
-            return <label>Folder tujuan<select required value={destination} onChange={e => setDestination(e.target.value)}><option value="">Pilih folder tujuan</option>{ownedTargets.map(p => <option key={p.id} value={p.id}>{p.path ? `${p.name} — ${p.path}` : p.name}</option>)}</select>{ownedTargets.length === 0 && <small>Belum ada folder milik sendiri lain.</small>}</label>;
+            return <label className="ui-field"><span>Folder tujuan</span><select className="ui-input" required value={destination} onChange={e => setDestination(e.target.value)}><option value="">Pilih folder tujuan</option>{ownedTargets.map(p => <option key={p.id} value={p.id}>{p.path ? `${p.name} — ${p.path}` : p.name}</option>)}</select>{ownedTargets.length === 0 && <small>Belum ada folder milik sendiri lain.</small>}</label>;
           })()}
-          {action === 'delete' && <p>Rekaman akan dihapus permanen dan tidak dapat dipulihkan.</p>}
-          {action === 'purge' && <p>Rekaman akan dihapus permanen dari tempat sampah.</p>}
-          {error && <p className="error" role="alert">{error}</p>}
-          </div>
-          <div className="dialog-foot">
-            <button type="button" className="button secondary" onClick={onClose} disabled={pending}>{shareLink ? 'Tutup' : 'Batal'}</button>
-            <button className={`button ${(action === 'delete' || action === 'purge') ? 'danger-button' : 'primary'}`} disabled={pending || (action === 'move' && !destination)}>
-              {pending ? 'Menyimpan…' : action === 'delete' || action === 'purge' ? 'Hapus permanen' : action === 'share' && visibility === 'public' ? 'Buat tautan' : 'Simpan'}
-            </button>
-          </div>
-        </form>
+          {action === 'delete' && <p className="ui-dialog-text">Rekaman akan dihapus permanen dan tidak dapat dipulihkan.</p>}
+          {action === 'purge' && <p className="ui-dialog-text">Rekaman akan dihapus permanen dari tempat sampah.</p>}
+          {error && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
+        </div>
+        <div className="ui-dialog-foot">
+          <button type="button" className="ui-btn" onClick={onClose} disabled={pending}>{shareLink ? 'Tutup' : 'Batal'}</button>
+          <button className={`ui-btn ui-btn-primary${(action === 'delete' || action === 'purge') ? ' ui-btn-danger' : ''}`} disabled={pending || (action === 'move' && !destination)}>
+            {pending ? 'Menyimpan…' : action === 'delete' || action === 'purge' ? 'Hapus permanen' : action === 'share' && visibility === 'public' ? 'Buat tautan' : 'Simpan'}
+          </button>
+        </div>
+      </form>
     </dialog>
   );
 }

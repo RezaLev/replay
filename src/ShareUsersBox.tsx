@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import './styles/admin.css';
 
 interface ShareUserItem {
   id: string;
@@ -84,6 +85,7 @@ export default function ShareUsersBox({ projectId, runId, onNotify }: ShareUsers
       </div>
       <div className="private-share-input">
         <input
+          className="ui-input"
           type="email"
           value={email}
           placeholder="Email pengguna (mis. qa@venturo.id)"
@@ -96,23 +98,24 @@ export default function ShareUsersBox({ projectId, runId, onNotify }: ShareUsers
             }
           }}
         />
-        <button type="button" className="button secondary" disabled={pending || !email.trim()} onClick={addShare}>
+        <button type="button" className="ui-btn" disabled={pending || !email.trim()} onClick={addShare}>
           {pending ? 'Menambah…' : 'Bagikan'}
         </button>
       </div>
-      {error && <p className="error" role="alert">{error}</p>}
+      {error && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
       <div className="private-share-list">
         {items === null ? (
-          <p className="hint">Memuat daftar penerima…</p>
+          <p className="private-share-empty">Memuat daftar penerima…</p>
         ) : items.length === 0 ? (
-          <p className="hint">Belum dibagikan ke pengguna lain.</p>
+          <p className="private-share-empty">Belum dibagikan ke pengguna lain.</p>
         ) : (
           items.map((item) => (
             <div key={item.id} className="private-share-row">
-              <span>{item.email}</span>
+              <span className="ui-avatar" aria-hidden="true">{item.email.slice(0, 1)}</span>
+              <span className="private-share-email">{item.email}</span>
               <button
                 type="button"
-                className="button secondary danger-text"
+                className="ui-btn ui-btn-ghost ui-btn-danger"
                 disabled={revokingId === item.id}
                 onClick={() => removeShare(item.id)}
               >

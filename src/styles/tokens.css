@@ -1,0 +1,116 @@
+/* Design tokens: shadcn/ui new-york v4, neutral base (see design/SHADCN_DIRECTION.md). Do not redefine in page files. */
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/geist-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Geist";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/geist-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/geist-mono-latin-ext-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+@font-face {
+  font-family: "Geist Mono";
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url("/fonts/geist-mono-latin-wght-normal.woff2") format("woff2-variations");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+:root {
+  /* ---- shadcn tokens (neutral base + violet theme primary) ---- */
+  --background: oklch(1 0 0);
+  --foreground: oklch(0.145 0 0);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.145 0 0);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.145 0 0);
+  --primary: oklch(0.541 0.281 293.009); /* shadcn violet */
+  --primary-foreground: oklch(0.969 0.016 293.756);
+  --secondary: oklch(0.97 0 0);
+  --secondary-foreground: oklch(0.205 0 0);
+  --muted: oklch(0.97 0 0);
+  --muted-foreground: oklch(0.556 0 0);
+  --accent: oklch(0.97 0 0); /* NB: shadcn "accent" = subtle hover/active grey, NOT a brand colour */
+  --accent-foreground: oklch(0.205 0 0);
+  --destructive: oklch(0.577 0.245 27.325);
+  --border: oklch(0.922 0 0);
+  --input: oklch(0.922 0 0);
+  --ring: oklch(0.702 0.183 293.541);
+  --radius: 0.625rem;
+  --sidebar: oklch(0.985 0 0);
+  --sidebar-foreground: oklch(0.145 0 0);
+  --sidebar-accent: oklch(0.97 0 0);
+  --sidebar-accent-foreground: oklch(0.205 0 0);
+  --sidebar-border: oklch(0.922 0 0);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --primary-soft: oklch(0.969 0.016 293.756); /* violet tint for selected states */
+  /* status (colour is used only for these) */
+  --success: oklch(0.627 0.17 149);
+  --warning: oklch(0.769 0.165 70);
+
+  /* ---- radii: sm = r-4, md = r-2, lg = r, xl = r+4 ---- */
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+
+  /* ---- shadows ---- */
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-sm: 0 1px 3px 0 rgb(0 0 0 / 0.1), 0 1px 2px -1px rgb(0 0 0 / 0.1);
+  --shadow-md: 0 4px 6px -1px rgb(0 0 0 / 0.1), 0 2px 4px -2px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1);
+  --shadow-pop: var(--shadow-md);
+  --shadow-sheet: none;
+  --focus: 0 0 0 3px color-mix(in oklch, var(--ring) 50%, transparent); /* focus ring (box-shadow) */
+
+  /* ---- legacy aliases (old names -> neutral values; prefer the shadcn names above) ---- */
+  --bg: var(--background);
+  --panel: var(--card);
+  --sunken: var(--muted);
+  --fill: var(--muted);
+  --fill-hover: oklch(0.94 0 0);
+  --pill: oklch(0.94 0 0);
+  --line: var(--border);
+  --line-2: var(--border);
+  --text: var(--foreground);
+  --text-2: oklch(0.45 0 0);
+  --text-3: var(--muted-foreground);
+  --stage: var(--muted);
+  --ok: oklch(0.527 0.154 150); /* text-safe green */
+  --ok-soft: color-mix(in oklch, var(--success) 12%, white);
+  --bad: var(--destructive);
+  --bad-soft: color-mix(in oklch, var(--destructive) 8%, white);
+  --warn: oklch(0.5 0.12 65); /* text-safe amber */
+  --warn-soft: color-mix(in oklch, var(--warning) 16%, white);
+
+  --r-sm: var(--radius-md);
+  --r: var(--radius-lg);
+  --r-lg: var(--radius-xl);
+  --r-xl: var(--radius-xl);
+  --r-panel: var(--radius-xl);
+  --r-pill: 999px;
+
+  --ease: ease;
+  --t: 150ms ease;
+
+  --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  color-scheme: light;
+}

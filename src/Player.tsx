@@ -1,6 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { stamp, sanitize, formatTime, clock, displayJson, Dialog, EyeIcon, NoteIcon } from './utils.tsx';
 import type { ReplayEvent } from './types';
+import TopBar from './TopBar.tsx';
+import { Icon } from './icons.tsx';
 
 export interface PlayerProps {
   title: string;
@@ -25,6 +27,8 @@ export interface PlayerProps {
 export default function Player({
   title,
   subtitle,
+  status,
+  projectPill,
   crumb = 'Rekaman',
   backLabel = 'Kembali ke perpustakaan',
   onBack = null,
@@ -60,11 +64,21 @@ export default function Player({
   const offset = (e: ReplayEvent) => Math.max(0, (stamp(e) - origin) / 1000);
   const noteMap = useMemo<Record<number, string>>(() => Object.fromEntries(Object.entries(annotations || {}).map(([k, v]) => [Number(k), v])), [annotations]);
 
+  const isErrorEvent = (e: ReplayEvent) => e.metode ? (e.status ?? 0) >= 400 : e.level === 'error';
+
   const seekStep = (i: number) => {
     const item = steps[i]; if (!item) return;
     const el = videoRef.current;
     if (el) { el.currentTime = Number.isFinite(el.duration) ? Math.min(offset(item), Math.max(0, el.duration - .1)) : offset(item); el.focus(); }
     history.replaceState(null, '', `#step=${i + 1}`);
+  };
+
+  // Step navigation shared by the [ ] shortcuts and the caption buttons.
+  const stepBy = (dir: 1 | -1) => {
+    const el = videoRef.current; if (!el) return;
+    let idx = -1; steps.forEach((s, i) => { if (offset(s) <= el.currentTime + .25) idx = i; });
+    const next = idx + dir;
+    if (next >= 0 && next < steps.length) seekStep(next);
   };
 
   const applyHash = () => {
@@ -78,6 +92,14 @@ export default function Player({
     }
   };
 
+  const seekTime = (sec: number) => {
+    const el = videoRef.current; if (!el) return;
+    const max = Number.isFinite(el.duration) ? Math.max(0, el.duration - .1) : Infinity;
+    el.currentTime = Math.max(0, Math.min(sec, max));
+    setNow(el.currentTime);
+    history.replaceState(null, '', `#t=${Math.round(el.currentTime)}`);
+  };
+
   const seek = (e: ReplayEvent) => {
     const el = videoRef.current; if (!el) return;
     el.currentTime = Number.isFinite(el.duration) ? Math.min(offset(e), Math.max(0, el.duration - .1)) : offset(e); el.focus();
@@ -86,10 +108,24 @@ export default function Player({
 
   let activeStep = -1;
   steps.forEach((e, i) => { if (offset(e) <= now + .25) activeStep = i; });
-  const isErrorEvent = (e: ReplayEvent) => e.metode ? (e.status ?? 0) >= 400 : e.level === 'error';
   const current = tab === 'network' ? network : consoleEntries;
   const errorCount = current.filter(isErrorEvent).length;
   const visible = current.filter(e => (!errorsOnly || isErrorEvent(e)) && JSON.stringify(e).toLowerCase().includes(query.toLowerCase()));
+
+  const lastOffset = events.length ? offset(events[events.length - 1]) : 0;
+  const total = duration && Number.isFinite(duration) && duration > 0 ? duration : Math.max(lastOffset, 1);
+  const pct = (sec: number) => `${Math.max(0, Math.min(100, (sec / total) * 100))}%`;
+  const errorMarks = useMemo(() => [...network, ...consoleEntries].filter(isErrorEvent), [network, consoleEntries]);
+  const stepHasError = useMemo(() => steps.map((s, i) => {
+    const from = stamp(s), to = i + 1 < steps.length ? stamp(steps[i + 1]) : Infinity;
+    return errorMarks.some(e => stamp(e) >= from && stamp(e) < to);
+  }), [steps, errorMarks]);
+  let nearest = -1;
+  if (videoSrc) { let best = Infinity; visible.forEach((e, i) => { const d = Math.abs(offset(e) - now); if (d < best) { best = d; nearest = i; } }); }
+  const onTrack = (e: React.MouseEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect(); if (!r.width) return;
+    seekTime(((e.clientX - r.left) / r.width) * total);
+  };
 
   async function saveNote(i: number) {
     if (!onAnnotate || noteSaving) return;
@@ -118,20 +154,55 @@ export default function Player({
       else if (e.key === 'ArrowRight') { e.preventDefault(); el.currentTime = clamp(el.currentTime + 5); }
       else if (e.key === '[' || e.key === ']') {
         e.preventDefault();
-        let idx = -1; steps.forEach((s, i) => { if (offset(s) <= el.currentTime + .25) idx = i; });
-        const next = e.key === ']' ? idx + 1 : idx - 1;
-        if (next >= 0 && next < steps.length) seekStep(next);
+        stepBy(e.key === ']' ? 1 : -1);
       }
     }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [steps, selected]);
 
+  const statusBadge = status === 'passed' ? <span className="ui-badge ui-badge-ok">Lulus</span> : status === 'failed' ? <span className="ui-badge ui-badge-bad">Gagal</span> : status === 'skipped' ? <span className="ui-badge ui-badge-muted">Dilewati</span> : null;
+  const consoleErrors = consoleEntries.filter(isErrorEvent).length;
+  const poster = (item: ReplayEvent) => { let path = item.url || item.message || item.pesan || 'Pesan console'; try { const u = new URL(path); path = u.pathname + u.search; } catch { } return path; };
+
   return <>
-    {topbar && <header className="top"><div className="brand"><span className="brandmark">▶</span><strong>Replay</strong><span className="divider" /><span className="muted">Ruang pengujian</span></div><div className="header-actions">{onBack && <button onClick={onBack} className="button secondary">← {backLabel}</button>}</div></header>}
-    <main className="player-main"><div className="heading"><div><div className="crumb">{crumb}</div><h1>{title}</h1><p className="subtitle">{subtitle}</p></div>{headingActions && <div className="heading-actions">{headingActions}</div>}</div>
-    <div className="workspace"><section className="recording"><div className="section-head"><div><h2>Rekaman</h2><p>Putar ulang dan periksa setiap langkah pengujian.</p></div></div><div className="video-wrap">{videoSrc ? <video ref={videoRef} controls preload="metadata" playsInline src={videoSrc} onLoadedMetadata={e => { setDuration(e.currentTarget.duration); applyHash(); }} onTimeUpdate={e => setNow(e.currentTarget.currentTime)} /> : <div className="video-empty">Video tidak tersedia untuk pengujian ini.</div>}</div><div className="under-video"><span><span className="dot" /> {videoSrc ? `Posisi ${formatTime(now)}` : 'Rekaman tidak tersedia'}</span><span>{!videoSrc ? 'Tidak ada video' : duration == null ? 'Memuat durasi…' : `Durasi ${formatTime(duration)}`}</span></div><div className="scenario-head"><div><h2>Timeline skenario</h2><p>{approximate ? 'Waktu pada video bersifat perkiraan.' : 'Pilih langkah untuk menuju bagian rekaman.'}</p></div><span className="small-pill">{steps.length} langkah</span></div><div className="steps">{steps.length ? steps.map((item, i) => { const note = noteMap[i]; const open = openNote === i; return <div className="step-item" key={`${stamp(item)}-${i}`}><button type="button" className={`step ${i === activeStep ? 'active' : ''} ${note && !open ? 'has-note' : ''}`} aria-current={i === activeStep ? 'step' : undefined} disabled={!videoSrc} ref={el => { stepRefs.current[i] = el; }} onClick={() => seekStep(i)}><span className="step-icon">{i === activeStep ? '▶' : i + 1}</span><span className="step-main"><span className="step-name">{item.langkah}</span>{note && !open && <span className="step-inline-note">{note}</span>}</span><span className="step-time">{formatTime(offset(item))} · {clock(item)}</span></button>{onAnnotate && <button type="button" className={`step-note-toggle ${note ? 'has-note' : ''}`} aria-label={note ? `Edit catatan langkah ${i + 1}` : `Tambah catatan langkah ${i + 1}`} aria-expanded={open} onClick={() => { setNoteError(''); setNoteDraft(note || ''); setOpenNote(open ? null : i); }}><NoteIcon /></button>}{open && onAnnotate && <div className="step-note-edit"><textarea rows={2} maxLength={2000} autoFocus value={noteDraft} placeholder="Catatan untuk langkah ini…" onChange={e => setNoteDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setOpenNote(null); else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); saveNote(i); } }} />{noteError && <p className="error">{noteError}</p>}<div className="note-actions"><button type="button" className="button secondary" disabled={noteSaving} onClick={() => setOpenNote(null)}>Batal</button><button type="button" className="button primary" disabled={noteSaving} onClick={() => saveNote(i)}>{noteSaving ? 'Menyimpan…' : 'Simpan'}</button></div></div>}</div>; }) : <div className="empty">Belum ada langkah dalam rekaman ini.</div>}</div></section>
-    <aside className="inspector"><div className="inspector-head"><div className="inspector-title"><div><h2>Aktivitas</h2><p>Detail selama pengujian</p></div><span className="small-pill">{current.length} {tab === 'network' ? 'request' : 'log'}</span></div><div className="tabs" role="tablist">{([['network', 'Network', network.length], ['console', 'Console', consoleEntries.length]] as const).map(([key, label, count]) => <button key={key} role="tab" aria-selected={tab === key} className={`tab ${tab === key ? 'active' : ''}`} onClick={() => setTab(key)}>{label} <span>{count}</span></button>)}</div></div><div className="search-wrap inspector-filter-row"><input type="search" placeholder={tab === 'network' ? 'Cari request atau status…' : 'Cari pesan console…'} aria-label="Cari aktivitas" value={query} onChange={e => setQuery(e.target.value)} /><button type="button" className={`error-filter-btn${errorsOnly ? ' active' : ''}`} aria-pressed={errorsOnly} onClick={() => setErrorsOnly(v => !v)}>Error{errorCount > 0 ? ` (${errorCount})` : ''}</button></div><div className="logs" aria-live="polite">{visible.length ? visible.map((item, i) => { let path = item.url || item.message || item.pesan || 'Pesan console'; try { const u = new URL(path); path = u.pathname + u.search; } catch { } return <div className="log" key={`${stamp(item)}-${i}`}><button className="log-seek" disabled={!videoSrc} onClick={() => seek(item)} aria-label={`Arahkan video ke ${clock(item)} WIB: ${path}`}><span className={`method ${item.metode || ''}`}>{item.metode || item.level || 'LOG'}</span><span className="log-main"><span className="path">{path}</span><span className="log-time">{clock(item)} WIB · {formatTime(offset(item))}</span></span>{tab === 'network' && <span className={`status ${(item.status ?? 0) >= 400 ? 'bad' : ''}`}>{item.status || '—'}</span>}</button><button className="log-view" aria-label={`Lihat detail ${item.metode || 'console'}: ${path}`} title="Lihat detail" onClick={() => { setCopiedField(null); setSelected(item); }}><EyeIcon /></button></div>; }) : <div className="empty">{query || errorsOnly ? 'Tidak ada aktivitas yang cocok.' : tab === 'console' ? 'Log console tidak direkam pada sesi ini.' : 'Tidak ada data network yang terekam pada sesi ini.'}</div>}</div><div className="aside-foot">Klik baris untuk menuju waktu terkait, atau ikon mata untuk detail. Shortcut: Spasi putar/jeda · ← → geser 5 dtk · [ ] langkah sebelumnya/berikutnya.</div></aside></div></main>
-    <Dialog open={!!selected} onClose={() => setSelected(null)} label={selected?.metode ? 'Detail network' : 'Detail console'} title={selected ? (selected.metode ? `${selected.metode} ${selected.status || ''}` : (selected.level || 'Console')) : 'Aktivitas'}>{selected && <div className="dialog-body"><div className="detail-line"><strong>{selected.metode}</strong><span>{selected.url}</span><span className={`status ${(selected.status ?? 0) >= 400 ? 'bad' : ''}`}>{selected.status || '—'}</span></div>{(selected.metode ? [['Waktu', `${clock(selected)} WIB`], ['Request payload', selected.payload], ['Response body', selected.response]] : [['Waktu', `${clock(selected)} WIB`], ['Pesan', selected.message || selected.pesan || selected]]).map(([label, value]) => { const key = String(label); const text = displayJson(value); return <React.Fragment key={key}><div className="detail-label-row"><span className="detail-label">{key}</span>{key !== 'Waktu' && value != null && <button type="button" className="detail-copy" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopiedField(key); } catch { setCopiedField(null); } }}>{copiedField === key ? 'Tersalin' : 'Salin'}</button>}</div><pre>{text}</pre></React.Fragment>; })}</div>}</Dialog>
+    {topbar && <TopBar back={onBack || undefined} backLabel={backLabel} crumbs={[crumb, ...(projectPill && projectPill !== crumb ? [projectPill] : [])]} title={title} badge={statusBadge} meta={subtitle} actions={headingActions} />}
+    <div className={`rp${topbar ? ' rp-standalone' : ''}`}>
+      <aside className="rp-steps" aria-label="Langkah">
+        <div className="rp-pane-head"><h2>Langkah</h2><span className="rp-count">{steps.length}</span></div>
+        {approximate && <p className="rp-approx">Waktu pada video bersifat perkiraan.</p>}
+        <div className={`rp-steps-list${onAnnotate ? ' can-note' : ''}`}>{steps.length ? steps.map((item, i) => { const note = noteMap[i]; const open = openNote === i; return <div className="rp-step-item" key={`${stamp(item)}-${i}`}><button type="button" className={`rp-step${i === activeStep ? ' active' : ''}${note && !open ? ' has-note' : ''}`} aria-current={i === activeStep ? 'step' : undefined} disabled={!videoSrc} ref={el => { stepRefs.current[i] = el; }} onClick={() => seekStep(i)}><span className="rp-step-num">{i + 1}</span><span className="rp-step-main"><span className="rp-step-line"><span className="rp-step-name">{item.langkah}{stepHasError[i] && <span className="rp-err-dot" title="Ada error pada langkah ini" role="img" aria-label="Ada error pada langkah ini" />}</span><span className="rp-step-time" title={`Pukul ${clock(item)} WIB`}>{formatTime(offset(item))}</span></span>{note && !open && <span className="rp-step-note">{note}</span>}</span></button>{onAnnotate && <button type="button" className={`rp-note-toggle${note ? ' has-note' : ''}`} aria-label={note ? `Edit catatan langkah ${i + 1}` : `Tambah catatan langkah ${i + 1}`} aria-expanded={open} onClick={() => { setNoteError(''); setNoteDraft(note || ''); setOpenNote(open ? null : i); }}><NoteIcon /></button>}{open && onAnnotate && <div className="rp-note-edit"><textarea className="ui-input" rows={2} maxLength={2000} autoFocus value={noteDraft} placeholder="Catatan untuk langkah ini…" onChange={e => setNoteDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setOpenNote(null); else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); saveNote(i); } }} />{noteError && <p className="rp-note-error">{noteError}</p>}<div className="rp-note-actions"><button type="button" className="ui-btn" disabled={noteSaving} onClick={() => setOpenNote(null)}>Batal</button><button type="button" className="ui-btn ui-btn-primary" disabled={noteSaving} onClick={() => saveNote(i)}>{noteSaving ? 'Menyimpan…' : 'Simpan'}</button></div></div>}</div>; }) : <div className="rp-empty">Belum ada langkah dalam rekaman ini.</div>}</div>
+      </aside>
+      <section className="rp-stage" aria-label="Rekaman">
+        <div className="rp-stage-inner">
+        <div className="rp-video">{videoSrc ? <video ref={videoRef} controls preload="metadata" playsInline src={videoSrc} onLoadedMetadata={e => { setDuration(e.currentTarget.duration); applyHash(); }} onTimeUpdate={e => setNow(e.currentTarget.currentTime)} /> : <div className="rp-video-empty"><strong>Video tidak tersedia</strong><span>Video tidak tersedia untuk pengujian ini.</span></div>}</div>
+        {videoSrc && <div className="rp-timeline">
+          <div className="rp-tl-time"><span className="rp-tabular">{formatTime(now)}</span><span className="rp-tl-sep">/</span><span className="rp-tabular rp-tl-total">{duration == null ? '--:--' : formatTime(duration)}</span></div>
+          <div className="rp-track" role="slider" tabIndex={0} aria-label="Timeline rekaman" aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(now)} aria-valuetext={`${formatTime(now)} dari ${formatTime(total)}`} onClick={onTrack}>
+            <div className="rp-track-fill" style={{ width: pct(now) }} />
+            {network.map((e, i) => (e.status ?? 0) >= 400 ? null : <span key={`n${i}`} className="rp-mark rp-mark-net" style={{ left: pct(offset(e)) }} />)}
+            {steps.map((e, i) => <span key={`s${i}`} className="rp-tick" style={{ left: pct(offset(e)) }} title={`${i + 1}. ${e.langkah}`} />)}
+            {errorMarks.map((e, i) => <span key={`e${i}`} className="rp-mark rp-mark-err" style={{ left: pct(offset(e)) }} title={`Error: ${poster(e)}`} />)}
+            <div className="rp-playhead" style={{ left: pct(now) }} />
+          </div>
+          <div className="rp-legend"><span><i className="rp-lg rp-lg-step" />Langkah</span><span><i className="rp-lg rp-lg-net" />Request</span><span><i className="rp-lg rp-lg-err" />Error</span></div>
+        </div>}
+        {videoSrc && steps.length > 0 && <div className="rp-caption">
+          <span className="rp-caption-text" aria-live="polite"><strong>Langkah {activeStep >= 0 ? activeStep + 1 : '–'} dari {steps.length}</strong>{activeStep >= 0 && <><span className="rp-caption-sep" aria-hidden="true"> · </span><span className="rp-caption-title">{steps[activeStep].langkah}</span></>}</span>
+          <span className="rp-caption-nav">
+            <button type="button" className="rp-caption-btn" aria-label="Langkah sebelumnya" title="Langkah sebelumnya ([)" disabled={activeStep <= 0} onClick={() => stepBy(-1)}><Icon name="back" size={16} /></button>
+            <button type="button" className="rp-caption-btn" aria-label="Langkah berikutnya" title="Langkah berikutnya (])" disabled={activeStep >= steps.length - 1} onClick={() => stepBy(1)}><Icon name="chevron" size={16} /></button>
+          </span>
+        </div>}
+        </div>
+      </section>
+      <aside className="rp-inspector" aria-label="Inspektur">
+        <div className="ui-tabs rp-tabs" role="tablist">{([['network', 'Network', network.length, errorMarks.length - consoleErrors], ['console', 'Console', consoleEntries.length, consoleErrors]] as const).map(([key, label, count, errs]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label} <span className={`ui-count${key === 'console' && errs > 0 ? ' rp-count-bad' : ''}`}>{count}</span></button>)}</div>
+        <div className="rp-filter"><input type="search" className="ui-input" placeholder={tab === 'network' ? 'Cari request atau status…' : 'Cari pesan console…'} aria-label="Cari aktivitas" value={query} onChange={e => setQuery(e.target.value)} /><button type="button" className={`ui-btn rp-err-btn${errorsOnly ? ' active' : ''}`} aria-pressed={errorsOnly} onClick={() => setErrorsOnly(v => !v)}>Error{errorCount > 0 ? ` (${errorCount})` : ''}</button></div>
+        <div className="rp-logs" aria-live="polite">{visible.length ? visible.map((item, i) => { const path = poster(item); const bad = isErrorEvent(item); return <div className={`rp-log${videoSrc && offset(item) < now ? ' past' : ''}${i === nearest ? ' near' : ''}${bad ? ' bad' : ''}`} key={`${stamp(item)}-${i}`}><button type="button" className="rp-log-seek" disabled={!videoSrc} onClick={() => seek(item)} aria-label={`Arahkan video ke ${clock(item)} WIB: ${path}`}><span className={`rp-method rp-m-${item.metode || item.level || 'LOG'}`}>{item.metode || item.level || 'LOG'}</span><span className="rp-path" title={path}>{path}</span>{tab === 'network' && <span className={`rp-status${(item.status ?? 0) >= 400 ? ' bad' : ''}`}>{item.status || '—'}</span>}<span className="rp-log-time">{formatTime(offset(item))}</span></button><button type="button" className="rp-log-view" aria-label={`Lihat detail ${item.metode || 'console'}: ${path}`} title="Lihat detail" onClick={() => { setCopiedField(null); setSelected(item); }}><EyeIcon /></button></div>; }) : <div className="rp-empty">{query || errorsOnly ? 'Tidak ada aktivitas yang cocok.' : tab === 'console' ? 'Log console tidak direkam pada sesi ini.' : 'Tidak ada data network yang terekam pada sesi ini.'}</div>}</div>
+        <div className="rp-foot">Klik baris untuk menuju waktu terkait, atau ikon mata untuk detail. <span>Spasi putar/jeda · ← → geser 5 dtk · [ ] langkah.</span></div>
+      </aside>
+    </div>
+    <Dialog open={!!selected} onClose={() => setSelected(null)} label={selected?.metode ? 'Detail network' : 'Detail console'} title={selected ? (selected.metode ? `${selected.metode} ${selected.status || ''}` : (selected.level || 'Console')) : 'Aktivitas'}>{selected && <div className="dialog-body rp-detail"><div className="rp-detail-line"><strong>{selected.metode}</strong><span>{selected.url}</span><span className={`rp-status${(selected.status ?? 0) >= 400 ? ' bad' : ''}`}>{selected.status || '—'}</span></div>{(selected.metode ? [['Waktu', `${clock(selected)} WIB`], ['Request payload', selected.payload], ['Response body', selected.response]] : [['Waktu', `${clock(selected)} WIB`], ['Pesan', selected.message || selected.pesan || selected]]).map(([label, value]) => { const key = String(label); const text = displayJson(value); return <React.Fragment key={key}><div className="rp-detail-label-row"><span className="rp-detail-label">{key}</span>{key !== 'Waktu' && value != null && <button type="button" className="rp-detail-copy" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopiedField(key); } catch { setCopiedField(null); } }}>{copiedField === key ? 'Tersalin' : 'Salin'}</button>}</div><pre>{text}</pre></React.Fragment>; })}</div>}</Dialog>
   </>;
 }

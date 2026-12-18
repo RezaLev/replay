@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
-import './library.css';
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import './styles/admin.css';
 import { Icon } from './icons.tsx';
+import { PageTitle } from './TopBar.tsx';
 import type { AuthUser, RegistrationMode, UserRole, UserStatus } from './types';
 
 interface AdminUser {
@@ -48,6 +49,8 @@ const MODE_LABELS: Record<RegistrationMode, { title: string; desc: string }> = {
   },
 };
 
+type AdminTab = 'active' | 'pending' | 'blocked' | 'registration';
+
 export default function Admin({ user, onNotify }: AdminProps) {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [allowlist, setAllowlist] = useState<AllowlistEntry[] | null>(null);
@@ -60,6 +63,12 @@ export default function Admin({ user, onNotify }: AdminProps) {
   const [newRole, setNewRole] = useState<UserRole>('user');
   const [requireActivation, setRequireActivation] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const [createError, setCreateError] = useState('');
+  const [noEmail, setNoEmail] = useState(false);
+  const [tab, setTab] = useState<AdminTab>('active');
+  const [menu, setMenu] = useState<{ id: string; top: number; bottom: number; right: number } | null>(null);
+  const addDialogRef = useRef<HTMLDialogElement>(null);
 
   const [pattern, setPattern] = useState('');
   const [patternNote, setPatternNote] = useState('');
@@ -92,10 +101,84 @@ export default function Admin({ user, onNotify }: AdminProps) {
     refresh();
   }, []);
 
+  useEffect(() => {
+    const d = addDialogRef.current;
+    if (!d) return;
+    if (addOpen && !d.open) d.showModal();
+    if (!addOpen && d.open) d.close();
+  }, [addOpen]);
+
+  const menuRef = useRef<HTMLDivElement>(null);
+  const menuTrigger = useRef<HTMLElement | null>(null);
+  const menuId = menu?.id;
+
+  function closeMenu(restoreFocus = false) {
+    setMenu(null);
+    if (restoreFocus) menuTrigger.current?.focus();
+  }
+
+  // Position the menu once measured: below the trigger if it fits, else flipped above; clamped to the viewport.
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!menu || !el) return;
+    const M = 8;
+    const { width, height } = el.getBoundingClientRect();
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    let top = menu.bottom + 4;
+    if (top + height > vh - M) top = menu.top - height - 4;
+    top = Math.max(M, Math.min(top, vh - M - height));
+    const left = Math.max(M, Math.min(menu.right - width, vw - M - width));
+    el.style.top = `${top}px`;
+    el.style.left = `${left}px`;
+    el.style.visibility = 'visible';
+  }, [menu]);
+
+  // Focus the first enabled item when the menu opens.
+  useEffect(() => {
+    if (menuId) menuRef.current?.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled)')?.focus();
+  }, [menuId]);
+
+  useEffect(() => {
+    if (!menu) return;
+    const close = () => setMenu(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') closeMenu(true);
+    };
+    const onDown = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('.adm-menu, .adm-more')) close();
+    };
+    const onScroll = (e: Event) => {
+      if (!menuRef.current?.contains(e.target as Node)) close();
+    };
+    document.addEventListener('keydown', onKey);
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', close);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', close);
+    };
+  }, [menu]);
+
+  function onMenuKeyDown(e: React.KeyboardEvent<HTMLDivElement>) {
+    if (e.key === 'Tab') return closeMenu();
+    const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="menuitem"]:not(:disabled)'));
+    if (!items.length) return;
+    const i = items.indexOf(document.activeElement as HTMLElement);
+    const next = e.key === 'ArrowDown' ? items[(i + 1) % items.length]
+      : e.key === 'ArrowUp' ? items[(i - 1 + items.length) % items.length]
+        : e.key === 'Home' ? items[0] : e.key === 'End' ? items[items.length - 1] : null;
+    if (next) { e.preventDefault(); next.focus(); }
+  }
+
   if (user?.role !== 'admin') {
     return (
-      <main className="library-main settings-main">
-        <div className="library-state">
+      <main className="adm-page">
+        <PageTitle title="Pengguna & akses" />
+        <div className="ui-empty">
           <strong>Akses ditolak</strong>
           <p>Halaman ini hanya tersedia untuk administrator.</p>
         </div>
@@ -106,22 +189,28 @@ export default function Admin({ user, onNotify }: AdminProps) {
   async function createUser(e: React.FormEvent) {
     e.preventDefault();
     setCreating(true);
-    setError('');
+    setCreateError('');
+    setNoEmail(false);
     try {
       const res = await fetch('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ email: newEmail, password: newPassword, role: newRole, requireActivation }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
+      if (res.status === 503) {
+        setNoEmail(true);
+        throw Error(data.error || 'Layanan email belum dikonfigurasi.');
+      }
       if (!res.ok) throw Error(data.error || 'Gagal menambah pengguna.');
       setNewEmail('');
       setNewPassword('');
       setNewRole('user');
       onNotify?.(requireActivation ? 'Pengguna ditambahkan dan email aktivasi dikirim.' : 'Pengguna aktif ditambahkan.');
+      setAddOpen(false);
       await refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal menambah pengguna.');
+      setCreateError(err instanceof Error ? err.message : 'Gagal menambah pengguna.');
     } finally {
       setCreating(false);
     }
@@ -221,284 +310,315 @@ export default function Admin({ user, onNotify }: AdminProps) {
     }
   }
 
+  const all = users || [];
+  const counts = {
+    active: all.filter((u) => u.status === 'active').length,
+    pending: all.filter((u) => u.status === 'pending').length,
+    blocked: all.filter((u) => u.status === 'blocked').length,
+  };
   const q = search.trim().toLowerCase();
-  const visibleUsers = (users || []).filter((u) => !q || u.email.toLowerCase().includes(q) || u.role.includes(q) || u.status.includes(q));
+  const visibleUsers = all.filter(
+    (u) =>
+      // a typed query searches all users regardless of the active tab
+      (q || u.status === tab) &&
+      (!q || u.email.toLowerCase().includes(q) || u.role.includes(q) || u.status.includes(q)),
+  );
+  const menuUser = menu ? all.find((u) => u.id === menu.id) || null : null;
+
+  const TABS: { key: AdminTab; label: string; count?: number }[] = [
+    { key: 'active', label: 'Pengguna', count: counts.active },
+    { key: 'pending', label: 'Menunggu aktivasi', count: counts.pending },
+    { key: 'blocked', label: 'Diblokir', count: counts.blocked },
+    { key: 'registration', label: 'Pendaftaran' },
+  ];
+  const EMPTY: Record<string, string> = {
+    active: 'Tidak ada pengguna aktif yang cocok.',
+    pending: 'Tidak ada pengguna yang menunggu aktivasi.',
+    blocked: 'Tidak ada pengguna yang diblokir.',
+  };
+
+  function openMenu(e: React.MouseEvent<HTMLButtonElement>, id: string) {
+    if (menu?.id === id) {
+      closeMenu(true);
+      return;
+    }
+    menuTrigger.current = e.currentTarget;
+    const r = e.currentTarget.getBoundingClientRect();
+    setMenu({ id, top: r.top, bottom: r.bottom, right: r.right });
+  }
+
+  function openAdd() {
+    setCreateError('');
+    setNoEmail(false);
+    setAddOpen(true);
+  }
+
+  const colSpan = 5;
 
   return (
-    <main className="library-main settings-main">
-      <div className="library-top">
-        <div>
-          <p className="library-kicker">Administrasi</p>
-          <h1>Manajemen pengguna &amp; pendaftaran</h1>
-          <p className="library-subtitle">Atur role, status blokir, pengguna terdaftar, serta batas email yang diizinkan mendaftar.</p>
-        </div>
+    <main className="adm-page">
+      <PageTitle title="Pengguna & akses" subtitle="Kelola pengguna, kebijakan pendaftaran, dan allowlist." />
+      <div className="adm-toolbar">
+        {tab !== 'registration' ? (
+          <label className="adm-search">
+            <Icon name="search" size={15} />
+            <input
+              type="search"
+              className="ui-input"
+              value={search}
+              placeholder="Cari email…"
+              aria-label="Cari pengguna"
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </label>
+        ) : (
+          <span />
+        )}
+        <button type="button" className="ui-btn ui-btn-primary" onClick={openAdd}>
+          <Icon name="plus" size={14} /> Tambah pengguna
+        </button>
       </div>
 
-      {error && <p className="error admin-banner-error" role="alert">{error}</p>}
+      <div className="ui-tabs" role="tablist" aria-label="Bagian administrasi">
+        {TABS.map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.key}
+            className={tab === t.key ? 'on' : ''}
+            onClick={() => {
+              setTab(t.key);
+              setMenu(null);
+            }}
+          >
+            {t.label}
+            {t.count !== undefined && <span className="ui-count">{users ? t.count : '–'}</span>}
+          </button>
+        ))}
+      </div>
 
-      <div className="settings-stack">
-        <section className="settings-card">
-          <h2>Tambah pengguna</h2>
-          <p>Buat akun baru secara langsung atau kirim tautan aktivasi ke email pengguna.</p>
-          <form className="admin-create-form" onSubmit={createUser}>
-            <div className="admin-form-grid">
-              <label>
-                Email
-                <input
-                  type="email"
-                  required
-                  placeholder="nama@venturo.id"
-                  value={newEmail}
-                  onChange={(e) => setNewEmail(e.target.value)}
-                />
-              </label>
-              <label>
-                Kata sandi awal
-                <input
-                  type="password"
-                  required
-                  minLength={8}
-                  maxLength={200}
-                  placeholder="Minimal 8 karakter"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                />
-              </label>
-              <label>
-                Role
-                <select value={newRole} onChange={(e) => setNewRole(e.target.value as UserRole)}>
-                  <option value="user">User</option>
-                  <option value="admin">Admin</option>
-                </select>
-              </label>
-            </div>
-            <div className="admin-form-foot">
-              <label className="scope-check">
-                <input type="checkbox" checked={requireActivation} onChange={(e) => setRequireActivation(e.target.checked)} />
-                <span>Kirim email aktivasi (status pending sampai diklik)</span>
-              </label>
-              <button className="button primary" disabled={creating}>
-                {creating ? 'Menyimpan…' : 'Tambah pengguna'}
-              </button>
-            </div>
-          </form>
-        </section>
+      {error && (
+        <p className="ui-callout ui-callout-bad adm-error" role="alert">
+          {error}
+        </p>
+      )}
 
-        <section className="settings-card">
-          <div className="admin-card-head">
-            <div>
-              <h2>Daftar pengguna</h2>
-              <p>{users ? `${users.length} pengguna terdaftar.` : 'Memuat pengguna…'}</p>
-            </div>
-            <label className="admin-search">
-              <Icon name="search" size={16} />
-              <input
-                type="search"
-                value={search}
-                placeholder="Cari email…"
-                aria-label="Cari pengguna"
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </label>
-          </div>
-
+      {tab !== 'registration' && (
+        <section className="adm-section">
           {users === null ? (
-            <p className="hint">Memuat…</p>
+            <div className="adm-skeleton" aria-busy="true">
+              <span className="ui-skeleton" />
+              <span className="ui-skeleton" />
+              <span className="ui-skeleton" />
+            </div>
           ) : visibleUsers.length === 0 ? (
-            <p className="hint">Tidak ada pengguna yang cocok.</p>
+            <div className="ui-empty">
+              <p>{q ? 'Tidak ada pengguna yang cocok.' : EMPTY[tab]}</p>
+            </div>
           ) : (
-            <div className="admin-user-list">
-              {visibleUsers.map((u) => {
-                const isSelf = u.id === user?.id;
-                const busy = busyId === u.id;
-                return (
-                  <div key={u.id} className={`admin-user-row${u.status === 'blocked' ? ' blocked' : ''}`}>
-                    <div className="admin-user-info">
-                      <div className="admin-user-title">
-                        <strong>{u.email}</strong>
-                        <span className={`role-pill ${u.role}`}>{u.role === 'admin' ? 'Admin' : 'User'}</span>
-                        <span className={`status-pill ${u.status}`}>{STATUS_LABELS[u.status]}</span>
-                        {isSelf && <span className="status-pill self">Anda</span>}
-                      </div>
-                      <small className="admin-user-meta">
-                        {u.projectCount} folder · dibuat {new Date(u.createdAt).toLocaleDateString('id-ID')}
-                        {u.blockedReason ? ` · Alasan blokir: ${u.blockedReason}` : ''}
-                      </small>
-                    </div>
-
-                    <div className="admin-user-actions">
-                      <select
-                        aria-label={`Ubah role ${u.email}`}
-                        value={u.role}
-                        disabled={isSelf || busy}
-                        onChange={(e) => patchUser(u, { role: e.target.value }, `Role ${u.email} diubah ke ${e.target.value}.`)}
-                      >
-                        <option value="user">User</option>
-                        <option value="admin">Admin</option>
-                      </select>
-
-                      {u.status === 'pending' && (
-                        <button
-                          type="button"
-                          className="button secondary"
-                          disabled={busy}
-                          onClick={() => patchUser(u, { status: 'active' }, `Akun ${u.email} diaktifkan.`)}
-                        >
-                          Aktifkan
-                        </button>
-                      )}
-
-                      {u.status !== 'blocked' ? (
-                        <button
-                          type="button"
-                          className="button secondary"
-                          disabled={isSelf || busy}
-                          onClick={() => {
-                            setBlockTarget(u);
-                            setBlockReason('');
-                          }}
-                        >
-                          Blokir
-                        </button>
-                      ) : (
-                        <button
-                          type="button"
-                          className="button secondary"
-                          disabled={busy}
-                          onClick={() => patchUser(u, { status: 'active', blockedReason: '' }, `Blokir ${u.email} dibuka.`)}
-                        >
-                          Buka blokir
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        className="button secondary"
-                        disabled={busy}
-                        onClick={() => {
-                          setResetTarget(u);
-                          setResetPass('');
-                        }}
-                      >
-                        Set sandi
-                      </button>
-
-                      {confirmDeleteId === u.id ? (
-                        <div className="key-confirm">
-                          <button type="button" className="button secondary" onClick={() => setConfirmDeleteId(null)}>
-                            Batal
+            <table className="ui-table adm-table">
+              <thead>
+                <tr>
+                  <th>Pengguna</th>
+                  <th>Peran</th>
+                  <th>Status</th>
+                  <th className="ui-num">Folder</th>
+                  <th aria-label="Aksi" />
+                </tr>
+              </thead>
+              <tbody>
+                {visibleUsers.map((u) => {
+                  const isSelf = u.id === user?.id;
+                  const busy = busyId === u.id;
+                  return (
+                    <React.Fragment key={u.id}>
+                      <tr className={u.status === 'blocked' ? 'adm-blocked' : ''}>
+                        <td>
+                          <div className="adm-user">
+                            <span className="ui-avatar" aria-hidden="true">
+                              {u.email.slice(0, 1)}
+                            </span>
+                            <div className="adm-user-text">
+                              <strong>
+                                {u.email}
+                                {isSelf && <span className="adm-self"> (Anda)</span>}
+                              </strong>
+                              <small>
+                                {u.blockedReason
+                                  ? `Alasan blokir: ${u.blockedReason}`
+                                  : `Bergabung ${new Date(u.createdAt).toLocaleDateString('id-ID')}`}
+                              </small>
+                            </div>
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`ui-badge ui-badge-nodot ${u.role === 'admin' ? 'ui-badge-accent' : 'ui-badge-muted'}`}>
+                            {u.role === 'admin' ? 'Admin' : 'User'}
+                          </span>
+                        </td>
+                        <td>
+                          <span
+                            className={`ui-badge ${u.status === 'active' ? 'ui-badge-ok' : u.status === 'pending' ? 'ui-badge-warn' : 'ui-badge-bad'}`}
+                          >
+                            {STATUS_LABELS[u.status]}
+                          </span>
+                        </td>
+                        <td className="ui-num">{u.projectCount}</td>
+                        <td className="adm-actions">
+                          <button
+                            type="button"
+                            className="ui-btn ui-btn-ghost ui-btn-icon adm-more"
+                            aria-label={`Aksi untuk ${u.email}`}
+                            aria-haspopup="menu"
+                            aria-expanded={menu?.id === u.id}
+                            disabled={busy}
+                            onClick={(e) => openMenu(e, u.id)}
+                          >
+                            <Icon name="more" size={16} />
                           </button>
-                          <button type="button" className="button danger-button" disabled={busy} onClick={() => removeUser(u)}>
-                            Ya, hapus
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          className="button secondary danger-text"
-                          disabled={isSelf || busy}
-                          onClick={() => setConfirmDeleteId(u.id)}
-                        >
-                          Hapus
-                        </button>
+                        </td>
+                      </tr>
+
+                      {blockTarget?.id === u.id && (
+                        <tr className="adm-inline-tr">
+                          <td colSpan={colSpan}>
+                            <div className="adm-inline">
+                              <div>
+                                <strong>Blokir {blockTarget.email}</strong>
+                                <p>Semua sesi aktif dan API key pengguna ini akan otomatis ditolak.</p>
+                              </div>
+                              <div className="adm-inline-row">
+                                <input
+                                  className="ui-input"
+                                  value={blockReason}
+                                  maxLength={200}
+                                  placeholder="Alasan blokir (opsional)"
+                                  aria-label="Alasan blokir"
+                                  autoFocus
+                                  onChange={(e) => setBlockReason(e.target.value)}
+                                />
+                                <button type="button" className="ui-btn" onClick={() => setBlockTarget(null)}>
+                                  Batal
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ui-btn ui-btn-danger ui-btn-primary"
+                                  disabled={busyId === blockTarget.id}
+                                  onClick={() =>
+                                    patchUser(
+                                      blockTarget,
+                                      { status: 'blocked', blockedReason: blockReason },
+                                      `Akun ${blockTarget.email} diblokir.`,
+                                    )
+                                  }
+                                >
+                                  Konfirmasi blokir
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
                       )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          )}
 
-          {blockTarget && (
-            <div className="admin-inline-panel">
-              <strong>Blokir {blockTarget.email}</strong>
-              <p>Semua sesi aktif dan API key pengguna ini akan otomatis ditolak.</p>
-              <div className="admin-inline-row">
-                <input
-                  value={blockReason}
-                  maxLength={200}
-                  placeholder="Alasan blokir (opsional)"
-                  onChange={(e) => setBlockReason(e.target.value)}
-                />
-                <button type="button" className="button secondary" onClick={() => setBlockTarget(null)}>
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  className="button danger-button"
-                  disabled={busyId === blockTarget.id}
-                  onClick={() =>
-                    patchUser(
-                      blockTarget,
-                      { status: 'blocked', blockedReason: blockReason },
-                      `Akun ${blockTarget.email} diblokir.`,
-                    )
-                  }
-                >
-                  Konfirmasi blokir
-                </button>
-              </div>
-            </div>
-          )}
+                      {resetTarget?.id === u.id && (
+                        <tr className="adm-inline-tr">
+                          <td colSpan={colSpan}>
+                            <div className="adm-inline">
+                              <div>
+                                <strong>Atur kata sandi baru untuk {resetTarget.email}</strong>
+                                <p>Pengguna akan diminta masuk ulang dengan kata sandi baru.</p>
+                              </div>
+                              <div className="adm-inline-row">
+                                <input
+                                  className="ui-input"
+                                  type="password"
+                                  minLength={8}
+                                  maxLength={200}
+                                  value={resetPass}
+                                  placeholder="Kata sandi baru (min. 8 karakter)"
+                                  aria-label="Kata sandi baru"
+                                  autoComplete="new-password"
+                                  autoFocus
+                                  onChange={(e) => setResetPass(e.target.value)}
+                                />
+                                <button type="button" className="ui-btn" onClick={() => setResetTarget(null)}>
+                                  Batal
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ui-btn ui-btn-primary"
+                                  disabled={resetPass.length < 8 || busyId === resetTarget.id}
+                                  onClick={() =>
+                                    patchUser(resetTarget, { newPassword: resetPass }, `Kata sandi ${resetTarget.email} diperbarui.`)
+                                  }
+                                >
+                                  Simpan sandi
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
 
-          {resetTarget && (
-            <div className="admin-inline-panel">
-              <strong>Atur kata sandi baru untuk {resetTarget.email}</strong>
-              <p>Pengguna akan diminta masuk ulang dengan kata sandi baru.</p>
-              <div className="admin-inline-row">
-                <input
-                  type="password"
-                  minLength={8}
-                  maxLength={200}
-                  value={resetPass}
-                  placeholder="Kata sandi baru (min. 8 karakter)"
-                  onChange={(e) => setResetPass(e.target.value)}
-                />
-                <button type="button" className="button secondary" onClick={() => setResetTarget(null)}>
-                  Batal
-                </button>
-                <button
-                  type="button"
-                  className="button primary"
-                  disabled={resetPass.length < 8 || busyId === resetTarget.id}
-                  onClick={() =>
-                    patchUser(
-                      resetTarget,
-                      { newPassword: resetPass },
-                      `Kata sandi ${resetTarget.email} diperbarui.`,
-                    )
-                  }
-                >
-                  Simpan sandi
-                </button>
-              </div>
-            </div>
+                      {confirmDeleteId === u.id && (
+                        <tr className="adm-inline-tr">
+                          <td colSpan={colSpan}>
+                            <div className="adm-inline adm-inline-danger">
+                              <div>
+                                <strong>Hapus {u.email}?</strong>
+                                <p>Akun dan datanya akan dihapus permanen.</p>
+                              </div>
+                              <div className="adm-inline-row">
+                                <button type="button" className="ui-btn" onClick={() => setConfirmDeleteId(null)}>
+                                  Batal
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ui-btn ui-btn-danger ui-btn-primary"
+                                  disabled={busy}
+                                  onClick={() => removeUser(u)}
+                                >
+                                  Ya, hapus
+                                </button>
+                              </div>
+                            </div>
+                          </td>
+                        </tr>
+                      )}
+                    </React.Fragment>
+                  );
+                })}
+              </tbody>
+            </table>
           )}
         </section>
+      )}
 
-        <section className="settings-card">
-          <h2>Batas email pendaftaran (Allowlist)</h2>
-          <p>Kontrol siapa yang dapat mendaftar mandiri melalui halaman `/login`.</p>
-          <div className="share-choices admin-mode-choices">
-            {(Object.entries(MODE_LABELS) as [RegistrationMode, { title: string; desc: string }][]).map(([mode, info]) => (
-              <label key={mode}>
-                <input
-                  type="radio"
-                  name="registrationMode"
-                  checked={regMode === mode}
-                  onChange={() => updateRegistrationMode(mode)}
-                />
-                <span>
-                  <strong>{info.title}</strong>
-                  <small>{info.desc}</small>
-                </span>
-              </label>
-            ))}
+      {tab === 'registration' && (
+        <section className="adm-section adm-reg">
+          <div>
+            <h2 className="adm-h2">Kebijakan pendaftaran</h2>
+            <p className="adm-sub">Kontrol siapa yang dapat mendaftar mandiri melalui halaman /login.</p>
+            <div className="adm-modes" role="radiogroup" aria-label="Mode pendaftaran">
+              {(Object.entries(MODE_LABELS) as [RegistrationMode, { title: string; desc: string }][]).map(([mode, info]) => (
+                <label key={mode} className={`adm-mode${regMode === mode ? ' on' : ''}`}>
+                  <input type="radio" name="registrationMode" checked={regMode === mode} onChange={() => updateRegistrationMode(mode)} />
+                  <span>
+                    <strong>{info.title}</strong>
+                    <small>{info.desc}</small>
+                  </span>
+                </label>
+              ))}
+            </div>
           </div>
 
-          <form className="admin-allow-form" onSubmit={addAllowlist}>
-            <div className="admin-allow-grid">
+          <div>
+            <h2 className="adm-h2">Allowlist</h2>
+            <p className="adm-sub">Email atau domain yang boleh mendaftar saat mode allowlist aktif.</p>
+            <form className="adm-allow-form" onSubmit={addAllowlist}>
               <input
+                className="ui-input"
                 value={pattern}
                 required
                 placeholder="Email atau domain (mis. @venturo.id atau user@gmail.com)"
@@ -506,41 +626,211 @@ export default function Admin({ user, onNotify }: AdminProps) {
                 onChange={(e) => setPattern(e.target.value)}
               />
               <input
+                className="ui-input"
                 value={patternNote}
                 maxLength={160}
                 placeholder="Catatan (opsional, mis. Tim QA)"
                 aria-label="Catatan allowlist"
                 onChange={(e) => setPatternNote(e.target.value)}
               />
-              <button className="button primary" disabled={addingPattern || !pattern.trim()}>
+              <button className="ui-btn ui-btn-primary" disabled={addingPattern || !pattern.trim()}>
                 {addingPattern ? 'Menambah…' : 'Tambahkan'}
               </button>
-            </div>
-          </form>
+            </form>
 
-          <div className="key-list">
-            {allowlist === null ? (
-              <p className="hint">Memuat allowlist…</p>
-            ) : allowlist.length === 0 ? (
-              <p className="hint">Belum ada email atau domain di allowlist.</p>
-            ) : (
-              allowlist.map((entry) => (
-                <div key={entry.id} className="key-row">
-                  <div className="key-info">
-                    <strong>{entry.pattern}</strong>
-                    <span className="key-meta">
-                      {entry.note ? `${entry.note} · ` : ''}ditambahkan {new Date(entry.createdAt).toLocaleDateString('id-ID')}
-                    </span>
+            <div className="adm-allow-list">
+              {allowlist === null ? (
+                <p className="adm-muted">Memuat allowlist…</p>
+              ) : allowlist.length === 0 ? (
+                <p className="adm-muted">Belum ada email atau domain di allowlist.</p>
+              ) : (
+                allowlist.map((entry) => (
+                  <div key={entry.id} className="adm-allow-row">
+                    <span className="ui-badge ui-badge-nodot ui-badge-muted">{entry.pattern.startsWith('@') ? 'Domain' : 'Email'}</span>
+                    <div className="adm-allow-text">
+                      <strong>{entry.pattern}</strong>
+                      <small>
+                        {entry.note ? `${entry.note} · ` : ''}ditambahkan {new Date(entry.createdAt).toLocaleDateString('id-ID')}
+                      </small>
+                    </div>
+                    <button
+                      type="button"
+                      className="ui-btn ui-btn-ghost ui-btn-danger"
+                      aria-label={`Hapus ${entry.pattern}`}
+                      onClick={() => removeAllowlist(entry.id)}
+                    >
+                      Hapus
+                    </button>
                   </div>
-                  <button type="button" className="button secondary danger-text" onClick={() => removeAllowlist(entry.id)}>
-                    Hapus
-                  </button>
-                </div>
-              ))
-            )}
+                ))
+              )}
+            </div>
           </div>
         </section>
-      </div>
+      )}
+
+      {menu && menuUser && (
+        <div ref={menuRef} className="ui-menu adm-menu" role="menu" style={{ top: 0, left: 0, right: 'auto', visibility: 'hidden' }} onKeyDown={onMenuKeyDown}>
+          {(() => {
+            const u = menuUser;
+            const isSelf = u.id === user?.id;
+            const run = (fn: () => void) => () => {
+              closeMenu(true);
+              fn();
+            };
+            const nextRole = u.role === 'admin' ? 'user' : 'admin';
+            return (
+              <>
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={isSelf}
+                  onClick={run(() => patchUser(u, { role: nextRole }, `Role ${u.email} diubah ke ${nextRole}.`))}
+                >
+                  {u.role === 'admin' ? 'Jadikan User' : 'Jadikan Admin'}
+                </button>
+                {u.status === 'pending' && (
+                  <button type="button" role="menuitem" onClick={run(() => patchUser(u, { status: 'active' }, `Akun ${u.email} diaktifkan.`))}>
+                    Aktifkan manual
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={run(() => {
+                    setBlockTarget(null);
+                    setConfirmDeleteId(null);
+                    setResetTarget(u);
+                    setResetPass('');
+                  })}
+                >
+                  Atur kata sandi
+                </button>
+                <div className="ui-menu-sep" />
+                {u.status !== 'blocked' ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ui-danger"
+                    disabled={isSelf}
+                    onClick={run(() => {
+                      setResetTarget(null);
+                      setConfirmDeleteId(null);
+                      setBlockTarget(u);
+                      setBlockReason('');
+                    })}
+                  >
+                    Blokir
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={run(() => patchUser(u, { status: 'active', blockedReason: '' }, `Blokir ${u.email} dibuka.`))}
+                  >
+                    Buka blokir
+                  </button>
+                )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ui-danger"
+                  disabled={isSelf}
+                  onClick={run(() => {
+                    setResetTarget(null);
+                    setBlockTarget(null);
+                    setConfirmDeleteId(u.id);
+                  })}
+                >
+                  Hapus
+                </button>
+              </>
+            );
+          })()}
+        </div>
+      )}
+
+      <dialog
+        ref={addDialogRef}
+        className="ui-dialog"
+        aria-label="Tambah pengguna"
+        onClose={() => setAddOpen(false)}
+        onCancel={() => setAddOpen(false)}
+      >
+        <form onSubmit={createUser}>
+          <div className="ui-dialog-head">
+            <h2>Tambah pengguna</h2>
+            <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon" aria-label="Tutup" onClick={() => setAddOpen(false)}>
+              <Icon name="close" size={16} />
+            </button>
+          </div>
+          <div className="ui-dialog-body adm-form">
+            <p className="adm-sub">Buat akun baru secara langsung atau kirim tautan aktivasi ke email pengguna.</p>
+            <label className="adm-field">
+              <span>Email</span>
+              <input
+                className="ui-input"
+                type="email"
+                required
+                placeholder="nama@venturo.id"
+                value={newEmail}
+                onChange={(e) => setNewEmail(e.target.value)}
+              />
+            </label>
+            <label className="adm-field">
+              <span>Kata sandi awal</span>
+              <input
+                className="ui-input"
+                type="password"
+                required
+                minLength={8}
+                maxLength={200}
+                autoComplete="new-password"
+                placeholder="Minimal 8 karakter"
+                value={newPassword}
+                onChange={(e) => setNewPassword(e.target.value)}
+              />
+            </label>
+            <label className="adm-field">
+              <span>Role</span>
+              <select className="ui-input" value={newRole} onChange={(e) => setNewRole(e.target.value as UserRole)}>
+                <option value="user">User</option>
+                <option value="admin">Admin</option>
+              </select>
+            </label>
+            <label className="adm-check">
+              <input type="checkbox" checked={requireActivation} onChange={(e) => setRequireActivation(e.target.checked)} />
+              <span>Kirim email aktivasi (status pending sampai diklik)</span>
+            </label>
+            {noEmail && (
+              <div className="ui-callout ui-callout-warn" role="alert">
+                Email belum dikonfigurasi di server, jadi email aktivasi tidak bisa dikirim. Matikan opsi “Kirim email aktivasi” untuk
+                menambahkan pengguna dan langsung mengaktifkannya.
+                {requireActivation && (
+                  <div>
+                    <button type="button" className="ui-btn adm-callout-btn" onClick={() => { setRequireActivation(false); setNoEmail(false); setCreateError(''); }}>
+                      Aktifkan langsung tanpa email
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+            {createError && !noEmail && (
+              <p className="ui-callout ui-callout-bad" role="alert">
+                {createError}
+              </p>
+            )}
+          </div>
+          <div className="ui-dialog-foot">
+            <button type="button" className="ui-btn" onClick={() => setAddOpen(false)}>
+              Batal
+            </button>
+            <button className="ui-btn ui-btn-primary" disabled={creating}>
+              {creating ? 'Menyimpan…' : 'Tambah pengguna'}
+            </button>
+          </div>
+        </form>
+      </dialog>
     </main>
   );
 }

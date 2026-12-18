@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
+import { focusLibrarySearch } from './librarySearch.ts';
 import type { AuthUser, Project } from './types';
 
 interface SidebarProps {
@@ -12,12 +13,17 @@ interface SidebarProps {
   onGuide?: () => void;
   onLogout?: () => void;
   onAddFolder?: () => void;
+  /** Called when the search field is activated; the shell focuses/navigates to the library search. */
+  onSearch?: () => void;
   onFolderAction?: (action: 'rename' | 'delete' | 'share', project: Project) => void;
   homeActive?: boolean;
   settingsActive?: boolean;
   adminActive?: boolean;
   guideActive?: boolean;
   user?: AuthUser | null;
+  /** Desktop icon-rail mode (64px). Ignored on mobile, which keeps the drawer. */
+  collapsed?: boolean;
+  onToggleCollapsed?: () => void;
 }
 
 interface FolderMenuState {
@@ -27,39 +33,47 @@ interface FolderMenuState {
   openUp: boolean;
 }
 
-export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, user }: SidebarProps) {
+export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onLogout, onAddFolder, onSearch, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
   const [menu, setMenu] = useState<FolderMenuState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [tip, setTip] = useState<{ text: string; top: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const ownedProjects = projects.filter((p) => p.access !== 'shared' && p.access !== 'admin');
   const sharedProjects = projects.filter((p) => p.access === 'shared');
   const otherProjects = projects.filter((p) => p.access === 'admin');
+  const totalRuns = projects.reduce((n, p) => n + p.runs.filter((r) => !r.archivedAt).length, 0);
+  const close = () => setDrawerOpen(false);
 
-  function renderFolderRow(p: Project, canManage: boolean) {
+  function renderFolderRow(p: Project, canManage: boolean, showOwner = false) {
     const open = canManage && menu?.project.id === p.id;
     const hint = !canManage && p.ownerEmail ? `Dari ${p.ownerEmail}` : p.name;
+    const sub = showOwner && p.ownerEmail ? p.ownerEmail : '';
+    const hasMenu = canManage && !!onFolderAction;
     return (
-      <div key={p.id} className={`side-folder-row${open ? ' menu-open' : ''}`}>
+      <div key={p.id} className={`sb-folder-row${open ? ' menu-open' : ''}${hasMenu ? ' has-menu' : ''}`}>
         <button
           type="button"
-          title={hint}
-          className={`side-folder${selected?.id === p.id ? ' active' : ''}`}
+          title={collapsed ? undefined : hint}
+          data-tip={hint}
+          aria-label={`${p.name} ${p.runs.length}`}
+          className={`sb-folder${selected?.id === p.id ? ' active' : ''}${sub ? ' has-sub' : ''}`}
           onClick={() => { setDrawerOpen(false); onSelect?.(p); }}
         >
-          <span>{p.name}</span>
-          <small>{p.runs.length}</small>
+          <span className="sb-dot" aria-hidden="true">{(p.name.trim()[0] || '?').toUpperCase()}</span>
+          <span className="sb-folder-text"><span>{p.name}</span>{sub && <small>{sub}</small>}</span>
+          <small className="sb-count">{p.runs.length}</small>
         </button>
-        {canManage && onFolderAction && (
+        {hasMenu && (
           <button
             type="button"
-            className={`side-folder-more${open ? ' open' : ''}`}
+            className={`sb-folder-more${open ? ' open' : ''}`}
             aria-label={`Kelola folder ${p.name}`}
             aria-expanded={open}
             aria-haspopup="menu"
             title="Kelola folder"
             onClick={(e) => toggleMenu(e, p)}
           >
-            ⋯
+            <Icon name="more" size={16} />
           </button>
         )}
       </div>
@@ -70,7 +84,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
     if (!menu && !drawerOpen) return;
     const onDown = (e: PointerEvent) => {
       const target = e.target as Element | null;
-      if (menu && !menuRef.current?.contains(target) && !target?.closest?.('.side-folder-more')) setMenu(null);
+      if (menu && !menuRef.current?.contains(target) && !target?.closest?.('.sb-folder-more')) setMenu(null);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
@@ -82,6 +96,15 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
     document.addEventListener('keydown', onKey);
     return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
   }, [menu, drawerOpen]);
+
+  // Rail tooltip: one fixed element, since .sb-scroll clips overflow.
+  function showTip(e: React.SyntheticEvent) {
+    if (!collapsed || !window.matchMedia('(min-width: 901px)').matches) return;
+    const el = (e.target as Element | null)?.closest?.('[data-tip]') as HTMLElement | null;
+    if (!el) return setTip(null);
+    const r = el.getBoundingClientRect();
+    setTip({ text: el.dataset.tip || '', top: r.top + r.height / 2 });
+  }
 
   function toggleMenu(e: React.MouseEvent<HTMLButtonElement>, project: Project) {
     e.stopPropagation();
@@ -97,61 +120,95 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
   }
 
   return <>
-    {drawerOpen && <div className="sidebar-backdrop" onClick={() => setDrawerOpen(false)} aria-hidden="true" />}
-    <aside className={`library-sidebar${drawerOpen ? ' drawer-open' : ''}`}>
-      <div className="sidebar-head">
-        <button type="button" className="sidebar-menu-btn" onClick={() => setDrawerOpen(o => !o)} aria-label={drawerOpen ? 'Tutup menu' : 'Buka menu'} aria-expanded={drawerOpen}>
-          <Icon name={drawerOpen ? 'close' : 'menu'} size={18} />
+    <div className="app-mobilebar">
+      <button type="button" className="sb-menu-btn" onClick={() => setDrawerOpen(o => !o)} aria-label={drawerOpen ? 'Tutup menu' : 'Buka menu'} aria-expanded={drawerOpen}>
+        <Icon name={drawerOpen ? 'close' : 'menu'} size={18} />
+      </button>
+      <button type="button" className="sb-logo" onClick={() => { close(); onShowAll?.(); }} aria-label="Ke semua rekaman">
+        <span className="sb-logo-mark">▶</span><span>Replay</span>
+      </button>
+    </div>
+    {drawerOpen && <div className="sidebar-backdrop" onClick={close} aria-hidden="true" />}
+    <aside
+      className={`app-sidebar${drawerOpen ? ' drawer-open' : ''}${collapsed ? ' is-rail' : ''}`}
+      aria-label="Sidebar"
+      onMouseOver={showTip}
+      onFocus={showTip}
+      onMouseLeave={() => setTip(null)}
+      onBlur={() => setTip(null)}
+    >
+      <div className="sb-head">
+        <button type="button" className="sb-logo" onClick={() => { close(); onShowAll?.(); }} aria-label="Ke semua rekaman" data-tip="Replay">
+          <span className="sb-logo-mark">▶</span><span className="sb-logo-label">Replay</span><span className="sb-logo-chev"><Icon name="chevron-down" size={14} /></span>
         </button>
-        <button type="button" className="library-logo" onClick={() => { setDrawerOpen(false); onShowAll?.(); }} aria-label="Ke semua rekaman">
-          <span className="brandmark">▶</span><strong>Replay</strong>
-        </button>
-      </div>
-      <div className="sidebar-caption">Ruang pengujian</div>
-      <nav aria-label="Navigasi utama">
-        <button className={`side-link${(homeActive ?? (!selected && !settingsActive && !adminActive && !guideActive)) ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onShowAll?.(); }}>
-          <Icon name="library" /><span>Semua rekaman</span>
-        </button>
-        {user?.role === 'admin' && onAdmin && (
-          <button className={`side-link${adminActive ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onAdmin(); }}>
-            <Icon name="users" /><span>Kelola pengguna</span>
+        {onToggleCollapsed && (
+          <button type="button" className="sb-menu-btn sb-toggle" onClick={() => { setTip(null); onToggleCollapsed(); }} aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'} aria-expanded={!collapsed} data-tip={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}>
+            <Icon name="panel-left" size={16} />
           </button>
         )}
-        {onGuide && <button className={`side-link${guideActive ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onGuide(); }}>
-          <Icon name="guide" /><span>Panduan</span>
-        </button>}
-      </nav>
-      <div className="sidebar-caption sidebar-caption-row">
-        <span>Folder saya</span>
-        {onAddFolder && <button type="button" className="sidebar-add" onClick={() => { setDrawerOpen(false); onAddFolder(); }} aria-label="Tambah folder" title="Tambah folder"><Icon name="plus" size={14} /></button>}
+        <button type="button" className="sb-menu-btn sb-close" onClick={close} aria-label="Tutup menu"><Icon name="close" size={16} /></button>
       </div>
-      <div className="sidebar-folders" onScroll={() => menu && setMenu(null)}>
-        {ownedProjects.map((p) => renderFolderRow(p, true))}
+      {onAddFolder && <button type="button" className="ui-btn sb-newfolder" onClick={() => { close(); onAddFolder(); }}><Icon name="folder-plus" size={15} />Folder baru</button>}
+      <button type="button" className="sb-search" onClick={() => { close(); if (onSearch) onSearch(); else focusLibrarySearch(); }} aria-label="Cari rekaman (⌘K)">
+        <Icon name="search" size={15} /><span>Cari rekaman…</span><kbd className="ui-kbd">⌘K</kbd>
+      </button>
+      <div className="sb-scroll" onScroll={() => menu && setMenu(null)}>
+        <nav className="sb-nav" aria-label="Navigasi utama">
+          <button type="button" aria-label={`Semua rekaman ${totalRuns}`} data-tip="Semua rekaman" className={`sb-link${(homeActive ?? (!selected && !settingsActive && !adminActive && !guideActive)) ? ' active' : ''}`} onClick={() => { close(); onShowAll?.(); }}>
+            <Icon name="library" size={15} /><span>Semua rekaman</span><small className="sb-count">{totalRuns}</small>
+          </button>
+          {onGuide && <button type="button" aria-label="Panduan" data-tip="Panduan" className={`sb-link${guideActive ? ' active' : ''}`} onClick={() => { close(); onGuide(); }}>
+            <Icon name="guide" size={15} /><span>Panduan</span>
+          </button>}
+          {onSettings && <button type="button" aria-label="Pengaturan" data-tip="Pengaturan" className={`sb-link${settingsActive ? ' active' : ''}`} onClick={() => { close(); onSettings(); }}>
+            <Icon name="settings" size={15} /><span>Pengaturan</span>
+          </button>}
+        </nav>
+        <hr className="sb-divider" />
+        <div className="sb-section">
+          <span>Folder saya</span>
+          {onAddFolder && <button type="button" className="sb-add" onClick={() => { close(); onAddFolder(); }} aria-label="Tambah folder" title="Tambah folder"><Icon name="plus" size={14} /></button>}
+        </div>
+        <div className="sb-nav">{ownedProjects.map((p) => renderFolderRow(p, true))}</div>
         {sharedProjects.length > 0 && (
           <>
-            <div className="sidebar-caption sidebar-subcaption">Dibagikan ke saya</div>
-            {sharedProjects.map((p) => renderFolderRow(p, false))}
+            <hr className="sb-divider" />
+            <div className="sb-section"><span>Dibagikan ke saya</span></div>
+            <div className="sb-nav">{sharedProjects.map((p) => renderFolderRow(p, false))}</div>
           </>
         )}
         {otherProjects.length > 0 && (
           <>
-            <div className="sidebar-caption sidebar-subcaption">Semua pengguna</div>
-            {otherProjects.map((p) => renderFolderRow(p, false))}
+            <hr className="sb-divider" />
+            <div className="sb-section"><span>Semua pengguna</span></div>
+            <div className="sb-nav">{otherProjects.map((p) => renderFolderRow(p, false, true))}</div>
+          </>
+        )}
+        {user?.role === 'admin' && onAdmin && (
+          <>
+            <hr className="sb-divider" />
+            <div className="sb-section"><span>Admin</span></div>
+            <div className="sb-nav">
+              <button type="button" aria-label="Pengguna &amp; akses" data-tip="Pengguna &amp; akses" className={`sb-link${adminActive ? ' active' : ''}`} onClick={() => { close(); onAdmin(); }}>
+                <Icon name="users" size={15} /><span>Pengguna &amp; akses</span>
+              </button>
+            </div>
           </>
         )}
       </div>
+      {tip && collapsed && <div className="sb-tip" role="presentation" style={{ top: `${tip.top}px` }}>{tip.text}</div>}
       {menu && <div ref={menuRef} className={`record-dropdown folder-dropdown${menu.openUp ? ' up-fixed' : ''}`} role="menu" style={{ left: `${menu.left}px`, top: `${menu.top}px` }}>
-        <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); setDrawerOpen(false); onFolderAction?.('share', p); }}><Icon name="share" size={15} /><span>Bagikan folder</span></button>
-        <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); setDrawerOpen(false); onFolderAction?.('rename', p); }}><Icon name="edit" size={15} /><span>Ubah nama</span></button>
+        <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('share', p); }}><Icon name="share" size={15} /><span>Bagikan folder</span></button>
+        <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('rename', p); }}><Icon name="edit" size={15} /><span>Ubah nama</span></button>
         <div className="record-menu-sep" role="separator" />
-        <button type="button" role="menuitem" className="danger" onClick={() => { const p = menu.project; setMenu(null); setDrawerOpen(false); onFolderAction?.('delete', p); }}><Icon name="trash" size={15} /><span>Hapus folder</span></button>
+        <button type="button" role="menuitem" className="danger" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('delete', p); }}><Icon name="trash" size={15} /><span>Hapus folder</span></button>
       </div>}
-      <div className="sidebar-footer">
-        <button type="button" className={`sidebar-bottom profile${settingsActive ? ' active' : ''}`} onClick={() => { setDrawerOpen(false); onSettings?.(); }} aria-label="Buka profil dan pengaturan">
-          <div className="sidebar-symbol">{(user?.email || 'R').slice(0, 1).toUpperCase()}</div>
-          <div><strong>{user?.email || 'Replay lokal'}</strong><small>Pengaturan</small></div>
+      <div className="sb-me-wrap">
+        <button type="button" className={`sb-me${settingsActive ? ' active' : ''}`} onClick={() => { close(); onSettings?.(); }} aria-label="Buka profil dan pengaturan" data-tip={user?.email || 'Pengaturan'} title={collapsed ? undefined : 'Pengaturan'}>
+          <span className="ui-avatar">{(user?.email || 'R').slice(0, 1)}</span>
+          <span className="sb-me-text"><strong>{user?.email || 'Replay lokal'}</strong><small>{user ? `${user.role === 'admin' ? 'Admin' : 'Pengguna'} · Pengaturan` : 'Pengaturan'}</small></span>
         </button>
-        {onLogout && <button type="button" className="sidebar-logout" onClick={onLogout} aria-label="Keluar" title="Keluar"><Icon name="logout" size={16} /></button>}
+        {onLogout && <button type="button" className="sb-logout" onClick={onLogout} aria-label="Keluar" data-tip="Keluar" title={collapsed ? undefined : 'Keluar'}><Icon name="logout" size={16} /></button>}
       </div>
     </aside>
   </>;

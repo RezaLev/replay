@@ -1,0 +1,153 @@
+/* Admin, Settings, Guide, ShareUsersBox. Uses tokens + ui- primitives. */
+
+/* ---------- shared bits kept for other areas ---------- */
+.share-divider { height: 1px; background: var(--border); margin: 14px 0; }
+.danger-text { color: var(--bad); }
+
+/* ---------- page frame ---------- */
+.adm-page { padding: 8px 28px 56px; max-width: 1040px; width: 100%; margin: 0 auto; }
+.adm-narrow { max-width: 760px; }
+.adm-stack { display: flex; flex-direction: column; gap: 20px; }
+.adm-page code, .adm-code { font-family: var(--mono); font-size: 12.5px; }
+.adm-muted { margin: 8px 0 0; color: var(--muted-foreground); font-size: 14px; }
+.adm-dim { color: var(--muted-foreground); }
+.adm-mono { font-family: var(--mono); font-size: 12px; }
+.adm-error { margin: 12px 0 0; }
+
+.adm-card { padding: 24px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); color: var(--card-foreground); box-shadow: var(--shadow-sm); }
+.adm-h2 { margin: 0; font-size: 16px; font-weight: 600; line-height: 1; }
+.adm-sub { margin: 4px 0 24px; color: var(--muted-foreground); font-size: 14px; }
+
+/* ---------- forms ---------- */
+.adm-form { display: flex; flex-direction: column; gap: 16px; }
+.adm-field { display: flex; flex-direction: column; gap: 8px; }
+.adm-field > span { color: var(--foreground); font-size: 14px; font-weight: 500; line-height: 1; }
+select.ui-input { appearance: auto; }
+.adm-grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.adm-check { display: inline-flex; align-items: center; gap: 8px; color: var(--text); font-size: 14px; cursor: pointer; }
+.adm-check input { accent-color: var(--primary); margin: 0; }
+.adm-scopes { display: flex; gap: 16px; flex-wrap: wrap; }
+.adm-inline-row { display: flex; gap: 8px; align-items: center; }
+.adm-inline-row .ui-input { flex: 1; min-width: 0; }
+.adm-callout-btn { margin-top: 8px; }
+
+/* ---------- admin toolbar / tabs ---------- */
+.adm-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
+.adm-search { position: relative; display: block; width: min(320px, 100%); color: var(--muted-foreground); }
+.adm-search svg { position: absolute; z-index: 1; left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.adm-search .ui-input { padding-left: 36px; }
+.adm-section { margin-top: 16px; }
+.adm-skeleton { display: flex; flex-direction: column; gap: 8px; }
+.adm-skeleton .ui-skeleton { height: 40px; }
+
+/* ---------- tables ---------- */
+.adm-table td strong { font-weight: 600; }
+.adm-table .adm-actions { text-align: right; width: 1%; white-space: nowrap; }
+.adm-user { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.adm-user-text { display: flex; flex-direction: column; min-width: 0; }
+.adm-user-text strong { overflow: hidden; text-overflow: ellipsis; }
+.adm-user-text small { color: var(--muted-foreground); font-size: 13px; }
+.adm-self { color: var(--muted-foreground); font-weight: 400; }
+.adm-blocked .adm-user-text strong { color: var(--text-2); }
+.adm-revoked td { color: var(--muted-foreground); }
+.adm-revoked td strong { color: var(--muted-foreground); }
+.adm-confirm { display: inline-flex; gap: 6px; }
+.adm-more { font-size: 16px; line-height: 1; }
+
+.adm-inline-tr td { background: var(--muted) !important; }
+.adm-inline { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.adm-inline > div:first-child { min-width: 220px; }
+.adm-inline p { margin: 2px 0 0; color: var(--muted-foreground); font-size: 13px; }
+.adm-inline .adm-inline-row { flex: 1; min-width: 280px; justify-content: flex-end; }
+.adm-inline-danger strong { color: var(--bad); }
+
+.adm-menu { position: fixed; z-index: 60; }
+.adm-menu > button:disabled { opacity: .45; cursor: not-allowed; }
+
+/* ---------- registration ---------- */
+.adm-reg { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 32px; align-items: start; }
+.adm-modes { display: flex; flex-direction: column; gap: 8px; }
+.adm-mode { display: flex; gap: 12px; padding: 14px 16px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); cursor: pointer; transition: background-color var(--t), border-color var(--t), box-shadow var(--t); }
+.adm-mode:hover { background: var(--accent); }
+.adm-mode.on { background: var(--accent); border-color: var(--primary); }
+.adm-mode:has(input:focus-visible) { box-shadow: var(--focus); }
+.adm-mode input { margin-top: 2px; accent-color: var(--primary); }
+.adm-mode span { display: flex; flex-direction: column; gap: 2px; }
+.adm-mode strong { font-size: 14px; font-weight: 500; }
+.adm-mode small { color: var(--muted-foreground); font-size: 13px; line-height: 1.4; }
+.adm-allow-form { display: grid; grid-template-columns: 1fr; gap: 8px; }
+.adm-allow-form .ui-btn { justify-self: start; }
+.adm-allow-list { margin-top: 16px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); overflow: hidden; }
+.adm-allow-list > .adm-muted { margin: 0; padding: 14px; }
+.adm-allow-row { display: flex; align-items: center; gap: 12px; padding: 12px 16px; min-height: 52px; border-bottom: 1px solid var(--border); }
+.adm-allow-row:last-child { border-bottom: 0; }
+.adm-allow-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.adm-allow-text strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.adm-allow-text small { color: var(--muted-foreground); font-size: 13px; }
+
+/* ---------- settings ---------- */
+.adm-profile { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.adm-profile-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.adm-profile-meta strong { font-size: 14px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.adm-profile-meta small { color: var(--muted-foreground); font-size: 13px; }
+.adm-keys { margin-top: 16px; }
+.adm-created { margin-top: 12px; padding: 14px; border: 1px solid color-mix(in oklch, var(--success) 40%, var(--border)); border-radius: var(--radius-lg); background: var(--ok-soft); }
+.adm-created label { display: block; margin-bottom: 6px; color: var(--ok); font-size: 12px; font-weight: 500; }
+.adm-created .ui-input { background: var(--background); }
+.adm-revoked-group { margin-top: 14px; }
+.adm-revoked-toggle { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px; padding: 2px 0; border: 0; background: none; color: var(--muted-foreground); font: 500 14px var(--font); cursor: pointer; }
+.adm-revoked-toggle:hover { color: var(--text); }
+.adm-revoked-toggle:focus-visible { outline: 0; box-shadow: var(--focus); border-radius: 4px; }
+.adm-revoked-toggle svg { transition: transform var(--t); }
+.adm-revoked-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+
+.adm-storage-sum { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+.adm-storage-sum strong { font-size: 24px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }
+.adm-storage-sum span { color: var(--muted-foreground); }
+.adm-storage-sum small { color: var(--muted-foreground); font-size: 13px; }
+.adm-bar { height: 8px; border-radius: 999px; background: color-mix(in oklch, var(--primary) 20%, transparent); overflow: hidden; }
+.adm-bar > div { height: 100%; border-radius: 999px; background: var(--primary); transition: width .4s var(--ease); }
+.adm-storage-list { margin-top: 12px; }
+.adm-storage-row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); font-size: 14px; }
+.adm-storage-row:last-child { border-bottom: 0; }
+.adm-storage-row small { color: var(--muted-foreground); font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* ---------- guide (docs) ---------- */
+.adm-doc { max-width: 760px; font-size: 14px; line-height: 1.65; }
+.adm-lead { margin: 4px 0 28px; color: var(--muted-foreground); font-size: 16px; line-height: 1.6; }
+.adm-doc-body { display: flex; flex-direction: column; gap: 32px; }
+.adm-doc h2 { margin: 0 0 8px; font-size: 18px; font-weight: 600; }
+.adm-doc p { margin: 8px 0; color: var(--muted-foreground); }
+.adm-doc strong { color: var(--text); font-weight: 600; }
+.adm-doc p code { padding: 2px 6px; border: 0; border-radius: var(--radius-sm); background: var(--muted); color: var(--foreground); font-size: 12px; }
+.adm-pre { margin: 10px 0 12px; padding: 16px; overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--muted); color: var(--text); font: 12.5px/1.6 var(--mono); white-space: pre; }
+.adm-copy { margin: 12px 0; }
+.adm-copy label { display: block; margin-bottom: 8px; color: var(--foreground); font-size: 14px; font-weight: 500; }
+.adm-copy .adm-inline-row { align-items: stretch; }
+.adm-doc-actions { display: flex; gap: 6px; }
+
+/* ---------- ShareUsersBox (inside library dialogs) ---------- */
+.private-share-box { display: flex; flex-direction: column; gap: 10px; }
+.private-share-head { display: flex; flex-direction: column; gap: 2px; }
+.private-share-head strong { font-size: 14px; font-weight: 500; }
+.private-share-head small { color: var(--muted-foreground); font-size: 13px; }
+.private-share-input { display: flex; gap: 8px; }
+.private-share-input .ui-input { flex: 1; min-width: 0; }
+.private-share-list { border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); overflow: hidden; }
+.private-share-empty { margin: 0; padding: 14px; color: var(--muted-foreground); font-size: 13px; }
+.private-share-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.private-share-row:last-child { border-bottom: 0; }
+.private-share-email { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (prefers-reduced-motion: reduce) {
+  .adm-mode, .adm-bar > div, .adm-revoked-toggle svg { transition: none; }
+}
+@media (max-width: 800px) {
+  .adm-page { padding: 8px 14px 40px; }
+  .adm-reg { grid-template-columns: 1fr; gap: 24px; }
+  .adm-grid-2 { grid-template-columns: 1fr; }
+  .adm-table { display: block; overflow-x: auto; }
+  .adm-inline .adm-inline-row { flex-wrap: wrap; justify-content: flex-start; }
+  .ui-tabs { overflow-x: auto; }
+  .ui-tabs > button { white-space: nowrap; }
+}

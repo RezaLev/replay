@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import demoEvents from './demo-data.json';
+import './styles/index.css';
 import './style.css';
 import Library from './Library.tsx';
 import Player, { type PlayerProps } from './Player.tsx';
 import Settings from './Settings.tsx';
 import Guide from './Guide.tsx';
 import Sidebar from './Sidebar.tsx';
+import TopBar from './TopBar.tsx';
+import { focusLibrarySearch } from './librarySearch.ts';
 import Admin from './Admin.tsx';
 import FolderDialog from './FolderDialog.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
@@ -54,6 +57,13 @@ function App() {
   const [playerManage, setPlayerManage] = useState<ManageTarget | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimer = useRef<number | null>(null);
+  const pendingSearchFocus = useRef(false);
+  const [sidebarPref, setSidebarPref] = useState<boolean | null>(() => {
+    try {
+      const v = localStorage.getItem('replay.sidebarCollapsed');
+      return v === 'true' ? true : v === 'false' ? false : null;
+    } catch { return null; }
+  });
 
   function showToast(text: string, tone: 'ok' | 'error' = 'ok') {
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
@@ -92,6 +102,32 @@ function App() {
   useEffect(() => {
     setPlayerMenuOpen(false);
   }, [route]);
+
+  // ⌘K / Ctrl+K focuses the library search input (navigating to the library first when needed).
+  function openSearch() {
+    if (focusLibrarySearch()) return;
+    pendingSearchFocus.current = true;
+    navigate({ view: 'library', tab: 'recordings', folderId: null });
+  }
+  const openSearchRef = useRef(openSearch);
+  openSearchRef.current = openSearch;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'k') {
+        const t = e.target as HTMLElement | null;
+        if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+        // Don't navigate away while a note editor or dialog is open.
+        if (document.querySelector('textarea, dialog[open]')) return;
+        e.preventDefault();
+        openSearchRef.current();
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  useEffect(() => {
+    if (pendingSearchFocus.current && route.view === 'library' && focusLibrarySearch()) pendingSearchFocus.current = false;
+  }, [route, libraryLoading, authUser]);
 
   useEffect(() => {
     fetch('/api/auth/me').then(r => r.ok ? r.json() : Promise.reject())
@@ -274,8 +310,22 @@ function App() {
   const playerRun = route.view === 'player' && playerProject
     ? playerProject.runs.find(r => r.id === route.runId) || playerProject.trash?.find(r => r.id === route.runId) || null
     : null;
+  const selectedFolder = projects.find(p => p.id === activeFolderId) || null;
+  const onPlayerRoute = route.view === 'player' || route.view === 'demo';
+  const sidebarCollapsed = sidebarPref ?? onPlayerRoute;
+  const toggleSidebar = () => {
+    const next = !sidebarCollapsed;
+    setSidebarPref(next);
+    try { localStorage.setItem('replay.sidebarCollapsed', String(next)); } catch { /* storage unavailable */ }
+  };
+  const homeActive = route.view === 'library' && !route.folderId && route.tab === 'recordings';
   const sidebarProps = {
     projects,
+    selected: selectedFolder,
+    homeActive,
+    settingsActive: route.view === 'settings',
+    adminActive: route.view === 'admin',
+    guideActive: route.view === 'guide',
     onSelect: (p: Project) => navigate({ view: 'library', tab: 'recordings', folderId: p.id }),
     onShowAll: () => navigate({ view: 'library', tab: 'recordings', folderId: null }),
     onSettings: () => navigate({ view: 'settings' }),
@@ -284,80 +334,80 @@ function App() {
     onLogout: logout,
     onAddFolder: () => setFolderModal({ action: 'create' }),
     onFolderAction: (action: 'rename' | 'delete' | 'share', project: Project) => setFolderModal({ action, project }),
+    onSearch: openSearch,
     user: authUser,
+    collapsed: sidebarCollapsed,
+    onToggleCollapsed: toggleSidebar,
   };
   const canManagePlayer = Boolean(playerProject && playerRun && playerRun.access !== 'shared' && playerRun.access !== 'admin');
+  const goHome = () => navigate({ view: 'library', tab: 'recordings', folderId: null });
+  const headingActions = canManagePlayer && playerProject && playerRun ? (
+    <RecordingDropdown
+      variant="header"
+      project={playerProject}
+      run={playerRun}
+      open={playerMenuOpen}
+      onToggle={() => setPlayerMenuOpen(v => !v)}
+      onClose={() => setPlayerMenuOpen(false)}
+      onAction={handlePlayerMenuAction}
+    />
+  ) : null;
+  const pageBar = (title: string) => <TopBar crumbs={['Ruang pengujian', title]} />;
+  const statusBadge = recording?.status === 'passed' ? <span className="ui-badge ui-badge-ok">Lulus</span>
+    : recording?.status === 'failed' ? <span className="ui-badge ui-badge-bad">Gagal</span>
+    : recording?.status === 'skipped' ? <span className="ui-badge ui-badge-muted">Dilewati</span> : null;
 
   return <>
-    {route.view === 'library' && (
-      <Library
-        projects={projects}
-        loading={libraryLoading}
-        error={libraryError}
-        onRefresh={refreshProjects}
-        onOpen={openRun}
-        onDemo={showDemo}
-        onSettings={sidebarProps.onSettings}
-        onAdmin={sidebarProps.onAdmin}
-        onGuide={sidebarProps.onGuide}
-        onLogout={logout}
-        onAddFolder={sidebarProps.onAddFolder}
-        onFolderAction={sidebarProps.onFolderAction}
-        onNotify={showToast}
-        user={authUser}
-        tab={route.tab}
-        folderId={route.folderId}
-        onTabChange={(tab) => navigate({ view: 'library', tab, folderId: null })}
-        onFolderChange={(folderId) => navigate({ view: 'library', tab: 'recordings', folderId })}
-      />
-    )}
-    {route.view === 'settings' && (
-      <div className="library-app">
-        <Sidebar {...sidebarProps} selected={null} settingsActive />
-        <Settings user={authUser} onNotify={showToast} />
-      </div>
-    )}
-    {route.view === 'admin' && (
-      <div className="library-app">
-        <Sidebar {...sidebarProps} selected={null} adminActive />
-        <Admin user={authUser} onNotify={showToast} />
-      </div>
-    )}
-    {route.view === 'guide' && (
-      <div className="library-app">
-        <Sidebar {...sidebarProps} selected={null} guideActive />
-        <Guide onNotify={showToast} />
-      </div>
-    )}
-    {(route.view === 'player' || route.view === 'demo') && (
-      <div className="library-app">
-        <Sidebar {...sidebarProps} homeActive={false} selected={projects.find(p => p.id === activeFolderId) || null} />
-        <div className="player-col">
-          {recordingLoading ? (
-            <main className="library-main"><div className="library-state"><span className="spinner" /> Memuat rekaman…</div></main>
-          ) : recordingError || !recording ? (
-            <main className="library-main"><div className="library-state"><strong>Rekaman tidak ditemukan</strong><p>{recordingError || 'Rekaman tidak tersedia.'}</p><button className="button secondary" onClick={() => navigate({ view: 'library', tab: 'recordings', folderId: null })}>Kembali ke semua rekaman</button></div></main>
-          ) : (
-            <Player
-              {...recording}
-              onAnnotate={recording.demo || !recording.meta || !canManagePlayer ? null : (i, n) => annotate(i, n, recording.meta!)}
-              onBack={() => navigate({ view: 'library', tab: 'recordings', folderId: activeFolderId })}
-              headingActions={canManagePlayer && playerProject && playerRun ? (
-                <RecordingDropdown
-                  variant="header"
-                  project={playerProject}
-                  run={playerRun}
-                  open={playerMenuOpen}
-                  onToggle={() => setPlayerMenuOpen(v => !v)}
-                  onClose={() => setPlayerMenuOpen(false)}
-                  onAction={handlePlayerMenuAction}
+    <div className={`app-shell${sidebarCollapsed ? ' is-rail' : ''}`}>
+      <Sidebar {...sidebarProps} />
+      <div className="app-main">
+        {route.view === 'library' && (
+          <Library
+            projects={projects}
+            loading={libraryLoading}
+            error={libraryError}
+            onRefresh={refreshProjects}
+            onOpen={openRun}
+            onDemo={showDemo}
+            onAddFolder={() => setFolderModal({ action: 'create' })}
+            onNotify={showToast}
+            tab={route.tab}
+            folderId={route.folderId}
+            onTabChange={(tab) => navigate({ view: 'library', tab, folderId: null })}
+            onFolderChange={(folderId) => navigate({ view: 'library', tab: 'recordings', folderId })}
+          />
+        )}
+        {route.view === 'settings' && <>{pageBar('Pengaturan')}<Settings user={authUser} onNotify={showToast} /></>}
+        {route.view === 'admin' && <>{pageBar('Pengguna & akses')}<Admin user={authUser} onNotify={showToast} /></>}
+        {route.view === 'guide' && <>{pageBar('Panduan')}<Guide onNotify={showToast} /></>}
+        {(route.view === 'player' || route.view === 'demo') && (
+          <div className="player-col">
+            {recordingLoading ? (
+              <main className="library-main"><div className="library-state"><span className="spinner" /> Memuat rekaman…</div></main>
+            ) : recordingError || !recording ? (
+              <main className="library-main"><div className="library-state"><strong>Rekaman tidak ditemukan</strong><p>{recordingError || 'Rekaman tidak tersedia.'}</p><button className="button secondary" onClick={goHome}>Kembali ke semua rekaman</button></div></main>
+            ) : (
+              <>
+                <TopBar
+                  back={() => navigate({ view: 'library', tab: 'recordings', folderId: activeFolderId })}
+                  backLabel="Kembali ke perpustakaan"
+                  crumbs={['Ruang pengujian', recording.demo ? 'Contoh' : (recording.projectPill || 'Rekaman')]}
+                  title={recording.title}
+                  badge={statusBadge}
+                  meta={recording.subtitle}
+                  actions={headingActions}
                 />
-              ) : null}
-            />
-          )}
-        </div>
+                <Player
+                  {...recording}
+                  onAnnotate={recording.demo || !recording.meta || !canManagePlayer ? null : (i, n) => annotate(i, n, recording.meta!)}
+                  onBack={() => navigate({ view: 'library', tab: 'recordings', folderId: activeFolderId })}
+                />
+              </>
+            )}
+          </div>
+        )}
       </div>
-    )}
+    </div>
     {folderModal && <FolderDialog key={`${folderModal.action}-${folderModal.project?.id || 'new'}`} target={folderModal} projects={projects} onClose={() => setFolderModal(null)} onDone={onFolderDone} onNotify={showToast} />}
     {playerManage && (
       <ManageDialog
