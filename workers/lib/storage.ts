@@ -668,11 +668,14 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput) {
 
   let uploadUrl: string | null = null;
   if (hasVideo && videoKey) {
-    if (env.R2_ACCOUNT_ID && env.R2_BUCKET_NAME && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY) {
+    const bucketName = env.R2_BUCKET_NAME || env.R2_BUCKET;
+    const endpoint = env.R2_ENDPOINT || (env.R2_ACCOUNT_ID ? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : '');
+    if (endpoint && bucketName && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY) {
       uploadUrl = await presignR2PutUrl(
         {
-          accountId: env.R2_ACCOUNT_ID,
-          bucketName: env.R2_BUCKET_NAME,
+          endpoint,
+          region: env.R2_REGION || 'auto',
+          bucketName,
           accessKeyId: env.R2_ACCESS_KEY_ID,
           secretAccessKey: env.R2_SECRET_ACCESS_KEY,
         },
@@ -771,7 +774,7 @@ export async function commitUpload(
   const noteCount = annotations ? Object.keys(annotations).length : 0;
   await db.batch([
     db
-      .prepare('INSERT OR IGNORE INTO projects (id, name, path, created_at) VALUES (?, ?, ?, ?)')
+      .prepare('INSERT INTO projects (id, name, path, created_at) VALUES (?, ?, ?, ?) ON CONFLICT (id) DO NOTHING')
       .bind(row.project_id, row.project_name, row.project_path, nowIso),
     db
       .prepare(

@@ -76,6 +76,9 @@ export interface WorkerEnv {
   ASSETS?: Fetcher;
   SHARE_PUBLIC_URL?: string;
   R2_ACCOUNT_ID?: string;
+  R2_ENDPOINT?: string;
+  R2_REGION?: string;
+  R2_BUCKET?: string;
   R2_BUCKET_NAME?: string;
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;

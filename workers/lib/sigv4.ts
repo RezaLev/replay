@@ -1,7 +1,9 @@
 import { bytesToHex, sha256Hex } from './types.ts';
 
 export interface R2S3Credentials {
-  accountId: string;
+  accountId?: string;
+  endpoint?: string;
+  region?: string;
   bucketName: string;
   accessKeyId: string;
   secretAccessKey: string;
@@ -51,10 +53,13 @@ export async function presignR2PutUrl(
   expiresSeconds = 600,
   now = new Date(),
 ): Promise<string> {
-  const region = 'auto';
+  const region = creds.region || 'auto';
   const service = 's3';
-  const host = `${creds.accountId}.r2.cloudflarestorage.com`;
-  const canonicalUri = `/${encodeRfc3986(creds.bucketName)}/${encodeS3KeyPath(objectKey.replace(/^\/+/, ''))}`;
+  const rawEndpoint = creds.endpoint || (creds.accountId ? `https://${creds.accountId}.r2.cloudflarestorage.com` : '');
+  const endpointUrl = new URL(rawEndpoint);
+  const host = endpointUrl.host;
+  const basePath = endpointUrl.pathname.replace(/\/+$/, '');
+  const canonicalUri = `${basePath}/${encodeRfc3986(creds.bucketName)}/${encodeS3KeyPath(objectKey.replace(/^\/+/, ''))}`;
   const { amzDate, dateStamp } = formatAmzDate(now);
   const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
   const clampedExpiry = Math.min(604800, Math.max(1, Math.floor(expiresSeconds)));
@@ -81,5 +86,5 @@ export async function presignR2PutUrl(
   const key = await signingKey(creds.secretAccessKey, dateStamp, region, service);
   const signature = bytesToHex(new Uint8Array(await hmacRaw(key, stringToSign)));
 
-  return `https://${host}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
+  return `${endpointUrl.origin}${canonicalUri}?${canonicalQuery}&X-Amz-Signature=${signature}`;
 }

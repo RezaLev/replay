@@ -14,5 +14,5 @@
     "noUnusedParameters": true,
     "skipLibCheck": true
   },
-  "include": ["vite.config.ts", "scripts/*.ts", "tests/*.ts", "shared/**/*.ts"]
+  "include": ["vite.config.ts", "scripts/*.ts", "server/**/*.ts", "shared/**/*.ts", "tests/*.ts"]
 }
