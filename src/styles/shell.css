@@ -751,7 +751,15 @@ dialog .dialog-foot {
 }
 
 .sb-folder-row.has-menu .sb-folder {
-  padding-right: 34px;
+  padding-right: 8px;
+}
+
+/* count and 3-dot button share the same 26px slot: count idle, button on hover */
+.sb-folder-row.has-menu .sb-count {
+  box-sizing: border-box;
+  width: 26px;
+  padding-left: 0;
+  text-align: center;
 }
 
 .sb-folder-row.has-menu:hover .sb-count,
@@ -1057,6 +1065,15 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
 .sb-divider { height: 1px; margin: 8px 0 0; border: 0; background: var(--sidebar-border); }
 .sb-divider + .sb-section { margin-top: 8px; }
 .sb-nav + .sb-divider { margin-top: 8px; }
+.sb-head + .sb-divider { margin: 12px 0; }
+.sb-nav + .sb-section { margin-top: 12px; }
+
+/* ===== Sidebar: tree hierarchy ===== */
+.sb-parent-row { position: relative; margin-top: 4px; }
+.sb-parent-row .sb-add { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); }
+.sb-parent > svg:last-child { order: 3; margin-left: auto; margin-right: 28px; transition: transform .15s ease; }
+.sb-parent[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
+.sb-children { margin: 2px 0 4px 18px; padding-left: 8px; border-left: 1px solid var(--sidebar-border); }
 
 /* ===== Sidebar: icon rail (desktop only; mobile keeps the drawer) ===== */
 .sb-toggle { background: transparent; color: var(--text-2); flex: none; }
@@ -1081,7 +1098,8 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
   .is-rail .sb-newfolder, .is-rail .sb-search, .is-rail .sb-section,
   .is-rail .sb-divider, .is-rail .sb-link > span, .is-rail .sb-link > small,
   .is-rail .sb-folder-text, .is-rail .sb-folder .sb-count,
-  .is-rail .sb-folder-more, .is-rail .sb-me-text, .is-rail .sb-link > .sb-count { display: none; }
+  .is-rail .sb-folder-more, .is-rail .sb-parent-row, .is-rail .sb-me-text, .is-rail .sb-link > .sb-count { display: none; }
+  .is-rail .sb-children { margin: 0; padding: 0; border: 0; }
   .is-rail .sb-toggle { width: 36px; height: 32px; }
   .is-rail .sb-scroll { margin: 8px -6px 0; padding: 0 6px; overflow-x: hidden; }
   .is-rail .sb-nav { gap: 4px; margin-bottom: 4px; }

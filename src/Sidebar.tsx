@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
-import { focusLibrarySearch } from './librarySearch.ts';
 import type { AuthUser, Project } from './types';
 
 interface SidebarProps {
@@ -33,9 +32,10 @@ interface FolderMenuState {
   openUp: boolean;
 }
 
-export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onLogout, onAddFolder, onSearch, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
+export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
   const [menu, setMenu] = useState<FolderMenuState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [foldersOpen, setFoldersOpen] = useState(true);
   const [tip, setTip] = useState<{ text: string; top: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   const ownedProjects = projects.filter((p) => p.access !== 'shared' && p.access !== 'admin');
@@ -148,28 +148,20 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
         )}
         <button type="button" className="sb-menu-btn sb-close" onClick={close} aria-label="Tutup menu"><Icon name="close" size={16} /></button>
       </div>
-      {onAddFolder && <button type="button" className="ui-btn sb-newfolder" onClick={() => { close(); onAddFolder(); }}><Icon name="folder-plus" size={15} />Folder baru</button>}
-      <button type="button" className="sb-search" onClick={() => { close(); if (onSearch) onSearch(); else focusLibrarySearch(); }} aria-label="Cari rekaman (⌘K)">
-        <Icon name="search" size={15} /><span>Cari rekaman…</span><kbd className="ui-kbd">⌘K</kbd>
-      </button>
+      <hr className="sb-divider" />
       <div className="sb-scroll" onScroll={() => menu && setMenu(null)}>
         <nav className="sb-nav" aria-label="Navigasi utama">
           <button type="button" aria-label={`Semua rekaman ${totalRuns}`} data-tip="Semua rekaman" className={`sb-link${(homeActive ?? (!selected && !settingsActive && !adminActive && !guideActive)) ? ' active' : ''}`} onClick={() => { close(); onShowAll?.(); }}>
             <Icon name="library" size={15} /><span>Semua rekaman</span><small className="sb-count">{totalRuns}</small>
           </button>
-          {onGuide && <button type="button" aria-label="Panduan" data-tip="Panduan" className={`sb-link${guideActive ? ' active' : ''}`} onClick={() => { close(); onGuide(); }}>
-            <Icon name="guide" size={15} /><span>Panduan</span>
-          </button>}
-          {onSettings && <button type="button" aria-label="Pengaturan" data-tip="Pengaturan" className={`sb-link${settingsActive ? ' active' : ''}`} onClick={() => { close(); onSettings(); }}>
-            <Icon name="settings" size={15} /><span>Pengaturan</span>
-          </button>}
         </nav>
-        <hr className="sb-divider" />
-        <div className="sb-section">
-          <span>Folder saya</span>
+        <div className="sb-parent-row">
+          <button type="button" className="sb-link sb-parent" aria-expanded={foldersOpen} onClick={() => setFoldersOpen((o) => !o)}>
+            <Icon name="folder" size={15} /><span>Folder saya</span><Icon name="chevron" size={14} />
+          </button>
           {onAddFolder && <button type="button" className="sb-add" onClick={() => { close(); onAddFolder(); }} aria-label="Tambah folder" title="Tambah folder"><Icon name="plus" size={14} /></button>}
         </div>
-        <div className="sb-nav">{ownedProjects.map((p) => renderFolderRow(p, true))}</div>
+        {foldersOpen && <div className="sb-nav sb-children">{ownedProjects.map((p) => renderFolderRow(p, true))}</div>}
         {sharedProjects.length > 0 && (
           <>
             <hr className="sb-divider" />
@@ -203,6 +195,14 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
         <div className="record-menu-sep" role="separator" />
         <button type="button" role="menuitem" className="danger" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('delete', p); }}><Icon name="trash" size={15} /><span>Hapus folder</span></button>
       </div>}
+      <nav className="sb-nav sb-bottom-nav" aria-label="Bantuan dan pengaturan">
+        {onGuide && <button type="button" aria-label="Panduan" data-tip="Panduan" className={`sb-link${guideActive ? ' active' : ''}`} onClick={() => { close(); onGuide(); }}>
+          <Icon name="guide" size={15} /><span>Panduan</span>
+        </button>}
+        {onSettings && <button type="button" aria-label="Pengaturan" data-tip="Pengaturan" className={`sb-link${settingsActive ? ' active' : ''}`} onClick={() => { close(); onSettings(); }}>
+          <Icon name="settings" size={15} /><span>Pengaturan</span>
+        </button>}
+      </nav>
       <div className="sb-me-wrap">
         <button type="button" className={`sb-me${settingsActive ? ' active' : ''}`} onClick={() => { close(); onSettings?.(); }} aria-label="Buka profil dan pengaturan" data-tip={user?.email || 'Pengaturan'} title={collapsed ? undefined : 'Pengaturan'}>
           <span className="ui-avatar">{(user?.email || 'R').slice(0, 1)}</span>
