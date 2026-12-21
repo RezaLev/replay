@@ -84,20 +84,36 @@ export async function rateLimited(db: D1Database, bucketKey: string, maxPerMinut
   try {
     const row = await db
       .prepare(
-        `INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)
+        `INSERT INTO auth_rate_limits (key, count, reset_at) VALUES (?, 1, ?)
          ON CONFLICT (key) DO UPDATE SET
-           count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
-           reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
+           count = CASE WHEN auth_rate_limits.reset_at <= ? THEN 1 ELSE auth_rate_limits.count + 1 END,
+           reset_at = CASE WHEN auth_rate_limits.reset_at <= ? THEN excluded.reset_at ELSE auth_rate_limits.reset_at END
          RETURNING count`,
       )
       .bind(bucketKey, now + 60000, now, now)
       .first<{ count: number }>();
-    if (Math.random() < 0.01) await db.prepare('DELETE FROM rate_limits WHERE reset_at < ?').bind(now - 3600000).run();
+    if (Math.random() < 0.01) await db.prepare('DELETE FROM auth_rate_limits WHERE reset_at < ?').bind(now - 3600000).run();
+    rateLimitHealth.store = 'db';
     return Number(row?.count ?? 0) > maxPerMinute;
-  } catch {
+  } catch (err) {
+    rateLimitHealth.store = 'memory';
+    rateLimitHealth.lastError = err instanceof Error ? err.message.slice(0, 300) : String(err);
+    rateLimitHealth.lastErrorAt = new Date().toISOString();
+    if (now - lastRateLimitLog > 60000) {
+      lastRateLimitLog = now;
+      console.error(`[rate-limit] database counter unavailable, using in-memory fallback: ${rateLimitHealth.lastError}`);
+    }
     return rateLimitedInMemory(bucketKey, maxPerMinute);
   }
 }
+
+// Last outcome of the shared counter, exposed to admins via /api/admin/diagnostics.
+export const rateLimitHealth: { store: 'db' | 'memory' | 'unused'; lastError: string | null; lastErrorAt: string | null } = {
+  store: 'unused',
+  lastError: null,
+  lastErrorAt: null,
+};
+let lastRateLimitLog = 0;
 
 export function clientIp(request: Request): string {
   return request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'unknown';

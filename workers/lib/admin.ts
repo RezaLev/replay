@@ -8,6 +8,7 @@ import {
   normalizeStatus,
   originOk,
   PBKDF2_ITERATIONS,
+  rateLimitHealth,
   requireAdmin,
   sendActivationEmail,
   validatePasswordInput,
@@ -244,6 +245,10 @@ export async function handleAdminRoutes(request: Request, url: URL, env: WorkerE
   const auth = await requireAdmin(request, env.DB);
   if ('response' in auth) return auth.response;
   const actorId = auth.cred.user.id;
+
+  if (p === '/api/admin/diagnostics' && request.method === 'GET') {
+    return jsonResponse({ rateLimit: rateLimitHealth });
+  }
 
   if (p === '/api/admin/users') {
     if (request.method === 'GET') {

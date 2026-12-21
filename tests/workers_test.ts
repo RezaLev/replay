@@ -655,8 +655,15 @@ test('login rate limit is stored in the database, so it holds across server inst
     for (let i = 0; i < 11; i++) statuses.push((await attempt()).status);
     assert.deepEqual(statuses.slice(0, 10), Array(10).fill(401));
     assert.equal(statuses[10], 429);
-    const row = sqlite.prepare('SELECT count FROM rate_limits WHERE key = ?').get('login:203.0.113.9') as { count: number } | undefined;
+    const row = sqlite.prepare('SELECT count FROM auth_rate_limits WHERE key = ?').get('login:203.0.113.9') as { count: number } | undefined;
     assert.equal(row?.count, 11);
+
+    // Falls back to a per-instance counter (and reports it to admins) when the table is unusable.
+    sqlite.exec('DROP TABLE auth_rate_limits');
+    assert.equal((await attempt()).status, 401); // fallback counter starts fresh, login still answers
+    const { rateLimitHealth } = await import('../workers/lib/auth.ts');
+    assert.equal(rateLimitHealth.store, 'memory');
+    assert.match(rateLimitHealth.lastError || '', /auth_rate_limits/);
   } finally {
     sqlite.close();
   }
