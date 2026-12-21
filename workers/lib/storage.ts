@@ -2,7 +2,7 @@ import type { D1Database, R2Bucket, WorkerEnv } from '../env.d.ts';
 import { presignR2PutUrl } from './sigv4.ts';
 import { buildReport, cleanSkema } from '../../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../../shared/report/types.ts';
-import { cleanGuide, decodeGuideImages, guideImageType, type GuideData, type GuideUpload } from '../../shared/guide.ts';
+import { cleanGuide, decodeGuideImages, guideImageType, validGuideNote, withGuideNote, type GuideData, type GuideUpload } from '../../shared/guide.ts';
 import { normalizeRunStatus } from '../../shared/status.ts';
 import {
   httpError,
@@ -762,6 +762,10 @@ export async function manageRunAction(
       .prepare('UPDATE runs SET annotations = ?, note_count = ? WHERE project_id = ? AND id = ?')
       .bind(annotationsJson, noteCount, projectId!, runId!)
       .run();
+  } else if (action === 'guide-note') {
+    if (!validGuideNote(index, note)) throw httpError(400, 'Deskripsi langkah tidak valid.');
+    const notes = withGuideNote(record.guideNotes, index, note as string);
+    if (notes) record.guideNotes = notes; else delete record.guideNotes;
   } else {
     throw httpError(400, 'Aksi tidak dikenal.');
   }
@@ -1124,11 +1128,13 @@ export async function commitUpload(
   }
 
   let annotations: Record<string, string> | undefined;
+  let guideNotes: Record<string, string> | undefined;
   const prevObj = await bucket.get(runJsonKey(row.project_id, row.run_id));
   if (prevObj) {
     try {
       const prev = (await prevObj.json<RunRecord>()) as RunRecord;
       if (prev.annotations && typeof prev.annotations === 'object') annotations = prev.annotations;
+      if (prev.guideNotes && typeof prev.guideNotes === 'object') guideNotes = prev.guideNotes;
     } catch {}
   }
 
@@ -1146,6 +1152,7 @@ export async function commitUpload(
     video: row.video_ext ? `/replay-files/${row.project_id}/${row.run_id}/video.${row.video_ext}` : null,
     events,
     ...(annotations ? { annotations } : {}),
+    ...(guideNotes ? { guideNotes } : {}),
   };
 
   await bucket.put(runJsonKey(row.project_id, row.run_id), JSON.stringify(record, null, 2), {

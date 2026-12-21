@@ -89,6 +89,7 @@ export default {
           startedAt: record.startedAt,
           events: redactForShare(record.events || []),
           annotations: redactForShare(record.annotations || {}),
+          guideNotes: redactForShare(record.guideNotes || {}),
           hasVideo: !!record.video,
           videoStart: record.videoStart || null,
           approximate: record.approximate,

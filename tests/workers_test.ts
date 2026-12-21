@@ -452,10 +452,35 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     );
     assert.equal(imgNoAuth.status, 401);
 
+    // Panduan step descriptions: saved by the owner, kept in run.json, shown read-only on the share link.
+    const guideNote = (index: unknown, note: unknown) =>
+      appWorker.fetch(
+        new Request('https://app.example.workers.dev/api/replay/recordings/action', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookie, Origin: 'https://app.example.workers.dev' },
+          body: JSON.stringify({ action: 'guide-note', projectId: initJson.projectId, runId: initJson.runId, index, note }),
+        }),
+        env,
+      );
+    assert.equal((await guideNote(1, '  Pakai email kantor.  ')).status, 200);
+    assert.equal((await guideNote(3, 'sementara')).status, 200);
+    assert.equal((await guideNote(3, '   ')).status, 200); // blank removes it
+    assert.equal((await guideNote(300, 'x')).status, 400);
+    assert.equal((await guideNote(0, 'x'.repeat(2001))).status, 400);
+    const runAfterNotes = (await (
+      await appWorker.fetch(
+        new Request(`https://app.example.workers.dev/replay-files/${initJson.projectId}/${initJson.runId}/run.json`, { headers: { Cookie: cookie } }),
+        env,
+      )
+    ).json()) as { guideNotes?: Record<string, string> };
+    assert.deepEqual(runAfterNotes.guideNotes, { 1: 'Pakai email kantor.' });
+
     const shareGuide = (await (await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/api/shared/${token}`), env)).json()) as {
       guide: { steps: { text: string; url: string | null }[] } | null;
+      guideNotes?: Record<string, string>;
     };
     assert.equal(shareGuide.guide?.steps.length, 4);
+    assert.deepEqual(shareGuide.guideNotes, { 1: 'Pakai email kantor.' });
     assert.ok(!shareGuide.guide!.steps[0].url!.includes('abc'));
     const shareImg = await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/guide/${token}/001.jpg`), env);
     assert.equal(shareImg.status, 200);

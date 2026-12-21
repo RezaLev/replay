@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash } from 'node:crypto';
 import { buildReport, cleanSkema } from '../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../shared/report/types.ts';
-import { cleanGuide, decodeGuideImages, type GuideUpload } from '../shared/guide.ts';
+import { cleanGuide, decodeGuideImages, validGuideNote, withGuideNote, type GuideUpload } from '../shared/guide.ts';
 import { normalizeRunStatus } from '../shared/status.ts';
 import { errCode, httpError, type ProjectMeta, type ProjectWithRuns, type RunRecord, type RunSummary } from './types.ts';
 
@@ -323,6 +323,10 @@ export async function manageRunAction(input: ManageRunInput): Promise<{ ok: true
     if (note.trim()) record.annotations[index] = note.trim();
     else delete record.annotations[index];
     if (!Object.keys(record.annotations).length) delete record.annotations;
+  } else if (action === 'guide-note') {
+    if (!validGuideNote(index, note)) throw httpError(400, 'Deskripsi langkah tidak valid.');
+    const notes = withGuideNote(record.guideNotes, index, note as string);
+    if (notes) record.guideNotes = notes; else delete record.guideNotes;
   } else {
     throw httpError(400, 'Aksi tidak dikenal.');
   }
@@ -711,9 +715,11 @@ export async function commitUpload(input: {
   }
 
   let annotations: Record<string, string> | undefined;
+  let guideNotes: Record<string, string> | undefined;
   try {
     const prev = JSON.parse(await readFile(path.join(dir, 'run.json'), 'utf8')) as RunRecord;
     if (prev.annotations && typeof prev.annotations === 'object') annotations = prev.annotations;
+    if (prev.guideNotes && typeof prev.guideNotes === 'object') guideNotes = prev.guideNotes;
   } catch {}
 
   const events = Array.isArray(input.events) ? (scrubUploaded(input.events) as unknown[]) : [];
@@ -730,6 +736,7 @@ export async function commitUpload(input: {
     video: entry.videoExt ? `/replay-files/${entry.projectId}/${entry.runId}/video.${entry.videoExt}` : null,
     events,
     ...(annotations ? { annotations } : {}),
+    ...(guideNotes ? { guideNotes } : {}),
   };
 
   await writeRun(dir, record);

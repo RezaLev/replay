@@ -124,3 +124,34 @@ export function decodeGuideImages(input: unknown, referenced: GuideData): Map<st
   }
   return out;
 }
+
+// Per-step descriptions written by people in the Panduan view, keyed by the step's index
+// (0-based, matching guide.steps). Stored in run.json so they survive a re-upload of the run.
+export type GuideNotes = Record<string, string>;
+export const GUIDE_NOTE_MAX = 2000;
+
+export function validGuideNote(index: unknown, note: unknown): index is number {
+  return typeof index === 'number' && Number.isInteger(index) && index >= 0 && index < GUIDE_MAX_STEPS
+    && typeof note === 'string' && note.length <= GUIDE_NOTE_MAX;
+}
+
+/** Returns the notes with `index` set to `note` (or removed when blank); undefined when none remain. */
+export function withGuideNote(notes: GuideNotes | undefined, index: number, note: string): GuideNotes | undefined {
+  const next: GuideNotes = { ...(notes || {}) };
+  const text = note.trim();
+  if (text) next[index] = text; else delete next[index];
+  return Object.keys(next).length ? next : undefined;
+}
+
+/** Keeps only well-formed entries (numeric index in range, non-empty string within the size limit). */
+export function cleanGuideNotes(input: unknown): GuideNotes {
+  const out: GuideNotes = {};
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return out;
+  for (const [k, v] of Object.entries(input as Record<string, unknown>)) {
+    const i = Number(k);
+    if (!/^\d+$/.test(k) || i >= GUIDE_MAX_STEPS || typeof v !== 'string') continue;
+    const text = v.trim().slice(0, GUIDE_NOTE_MAX);
+    if (text) out[k] = text;
+  }
+  return out;
+}

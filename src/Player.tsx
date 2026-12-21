@@ -28,6 +28,9 @@ export interface PlayerProps {
   /** Panduan langkah (Tango-style guide); the Video | Panduan toggle only appears when present. */
   guide?: GuideData | null;
   guideImageUrl?: GuideImageUrl;
+  /** Descriptions for Panduan steps (by step index); editable only when onGuideNote is given. */
+  guideNotes?: Record<string, string>;
+  onGuideNote?: ((index: number, note: string) => Promise<void>) | null;
 }
 
 const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2];
@@ -64,6 +67,8 @@ export default function Player({
   headingActions = null,
   guide = null,
   guideImageUrl = () => '',
+  guideNotes = {},
+  onGuideNote = null,
 }: PlayerProps) {
   const [mode, setMode] = useState<View>(initialView);
   const view: View = guide && mode === 'guide' ? 'guide' : 'video';
@@ -298,7 +303,7 @@ export default function Player({
       </div>
       {view === 'video' && videoSrc && hasGuideMarks(guide) && <button type="button" className={`vh-toggle${hl ? ' on' : ''}`} aria-pressed={hl} title="Tampilkan sorotan langkah di atas video" onClick={toggleHl}><Icon name="eye" size={16} />Sorotan</button>}
     </div>}
-    {guide && view === 'guide' && <GuideView guide={guide} imageUrl={guideImageUrl} onSeekVideo={seekGuideStep} />}
+    {guide && view === 'guide' && <GuideView guide={guide} imageUrl={guideImageUrl} onSeekVideo={seekGuideStep} notes={guideNotes} onNote={onGuideNote} />}
     <div className={`rp${topbar ? ' rp-standalone' : ''}${view === 'guide' ? ' rp-off' : ''}`}>
       <section className="rp-stage" aria-label="Rekaman">
         <div className="rp-stage-inner">

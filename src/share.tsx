@@ -7,7 +7,7 @@ import './styles/auth.css';
 import Player from './Player.tsx';
 import { playerHeading } from './utils.tsx';
 import type { ReplayEvent } from './types';
-import { cleanGuide } from '../shared/guide.ts';
+import { cleanGuide, cleanGuideNotes } from '../shared/guide.ts';
 
 interface SharedRecording {
   title: string;
@@ -16,6 +16,7 @@ interface SharedRecording {
   status?: string;
   events?: ReplayEvent[];
   annotations?: Record<string, string>;
+  guideNotes?: Record<string, string>;
   hasVideo?: boolean;
   videoStart?: string | null;
   approximate?: boolean;
@@ -51,6 +52,7 @@ function ShareApp() {
     approximate={!!data.approximate}
     guide={cleanGuide(data.guide)}
     guideImageUrl={image => `/guide/${token}/${image}`}
+    guideNotes={cleanGuideNotes(data.guideNotes)}
   />;
 }
 

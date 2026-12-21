@@ -31,6 +31,8 @@ export interface RunRecord {
   video?: string | null;
   events?: unknown[];
   annotations?: Record<string, string>;
+  /** Descriptions for Panduan steps, keyed by guide step index. */
+  guideNotes?: Record<string, string>;
   archivedAt?: string;
   share?: ShareRecord;
 }

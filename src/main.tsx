@@ -5,7 +5,7 @@ import './styles/index.css';
 import './style.css';
 import Library from './Library.tsx';
 import { demoGuide, demoGuideImage } from './demo-guide.ts';
-import { cleanGuide } from '../shared/guide.ts';
+import { cleanGuide, cleanGuideNotes, withGuideNote } from '../shared/guide.ts';
 import Player, { type PlayerProps } from './Player.tsx';
 import Settings from './Settings.tsx';
 import Guide from './Guide.tsx';
@@ -176,6 +176,7 @@ function App() {
           savedLabel: 'Berkas lokal',
           events: data.events || [],
           annotations: data.annotations || {},
+          guideNotes: cleanGuideNotes(data.guideNotes),
           meta: { projectId, runId },
           videoSrc: data.video,
           videoStart: data.videoStart || null,
@@ -245,6 +246,18 @@ function App() {
     });
     if (note.trim()) showToast('Catatan disimpan.');
     else showToast('Catatan dihapus.');
+  }
+
+  async function saveGuideNote(index: number, note: string, meta: { projectId: string; runId: string }) {
+    const res = await fetch('/api/replay/recordings/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'guide-note', projectId: meta.projectId, runId: meta.runId, index, note }),
+    });
+    const result = await res.json().catch(() => ({}));
+    if (!res.ok) throw Error(result.error || 'Deskripsi gagal disimpan.');
+    setRecording(r => (r ? { ...r, guideNotes: withGuideNote(r.guideNotes, index, note) || {} } : r));
+    showToast(note.trim() ? 'Deskripsi disimpan.' : 'Deskripsi dihapus.');
   }
 
   async function logout() {
@@ -405,6 +418,7 @@ function App() {
                 <Player
                   {...recording}
                   onAnnotate={recording.demo || !recording.meta || !canManagePlayer ? null : (i, n) => annotate(i, n, recording.meta!)}
+                  onGuideNote={recording.demo || !recording.meta || !canManagePlayer ? null : (i, n) => saveGuideNote(i, n, recording.meta!)}
                   onBack={() => navigate({ view: 'library', tab: 'recordings', folderId: activeFolderId })}
                 />
               </>

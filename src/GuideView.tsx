@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { GuideData, GuideStep } from '../shared/guide.ts';
+import { GUIDE_NOTE_MAX, type GuideData, type GuideStep } from '../shared/guide.ts';
 import { Icon } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
 
@@ -143,18 +143,66 @@ export interface GuideViewProps {
   imageUrl: GuideImageUrl;
   /** Switch to the video and seek to this step's time. */
   onSeekVideo: ((step: GuideStep) => void) | null;
+  /** Descriptions per step index (0-based). */
+  notes?: Record<string, string>;
+  /** Save a step description (blank removes it); omit for read-only views such as share links. */
+  onNote?: ((index: number, note: string) => Promise<void>) | null;
 }
 
-export function guideMarkdown(guide: GuideData): string {
-  return guide.steps.map(s => `${s.n}. ${s.text}`).join('\n');
+export function guideMarkdown(guide: GuideData, notes: Record<string, string> = {}): string {
+  return guide.steps
+    .map((s, i) => {
+      const note = notes[i];
+      // Indent the description under its list item so Markdown keeps it inside that step.
+      return note ? `${s.n}. ${s.text}\n\n${note.split('\n').map(l => (l ? `   ${l}` : '')).join('\n')}\n` : `${s.n}. ${s.text}`;
+    })
+    .join('\n');
 }
 
-export default function GuideView({ guide, imageUrl, onSeekVideo }: GuideViewProps) {
+function NoteEditor({ initial, n, onSave, onCancel }: { initial: string; n: number; onSave: (note: string) => Promise<void>; onCancel: () => void }) {
+  const [draft, setDraft] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const save = async () => {
+    if (saving) return;
+    setSaving(true); setError('');
+    try { await onSave(draft); }
+    catch (e) { setError(e instanceof Error ? e.message : 'Deskripsi gagal disimpan.'); setSaving(false); }
+  };
+  return (
+    <div className="gd-note-edit">
+      <textarea
+        className="ui-input"
+        rows={3}
+        maxLength={GUIDE_NOTE_MAX}
+        autoFocus
+        value={draft}
+        aria-label={`Deskripsi langkah ${n}`}
+        placeholder="Tambahkan penjelasan untuk langkah ini…"
+        onChange={e => setDraft(e.target.value)}
+        onKeyDown={e => {
+          if (e.key === 'Escape') { e.preventDefault(); onCancel(); }
+          else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); save(); }
+        }}
+      />
+      {error && <p className="rp-note-error" role="alert">{error}</p>}
+      <div className="rp-note-actions">
+        <span className="gd-note-hint">⌘/Ctrl + Enter untuk menyimpan</span>
+        <button type="button" className="ui-btn" disabled={saving} onClick={onCancel}>Batal</button>
+        <button type="button" className="ui-btn ui-btn-primary" disabled={saving} onClick={save}>{saving ? 'Menyimpan…' : 'Simpan'}</button>
+      </div>
+    </div>
+  );
+}
+
+export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, onNote = null }: GuideViewProps) {
   const steps = guide.steps;
   const sections = useMemo(() => groupSections(steps), [steps]);
   const [active, setActive] = useState(0);
   const [zoom, setZoom] = useState<number | null>(null);
   const [copied, setCopied] = useState(false);
+  const [editing, setEditing] = useState<number | null>(null);
+  const noteBtns = useRef<(HTMLButtonElement | null)[]>([]);
   const stepEls = useRef<(HTMLElement | null)[]>([]);
   const outlineEls = useRef<(HTMLButtonElement | null)[]>([]);
   const lastFocus = useRef<HTMLElement | null>(null);
@@ -194,7 +242,7 @@ export default function GuideView({ guide, imageUrl, onSeekVideo }: GuideViewPro
   const closeZoom = useCallback(() => { setZoom(null); lastFocus.current?.focus(); }, []);
 
   const copyMarkdown = async () => {
-    try { await navigator.clipboard.writeText(guideMarkdown(guide)); setCopied(true); setTimeout(() => setCopied(false), 2000); }
+    try { await navigator.clipboard.writeText(guideMarkdown(guide, notes)); setCopied(true); setTimeout(() => setCopied(false), 2000); }
     catch { setCopied(false); }
   };
 
@@ -239,8 +287,28 @@ export default function GuideView({ guide, imageUrl, onSeekVideo }: GuideViewPro
                   <div className="gd-step-head">
                     <span className="gd-num" aria-hidden="true">{s.n}</span>
                     <p className="gd-text" id={`gd-s${s.n}`}>{s.text}</p>
-                    {onSeekVideo && <button type="button" className="ui-btn ui-btn-ghost gd-seek" onClick={() => onSeekVideo(s)} aria-label={`Lihat langkah ${s.n} di video`}><Icon name="play-fill" size={14} />Lihat di video</button>}
+                    {(onNote || onSeekVideo) && (
+                      <div className="gd-step-actions">
+                        {onNote && editing !== i && (
+                          <button type="button" className="ui-btn ui-btn-ghost gd-seek" ref={el => { noteBtns.current[i] = el; }} onClick={() => setEditing(i)} aria-label={`${notes[i] ? 'Edit' : 'Tambah'} deskripsi langkah ${s.n}`}>
+                            <Icon name="edit" size={14} />{notes[i] ? 'Edit deskripsi' : 'Tambah deskripsi'}
+                          </button>
+                        )}
+                        {onSeekVideo && <button type="button" className="ui-btn ui-btn-ghost gd-seek" onClick={() => onSeekVideo(s)} aria-label={`Lihat langkah ${s.n} di video`}><Icon name="play-fill" size={14} />Lihat di video</button>}
+                      </div>
+                    )}
                   </div>
+                  {editing === i && onNote ? (
+                    <NoteEditor
+                      key={i}
+                      n={s.n}
+                      initial={notes[i] || ''}
+                      onCancel={() => { setEditing(null); requestAnimationFrame(() => noteBtns.current[i]?.focus()); }}
+                      onSave={async note => { await onNote(i, note); setEditing(null); requestAnimationFrame(() => noteBtns.current[i]?.focus()); }}
+                    />
+                  ) : notes[i] ? (
+                    <p className="gd-note">{notes[i]}</p>
+                  ) : null}
                   {s.image && (
                     <div className="gd-card">
                       <button type="button" className="gd-zoom" aria-label={`Lihat gambar penuh langkah ${s.n}`} onClick={e => openZoom(i, e)}>

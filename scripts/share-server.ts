@@ -196,6 +196,7 @@ http.createServer(async (req, res) => {
       startedAt: record.startedAt,
       events: redact(record.events || []),
       annotations: redact(record.annotations || {}),
+      guideNotes: redact(record.guideNotes || {}),
       hasVideo: !!record.video,
       videoStart: record.videoStart || null,
       approximate: record.approximate,
