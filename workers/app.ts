@@ -267,10 +267,11 @@ export default {
       } catch (e) {
         return jsonResponse({ error: e instanceof Error ? e.message : 'Akses ditolak.' }, errStatus(e) || 403);
       }
+      // Auth-gated: a shared cache (Cloudflare caches .webm/.jpg/.webp by extension)
+      // must never store these, or it would serve them to anyone without a login.
+      const privateFile = { 'Cache-Control': 'private, no-cache' };
       if (filename.startsWith('guide/')) {
-        const res = await serveR2Object(request, env.BUCKET, guideKey(projectId, runId, filename.slice(6)), guideImageType(filename));
-        if (res.ok) res.headers.set('Cache-Control', 'private, no-cache');
-        return res;
+        return serveR2Object(request, env.BUCKET, guideKey(projectId, runId, filename.slice(6)), guideImageType(filename), privateFile);
       }
       const key =
         filename === 'run.json'
@@ -283,7 +284,7 @@ export default {
         : filename.endsWith('.mp4')
           ? 'video/mp4'
           : 'video/webm';
-      return serveR2Object(request, env.BUCKET, key, contentType);
+      return serveR2Object(request, env.BUCKET, key, contentType, privateFile);
     }
 
     if (pathname === '/agent-setup.txt' && env.ASSETS) {

@@ -356,6 +356,8 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     );
     assert.equal(videoRes.status, 206);
     assert.equal(videoRes.headers.get('content-range'), `bytes 10-13/${payload.byteLength}`);
+    // Auth-gated files must never be stored by a shared cache (Cloudflare caches .webm by extension).
+    assert.equal(videoRes.headers.get('cache-control'), 'private, no-cache');
     assert.equal(await videoRes.text(), 'WEBM');
 
     // 5. Public share link + replay-share worker + redaction + revocation
@@ -401,6 +403,7 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
       env,
     );
     assert.equal(guideRes.status, 200);
+    assert.equal(guideRes.headers.get('cache-control'), 'private, no-cache');
     const stored = (await guideRes.json()) as { steps: { image: string | null }[]; images?: unknown };
     assert.deepEqual(stored.steps.map((x) => x.image), ['001.jpg', null, '003.webp', null]);
     assert.equal(stored.images, undefined);
