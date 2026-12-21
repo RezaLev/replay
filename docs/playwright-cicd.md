@@ -40,11 +40,16 @@ Video diunggah **langsung ke R2** lewat presigned PUT URL, jadi tidak membebani 
 Agar video dan trace terekam untuk tes **lulus maupun gagal** saat `REPLAY_RECORD` aktif, atur `playwright.config.ts`:
 
 ```ts
+expect: { timeout: 10_000 },
 use: {
+  actionTimeout: 10_000,      // klik/isi gagal setelah 10 detik
+  navigationTimeout: 20_000,
   video: process.env.REPLAY_RECORD ? 'on' : 'retain-on-failure',
   trace: process.env.REPLAY_RECORD ? 'on' : 'on-first-retry',
 }
 ```
+
+Tanpa `actionTimeout`, klik/isi ke elemen yang tidak muncul menunggu sampai seluruh `timeout` tes habis, sehingga tes gagal baru tercatat setelah beberapa menit dan videonya berisi layar diam. Dengan batas per aksi, tes langsung gagal di langkah yang bermasalah.
 
 ## 2. GitHub Actions
 

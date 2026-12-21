@@ -74,10 +74,14 @@ node <skill-dir>/scripts/run_playwright_replay.mjs \\
   --project-root "$PWD" \\
   -- tests/checkout.spec.ts --project=chromium`}</pre>
         <p>Agar video &amp; trace terekam juga saat tes <strong>lulus</strong>, atur <code>playwright.config.*</code> proyek Anda:</p>
-        <pre className="adm-pre">{`use: {
+        <pre className="adm-pre">{`expect: { timeout: 10_000 },
+use: {
+  actionTimeout: 10_000,      // klik/isi gagal setelah 10 detik
+  navigationTimeout: 20_000,
   video: process.env.REPLAY_RECORD ? 'on' : 'retain-on-failure',
   trace: process.env.REPLAY_RECORD ? 'on' : 'on-first-retry',
 }`}</pre>
+        <p><code>actionTimeout</code> membuat tes yang gagal langsung berhenti di langkah bermasalah, bukan menunggu sampai seluruh timeout tes habis (video jadi tidak berisi menit-menit layar diam).</p>
       </section>
 
       <section>

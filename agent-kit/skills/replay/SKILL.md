@@ -22,11 +22,16 @@ Opsi tambahan sebelum pemisah `--`:
 Wrapper ini menyetel `REPLAY_RECORD=1` dan `--trace=on`, sehingga disarankan `playwright.config.*` proyek mengaktifkan perekaman saat `REPLAY_RECORD` diset:
 
 ```ts
+expect: { timeout: 10_000 },
 use: {
+  actionTimeout: 10_000,      // klik/isi gagal setelah 10 detik
+  navigationTimeout: 20_000,
   video: process.env.REPLAY_RECORD ? 'on' : 'retain-on-failure',
   trace: process.env.REPLAY_RECORD ? 'on' : 'on-first-retry',
 }
 ```
+
+Tanpa `actionTimeout`, klik/isi ke elemen yang tidak muncul menunggu sampai seluruh `timeout` tes habis, sehingga tes gagal baru tercatat setelah beberapa menit dan videonya berisi layar diam. Dengan batas per aksi, tes langsung gagal di langkah yang bermasalah.
 
 ### Wajib untuk Timeline skenario
 - Bungkus setiap tahap alur pada tes Playwright dengan **`await test.step('Nama langkah', async () => { ... })`** (atau lampirkan attachment JSON `Replay timeline` berisi array `{ langkah, waktu }`).
