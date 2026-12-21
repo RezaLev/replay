@@ -589,10 +589,6 @@ dialog .dialog-foot {
   cursor: pointer;
 }
 
-.sb-logo:hover {
-  background: var(--sidebar-accent);
-}
-
 .sb-logo-mark {
   display: grid;
   place-items: center;
@@ -608,33 +604,6 @@ dialog .dialog-foot {
 
 .sb-menu-btn.sb-close {
   display: none;
-}
-
-.sb-search {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  height: 38px;
-  margin: 14px 0 10px;
-  padding: 0 12px;
-  border: 1px solid var(--input);
-  border-radius: var(--radius-md);
-  background: var(--background);
-  box-shadow: var(--shadow-xs);
-  color: var(--muted-foreground);
-  font: 14px var(--font);
-  text-align: left;
-  cursor: text;
-  transition: border-color var(--t), box-shadow var(--t);
-}
-
-.sb-search:hover {
-  border-color: color-mix(in oklch, var(--primary) 40%, var(--input));
-}
-
-.sb-search .ui-kbd {
-  margin-left: auto;
 }
 
 .sb-scroll {
@@ -827,7 +796,6 @@ dialog .dialog-foot {
 .sb-link:focus-visible,
 .sb-folder:focus-visible,
 .sb-logo:focus-visible,
-.sb-search:focus-visible,
 .sb-folder-more:focus-visible,
 .sb-menu-btn:focus-visible,
 .sb-logout:focus-visible,
@@ -1059,9 +1027,6 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
 }
 
 /* ===== Sidebar: workspace header, folder button, dividers ===== */
-.sb-logo-chev { display: grid; place-items: center; margin-left: auto; color: var(--muted-foreground); }
-.sb-newfolder { width: 100%; height: 36px; margin: 8px 0 0; justify-content: flex-start; padding: 0 12px; gap: 8px; }
-.sb-search { margin: 8px 0 8px; }
 .sb-divider { height: 1px; margin: 8px 0 0; border: 0; background: var(--sidebar-border); }
 .sb-divider + .sb-section { margin-top: 8px; }
 .sb-nav + .sb-divider { margin-top: 8px; }
@@ -1094,8 +1059,8 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
   }
   .is-rail .sb-head { flex-direction: column; gap: 4px; }
   .is-rail .sb-logo { flex: none; width: 36px; height: 36px; padding: 2px; justify-content: center; }
-  .is-rail .sb-logo-label, .is-rail .sb-logo-chev,
-  .is-rail .sb-newfolder, .is-rail .sb-search, .is-rail .sb-section,
+  .is-rail .sb-logo-label,
+  .is-rail .sb-section,
   .is-rail .sb-divider, .is-rail .sb-link > span, .is-rail .sb-link > small,
   .is-rail .sb-folder-text, .is-rail .sb-folder .sb-count,
   .is-rail .sb-folder-more, .is-rail .sb-parent-row, .is-rail .sb-me-text, .is-rail .sb-link > .sb-count { display: none; }

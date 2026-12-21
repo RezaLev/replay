@@ -334,7 +334,6 @@ function App() {
     onLogout: logout,
     onAddFolder: () => setFolderModal({ action: 'create' }),
     onFolderAction: (action: 'rename' | 'delete' | 'share', project: Project) => setFolderModal({ action, project }),
-    onSearch: openSearch,
     user: authUser,
     collapsed: sidebarCollapsed,
     onToggleCollapsed: toggleSidebar,

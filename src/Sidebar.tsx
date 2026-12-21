@@ -12,8 +12,6 @@ interface SidebarProps {
   onGuide?: () => void;
   onLogout?: () => void;
   onAddFolder?: () => void;
-  /** Called when the search field is activated; the shell focuses/navigates to the library search. */
-  onSearch?: () => void;
   onFolderAction?: (action: 'rename' | 'delete' | 'share', project: Project) => void;
   homeActive?: boolean;
   settingsActive?: boolean;
@@ -32,9 +30,23 @@ interface FolderMenuState {
   openUp: boolean;
 }
 
+function LogoutDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => { ref.current?.showModal(); }, []);
+  return <dialog ref={ref} className="ui-dialog" onClose={onCancel} onCancel={onCancel} aria-label="Konfirmasi keluar">
+    <div className="ui-dialog-head"><div><span className="ui-dialog-eyebrow">Keluar</span><h2>Keluar dari akun?</h2></div></div>
+    <div className="ui-dialog-body"><p className="ui-dialog-text">Sesi Anda akan diakhiri dan Anda perlu masuk lagi untuk membuka rekaman.</p></div>
+    <div className="ui-dialog-foot">
+      <button type="button" className="ui-btn" onClick={onCancel}>Batal</button>
+      <button type="button" className="ui-btn ui-btn-primary" autoFocus onClick={onConfirm}>Keluar</button>
+    </div>
+  </dialog>;
+}
+
 export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
   const [menu, setMenu] = useState<FolderMenuState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [confirmLogout, setConfirmLogout] = useState(false);
   const [foldersOpen, setFoldersOpen] = useState(true);
   const [tip, setTip] = useState<{ text: string; top: number } | null>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -139,7 +151,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
     >
       <div className="sb-head">
         <button type="button" className="sb-logo" onClick={() => { close(); onShowAll?.(); }} aria-label="Ke semua rekaman" data-tip="Replay">
-          <span className="sb-logo-mark">▶</span><span className="sb-logo-label">Replay</span><span className="sb-logo-chev"><Icon name="chevron-down" size={14} /></span>
+          <span className="sb-logo-mark">▶</span><span className="sb-logo-label">Replay</span>
         </button>
         {onToggleCollapsed && (
           <button type="button" className="sb-menu-btn sb-toggle" onClick={() => { setTip(null); onToggleCollapsed(); }} aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'} aria-expanded={!collapsed} data-tip={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}>
@@ -208,8 +220,9 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
           <span className="ui-avatar">{(user?.email || 'R').slice(0, 1)}</span>
           <span className="sb-me-text"><strong>{user?.email || 'Replay lokal'}</strong><small>{user ? `${user.role === 'admin' ? 'Admin' : 'Pengguna'} · Pengaturan` : 'Pengaturan'}</small></span>
         </button>
-        {onLogout && <button type="button" className="sb-logout" onClick={onLogout} aria-label="Keluar" data-tip="Keluar" title={collapsed ? undefined : 'Keluar'}><Icon name="logout" size={16} /></button>}
+        {onLogout && <button type="button" className="sb-logout" onClick={() => setConfirmLogout(true)} aria-label="Keluar" data-tip="Keluar" title={collapsed ? undefined : 'Keluar'}><Icon name="logout" size={16} /></button>}
       </div>
     </aside>
+    {confirmLogout && onLogout && <LogoutDialog onCancel={() => setConfirmLogout(false)} onConfirm={() => { setConfirmLogout(false); onLogout(); }} />}
   </>;
 }
