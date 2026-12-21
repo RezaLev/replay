@@ -80,7 +80,7 @@ Setiap elemen dalam `events` wajib punya timestamp ISO pada field `waktu` (atau 
 
 - **`get_failure_summary`**: ambil ringkasan langkah, request HTTP `4xx`/`5xx`, dan console error/warning untuk rekaman gagal tanpa membebani context window.
 - **`list_projects`** / **`list_recordings`**: cari proyek atau run berdasarkan filter `projectId`, `status`, dan `query`.
-- **`get_recording`**: baca detail rekaman (`includeEvents: false` untuk metadata & catatan saja).
-- **`add_annotation`**: pasang catatan review pada indeks langkah (`index`, `note`).
+- **`get_recording`**: baca detail rekaman (`includeEvents: false` untuk metadata & catatan saja). Bila ada Panduan, hasilnya memuat `panduan`: daftar `{ index, text, note? }` per langkah.
+- **`add_annotation`**: pasang catatan review pada indeks langkah (`index`, `note`). Dengan `target: "panduan"`, isinya menjadi deskripsi langkah di tab Panduan; ambil `index`-nya dari daftar `panduan` di `get_recording`. Kosongkan `note` untuk menghapus.
 - **`get_share_link`**: buat tautan publik `replay-share` hanya jika diminta pengguna dan rekaman aman dibagikan.
 - **`manage_recording`** / **`manage_folder`**: rename, move, archive/unarchive, delete permanen, atau kelola folder proyek.

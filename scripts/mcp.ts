@@ -11,7 +11,9 @@ import {
   initUpload,
   commitUpload,
   validIds,
+  readLocalGuide,
 } from './recordings.ts';
+import { guideOutline } from '../shared/guide.ts';
 import { httpError, type ApiScope, type AuthCredential, type ProjectWithRuns } from './types.ts';
 
 const SUPPORTED_PROTOCOLS = new Set(['2025-03-26', '2024-11-05']);
@@ -106,14 +108,20 @@ const TOOLS = [
   },
   {
     name: 'add_annotation',
-    description: 'Pasang atau perbarui catatan pada satu langkah rekaman (kosongkan note untuk menghapus).',
+    description: 'Pasang atau perbarui catatan pada satu langkah rekaman (kosongkan note untuk menghapus). target=panduan mengisi deskripsi langkah di tab Panduan.',
     inputSchema: {
       type: 'object',
       properties: {
         projectId: { type: 'string' },
         runId: { type: 'string' },
-        index: { type: 'integer', minimum: 0, maximum: 9999 },
+        index: { type: 'integer', minimum: 0, maximum: 9999, description: 'Indeks langkah (0-based). Untuk target=panduan pakai index dari daftar panduan di get_recording.' },
         note: { type: 'string', maxLength: 2000 },
+        target: {
+          type: 'string',
+          enum: ['timeline', 'panduan'],
+          default: 'timeline',
+          description: 'timeline = catatan langkah di daftar langkah video; panduan = deskripsi langkah di tab Panduan.',
+        },
       },
       required: ['projectId', 'runId', 'index', 'note'],
       additionalProperties: false,
@@ -226,11 +234,13 @@ async function callTool(name: string, args: Record<string, unknown> = {}, cred: 
       const runId = String(args.runId || '');
       if (!validIds(projectId, runId)) throw httpError(400, 'projectId/runId tidak valid.');
       const { record } = await readRun(projectId, runId);
+      const panduan = guideOutline(await readLocalGuide(projectId, runId), record.guideNotes);
+      const withGuide = panduan ? { panduan } : {};
       if (args.includeEvents === false) {
         const { events, ...rest } = record;
-        return { ...rest, eventCount: Array.isArray(events) ? events.length : 0 };
+        return { ...rest, eventCount: Array.isArray(events) ? events.length : 0, ...withGuide };
       }
-      return record;
+      return { ...record, ...withGuide };
     }
     case 'get_failure_summary':
       return getFailureSummary({
@@ -251,13 +261,14 @@ async function callTool(name: string, args: Record<string, unknown> = {}, cred: 
       const projectId = String(args.projectId || '');
       const runId = String(args.runId || '');
       await manageRunAction({
-        action: 'annotate',
+        action: args.target === 'panduan' ? 'guide-note' : 'annotate',
         projectId,
         runId,
         index: args.index as number | undefined,
         note: args.note as string | undefined,
       });
       const { record } = await readRun(projectId, runId);
+      if (args.target === 'panduan') return { ok: true, guideNotes: record.guideNotes || {} };
       return { ok: true, annotations: record.annotations || {} };
     }
     case 'manage_recording': {

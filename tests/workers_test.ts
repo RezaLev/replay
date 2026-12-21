@@ -475,6 +475,29 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     ).json()) as { guideNotes?: Record<string, string> };
     assert.deepEqual(runAfterNotes.guideNotes, { 1: 'Pakai email kantor.' });
 
+    // Agents: add_annotation target=panduan writes the same field; get_recording lists the Panduan steps.
+    const mcpCall = async (id: number, name: string, args: Record<string, unknown>) => {
+      const res = await appWorker.fetch(
+        new Request('https://app.example.workers.dev/mcp', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rwKey.key}` },
+          body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }),
+        }),
+        env,
+      );
+      const body = (await res.json()) as { result: { content: { text: string }[]; isError?: boolean } };
+      return JSON.parse(body.result.content[0].text);
+    };
+    const mcpNote = await mcpCall(31, 'add_annotation', { projectId: initJson.projectId, runId: initJson.runId, index: 0, note: 'Tombol ada di kanan atas.', target: 'panduan' });
+    assert.deepEqual(mcpNote, { ok: true, guideNotes: { 0: 'Tombol ada di kanan atas.', 1: 'Pakai email kantor.' } });
+    const mcpRec = await mcpCall(32, 'get_recording', { projectId: initJson.projectId, runId: initJson.runId, includeEvents: false });
+    assert.deepEqual(mcpRec.panduan.slice(0, 3), [
+      { index: 0, text: 'Klik tombol Masuk', note: 'Tombol ada di kanan atas.' },
+      { index: 1, text: 'Isi kolom email', note: 'Pakai email kantor.' },
+      { index: 2, text: 'Gambar WebP' },
+    ]);
+    assert.equal((await guideNote(0, '')).status, 200);
+
     const shareGuide = (await (await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/api/shared/${token}`), env)).json()) as {
       guide: { steps: { text: string; url: string | null }[] } | null;
       guideNotes?: Record<string, string>;

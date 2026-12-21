@@ -155,3 +155,9 @@ export function cleanGuideNotes(input: unknown): GuideNotes {
   }
   return out;
 }
+
+/** Compact Panduan step list for agents (MCP get_recording): what each step says and its description. */
+export function guideOutline(guide: GuideData | null, notes: GuideNotes | undefined): { index: number; text: string; note?: string }[] | undefined {
+  if (!guide) return undefined;
+  return guide.steps.map((s, index) => ({ index, text: s.text, ...(notes?.[index] ? { note: notes[index] } : {}) }));
+}

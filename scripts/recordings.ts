@@ -66,6 +66,14 @@ export async function readRun(projectId: string, runId: string, { trash = false 
   return { record, dir };
 }
 
+export async function readLocalGuide(projectId: string, runId: string) {
+  try {
+    return cleanGuide(JSON.parse(await readFile(path.join(root, projectId, runId, 'guide.json'), 'utf8')));
+  } catch {
+    return null;
+  }
+}
+
 export async function writeRun(dir: string, record: RunRecord): Promise<void> {
   const tmp = path.join(dir, `.run-${process.pid}-${Date.now()}.tmp`);
   await writeFile(tmp, JSON.stringify(record, null, 2));
