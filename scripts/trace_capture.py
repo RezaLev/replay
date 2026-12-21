@@ -1,5 +1,5 @@
 """Extract bounded, redacted evidence from a Playwright trace without exporting the trace."""
-import json, re, zipfile
+import json, os, re, shutil, subprocess, tempfile, zipfile
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
 from pathlib import Path
@@ -167,10 +167,78 @@ def _guide_text(action, title, params, locator, entry):
     if action=='upload': return f'Unggah berkas ke {el}'
     return {'click':'Klik','dblclick':'Klik ganda','check':'Centang','uncheck':'Hilangkan centang','hover':'Arahkan kursor ke'}.get(action,'Klik')+f' {el}'
 
-def guide(z):
+GUIDE_BOX_TIMEOUT = 60       # seconds for the whole node render run
+GUIDE_BOX_MAX_JOB = 40*1024*1024  # skip when the snapshot payload would be larger than this
+_POINTER_ACTIONS = {'click','dblclick','hover','check','uncheck'}
+
+def _boxes_enabled():
+    return os.environ.get('REPLAY_GUIDE_BOXES','1').strip().lower() not in ('0','false','off','no')
+
+def _res_name(content):
+    if not isinstance(content,dict): return None
+    return content.get('_sha1') or (content.get('_file') or '').rsplit('/',1)[-1] or None
+
+def _network_resources(z):
+    """Stylesheets/fonts/images from *.network (no scripts/documents) -> job resource list; sha1 = file name in resources/."""
+    out=[]
+    for name in sorted(x for x in z.namelist() if x.endswith('.network')):
+        for line in z.read(name).splitlines():
+            try:
+                s=json.loads(line).get('snapshot') or {}; req=s.get('request') or {}; resp=s.get('response') or {}
+                content=resp.get('content') or {}; sha=_res_name(content); mime=content.get('mimeType') or ''
+            except (ValueError,AttributeError): continue
+            if not sha or re.search(r'javascript|ecmascript|html|json',mime): continue
+            out.append({'url':req.get('url'),'method':req.get('method','GET'),'status':resp.get('status'),'mono':s.get('_monotonicTime'),
+                        'frameref':s.get('_frameref'),'sha1':sha,'mime':mime,'size':content.get('size') or 0})
+    return out
+
+def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEOUT):
+    """Measure target boxes by rendering DOM snapshots in headless Chromium (scripts/guide_boxes.mjs).
+    frames: frameId -> [raw frame-snapshot dicts]; targets: [{'id','callId','frameId','index'}].
+    Returns {id: {'x','y','w','h'}} — only for measured targets. Any failure -> {} (never raises)."""
+    node=shutil.which('node'); script=Path(__file__).with_name('guide_boxes.mjs')
+    if not targets or not node or not script.is_file() or not _boxes_enabled(): return {}
+    try:
+        with tempfile.TemporaryDirectory(prefix='replay-boxes-') as tmp:
+            tmp=Path(tmp); rdir=tmp/'res'; rdir.mkdir()
+            need={}
+            for t in targets: need[t['frameId']]=max(need.get(t['frameId'],-1),t['index'])
+            fr={fid:frames[fid][:i+1] for fid,i in need.items()}
+            resources=[r for r in _network_resources(z) if r['url']]
+            names=set(z.namelist())
+            for fs in fr.values():
+                for sn in fs:
+                    for o in sn.get('resourceOverrides') or []:
+                        sha=o.get('sha1') or (o.get('file') or '').rsplit('/',1)[-1]
+                        if sha and o.get('url'):
+                            o['sha1']=sha
+                            if not any(r['sha1']==sha for r in resources): resources.append({'url':None,'sha1':sha})
+            for sha in {r['sha1'] for r in resources}:
+                if '/' in sha or '..' in sha or 'resources/'+sha not in names: continue
+                info=z.getinfo('resources/'+sha)
+                if info.file_size<=5*1024*1024: (rdir/sha).write_bytes(z.read(info))
+            resources=[r for r in resources if r['url']]
+            job={'resourcesDir':str(rdir),'resources':resources,'frames':fr,'targets':targets}
+            data=json.dumps(job)
+            if len(data)>GUIDE_BOX_MAX_JOB: return {}
+            (tmp/'job.json').write_text(data,encoding='utf-8')
+            cmd=[node,str(script),str(tmp/'job.json'),'--deadline-ms',str(max(1,int(timeout*1000)-8000))]
+            if project_root: cmd+=['--project-root',str(project_root)]
+            res=subprocess.run(cmd,capture_output=True,timeout=timeout,text=True,encoding='utf-8',errors='replace')
+        if os.environ.get('REPLAY_GUIDE_BOXES_DEBUG') and res.stderr: print(res.stderr,file=__import__('sys').stderr)
+        got=json.loads(res.stdout or '{}').get('boxes') or {}
+        out={}
+        for k,b in got.items():
+            if isinstance(b,dict) and all(isinstance(b.get(c),(int,float)) for c in ('x','y','w','h')) and b['w']>=0 and b['h']>=0:
+                out[k]={c:b[c] for c in ('x','y','w','h')}
+        return out
+    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError,zipfile.BadZipFile):
+        return {}
+
+def guide(z, project_root=None, _ignore_recorded=False):
     """Step-by-step guide: one step per user action with the screencast frame just before it and the target box."""
     tcalls=_test_calls(z)
-    steps=[]; frames_used={}
+    steps=[]; frames_used={}; raw_frames={}; snap_at={}
     for name in sorted(x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
         base=None; opts_vp=None; calls={}; logs={}; inputs={}; snaps={}; frames={}; order=[]
         for line in z.read(name).splitlines():
@@ -187,9 +255,13 @@ def guide(z):
             elif t=='log' and cid in calls:
                 logs.setdefault(cid,[]).append((j.get('time',0),str(j.get('message',''))))
             elif t=='input' and cid in calls:
-                inputs[cid]={'box':j.get('box'),'point':j.get('point'),'at':logs[cid][-1][0] if logs.get(cid) else None}
+                inputs[cid]={'box':None if _ignore_recorded else j.get('box'),'point':None if _ignore_recorded else j.get('point'),'snap':j.get('inputSnapshot'),'at':logs[cid][-1][0] if logs.get(cid) else None}
             elif t=='frame-snapshot':
                 sn=j.get('snapshot') or {}; sid=sn.get('callId')
+                if sn.get('isMainFrame',True) and sn.get('frameId') and isinstance(sn.get('html'),list):
+                    fl=raw_frames.setdefault(sn['frameId'],[]); fl.append(sn)
+                    if sn.get('snapshotName'): snap_at[sn['snapshotName']]=(sn['frameId'],len(fl)-1)
+                    if sn.get('phase')=='action': snap_at[('action',sid)]=(sn['frameId'],len(fl)-1)
                 if sid in calls and sn.get('isMainFrame',True):
                     key=(sid,sn.get('phase'))
                     if key not in snaps:
@@ -231,8 +303,20 @@ def guide(z):
             point={'x':pt['x'],'y':pt['y']} if isinstance(pt,dict) and action!='goto' else None
             steps.append({'_t':marker+base,'action':action,'text':str(scrub(text))[:300],'waktu':iso(base+marker),
                 'url':scrub(url) if url else None,'pageTitle':None,
-                'ref':pick[1] if pick else None,'viewport':viewport,'box':box,'point':point})
+                'ref':pick[1] if pick else None,'viewport':viewport,'box':box,'point':point,'_cid':cid,'_snap':inp.get('snap')})
     steps.sort(key=lambda s:s['_t']); steps=steps[:GUIDE_MAX_STEPS]
+    targets=[]
+    for s in steps:
+        if s['box'] is not None or s['action']=='goto': continue
+        loc=snap_at.get(s['_snap']) or snap_at.get(('action',s['_cid'])) or snap_at.get(f"input@{s['_cid']}")
+        if loc: targets.append({'id':str(s['_cid']),'callId':s['_cid'],'frameId':loc[0],'index':loc[1]})
+    if targets:
+        measured=compute_boxes(z,raw_frames,targets,project_root)
+        for s in steps:
+            b=measured.get(str(s['_cid'])) if s['box'] is None else None
+            if b:
+                s['box']=b
+                if s['point'] is None and s['action'] in _POINTER_ACTIONS: s['point']={'x':round(b['x']+b['w']/2,2),'y':round(b['y']+b['h']/2,2)}
     out=[]; images={}
     for n,s in enumerate(steps,1):
         name=None
@@ -246,7 +330,7 @@ def guide(z):
                     'image':name,'viewport':s['viewport'] if name or s['viewport'] else None,'box':s['box'],'point':s['point']})
     return {'v':1,'steps':out}, images
 
-def capture(file):
+def capture(file, project_root=None):
     events=[]; video_start=None; page_id=None
     explicit_steps=0; fallback_steps=[]
     with zipfile.ZipFile(file) as z:
@@ -288,6 +372,6 @@ def capture(file):
                     if snap.get('_resourceType') not in ('xhr','fetch') or (page_id and snap.get('pageref')!=page_id):continue
                     events.append({'waktu':snap['startedDateTime'],'metode':req.get('method'),'url':scrub(req.get('url','')),'status':resp.get('status'),'durasi':snap.get('time'),'payload':body(z,req.get('postData')),'response':body(z,resp.get('content'))})
                 except (ValueError,KeyError,TypeError):continue
-        try: g,gi=guide(z)
+        try: g,gi=guide(z,project_root)
         except (ValueError,KeyError,TypeError,OSError,zipfile.BadZipFile): g,gi={'v':1,'steps':[]},{}
     return {'guide':g if g['steps'] else None,'guideImages':gi,'events':events,'videoStart':iso(video_start) if video_start is not None else None,'hasExplicitSteps':explicit_steps>0,'skema':{'langkah':sc['langkah'],'ekspektasi':sc['ekspektasi']}}

@@ -12,7 +12,7 @@
     "preview": "vite preview",
     "share": "node scripts/start-share.ts",
     "migrate:r2": "node scripts/migrate-to-r2.ts",
-    "test": "python3 -m unittest discover -s tests -v && node --test tests/workers_test.ts tests/server_test.ts"
+    "test": "python3 -m unittest discover -s tests -v && node --test tests/workers_test.ts tests/server_test.ts tests/guide_boxes_test.mjs"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1193.0",

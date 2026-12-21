@@ -56,7 +56,7 @@ Cara termudah memasang Replay ke proyek lain (baik untuk AI coding agent maupun 
    - **Dari instance web Anda:** `<REPLAY_URL>/agent-setup.txt` & `<REPLAY_URL>/replay-agent-kit.zip` (juga tersedia di halaman **Pengaturan**).
 
 Isi paket `replay-agent-kit.zip`:
-- `skills/replay/SKILL.md` + `scripts/collect.py`, `trace_capture.py`, `run_playwright_replay.mjs` (runner Playwright lintas repo dengan `--trace=on`, `REPLAY_RECORD=1`, dan upload otomatis ke `REPLAY_URL`).
+- `skills/replay/SKILL.md` + `scripts/collect.py`, `trace_capture.py`, `guide_boxes.mjs` (mengukur kotak elemen Panduan langkah untuk trace Playwright baru lewat Chromium headless milik proyek; nonaktifkan dengan `REPLAY_GUIDE_BOXES=0`), `run_playwright_replay.mjs` (runner Playwright lintas repo dengan `--trace=on`, `REPLAY_RECORD=1`, dan upload otomatis ke `REPLAY_URL`).
 - `mcp/mcp-config.example.json` (template MCP HTTP `/mcp`).
 - `ci/github-actions-replay.yml` (template workflow CI/CD tanpa agent — cukup isi GitHub Secrets `REPLAY_URL` & `REPLAY_API_KEY`).
 - `rules/AGENTS-replay-snippet.md` (snippet rule opsional untuk `AGENTS.md` / `CLAUDE.md`).

@@ -1,11 +1,13 @@
 import base64
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import collect
@@ -335,6 +337,108 @@ class GuideTest(unittest.TestCase):
         self.assertEqual(list(out['images']), ['001.jpg'])
         self.assertIsNone(out['steps'][1]['image'])
         self.assertEqual(guide['steps'][1]['image'], '002.jpg')  # input not mutated
+
+
+def make_modern_trace(path, with_box=False):
+    """Playwright >= 1.58 style: input events only reference an `input@<callId>` DOM snapshot (no box)."""
+    ctx = {'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 1000, 'options': {'viewport': {'width': 1280, 'height': 720}}}
+    html = ['HTML', {}, ['HEAD', {}, ['LINK', {'rel': 'stylesheet', 'href': '/a.css'}]], ['BODY', {}, ['INPUT', {'__playwright_target__': ''}]]]
+    snap = lambda cid: {'type': 'frame-snapshot', 'snapshot': {'callId': cid, 'snapshotName': f'input@{cid}', 'pageId': 'p1', 'frameId': 'f1', 'frameUrl': 'http://app.test/login',
+                        'isMainFrame': True, 'html': html, 'viewport': {'width': 1280, 'height': 720}, 'timestamp': 1210, 'resourceOverrides': []}}
+    lines = [
+        ctx,
+        {'type': 'screencast-frame', 'pageId': 'p1', 'file': 'screencast/f1.jpeg', 'width': 800, 'height': 450, 'timestamp': 1100},
+        {'type': 'before', 'callId': 'c1', 'class': 'Frame', 'method': 'fill', 'startTime': 1200, 'params': {'selector': 'x', 'value': 'v'}},
+        {'type': 'log', 'callId': 'c1', 'time': 1210, 'message': 'attempting fill action'},
+        snap('c1'),
+        {'type': 'input', 'callId': 'c1', 'inputSnapshot': 'input@c1', **({'box': {'x': 1, 'y': 2, 'width': 3, 'height': 4}} if with_box else {})},
+        {'type': 'before', 'callId': 'c2', 'class': 'Frame', 'method': 'click', 'startTime': 1300, 'params': {'selector': 'b'}},
+        {'type': 'log', 'callId': 'c2', 'time': 1310, 'message': 'attempting click action'},
+        snap('c2'),
+        {'type': 'input', 'callId': 'c2', 'inputSnapshot': 'input@c2'},
+    ]
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('0-trace.trace', '\n'.join(json.dumps(x) for x in lines))
+        z.writestr('0-trace.network', json.dumps({'type': 'resource-snapshot', 'snapshot': {'_resourceType': 'stylesheet', '_monotonicTime': 1005, '_frameref': 'f1',
+            'request': {'method': 'GET', 'url': 'http://app.test/a.css'}, 'response': {'status': 200, 'content': {'mimeType': 'text/css', '_sha1': 'abc.css'}}}}))
+        z.writestr('resources/abc.css', b'input{width:10px}')
+        z.writestr('screencast/f1.jpeg', b'\xff\xd8\xff1\xff\xd9')
+
+
+class FakeNode:
+    """Stands in for `node guide_boxes.mjs`: records the job and answers with canned boxes."""
+    def __init__(self, boxes=None, exc=None, stdout=None):
+        self.boxes, self.exc, self.stdout, self.calls, self.job = boxes, exc, stdout, 0, None
+
+    def __call__(self, cmd, **kw):
+        self.calls += 1; self.kw = kw; self.cmd = cmd
+        if self.exc: raise self.exc
+        self.job = json.loads(Path(cmd[2]).read_text(encoding='utf-8'))
+        self.resource_files = sorted(p.name for p in Path(self.job['resourcesDir']).iterdir())
+        out = self.stdout if self.stdout is not None else json.dumps({'boxes': self.boxes})
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr='')
+
+
+class GuideBoxesTest(unittest.TestCase):
+    def run_guide(self, fake, env=None, with_box=False):
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / 'trace.zip'; make_modern_trace(trace, with_box)
+            old = {k: os.environ.get(k) for k in ('REPLAY_GUIDE_BOXES',)}
+            os.environ.pop('REPLAY_GUIDE_BOXES', None); os.environ.update(env or {})
+            try:
+                with mock.patch.object(trace_capture.subprocess, 'run', fake), mock.patch.object(trace_capture.shutil, 'which', return_value='/usr/bin/node'):
+                    return trace_capture.capture(trace, d)['guide']['steps']
+            finally:
+                for k, v in old.items():
+                    os.environ.pop(k, None)
+                    if v is not None: os.environ[k] = v
+
+    def test_missing_boxes_are_measured_and_click_gets_centre_point(self):
+        fake = FakeNode({'c1': {'x': 10, 'y': 20, 'w': 300, 'h': 40}, 'c2': {'x': 100, 'y': 200, 'w': 50, 'h': 20}})
+        fill, click = self.run_guide(fake)
+        self.assertEqual(fill['box'], {'x': 10, 'y': 20, 'w': 300, 'h': 40}); self.assertIsNone(fill['point'])  # fill: no pointer
+        self.assertEqual(click['box'], {'x': 100, 'y': 200, 'w': 50, 'h': 20}); self.assertEqual(click['point'], {'x': 125, 'y': 210})
+        self.assertEqual(fake.calls, 1)
+        self.assertEqual([t['callId'] for t in fake.job['targets']], ['c1', 'c2'])
+        self.assertEqual(fake.job['targets'][0]['frameId'], 'f1')
+        self.assertEqual(fake.resource_files, ['abc.css'])  # stylesheet extracted from the trace for the renderer
+        self.assertEqual(fake.job['resources'][0]['url'], 'http://app.test/a.css')
+        self.assertEqual(fake.kw['timeout'], trace_capture.GUIDE_BOX_TIMEOUT)
+
+    def test_recorded_boxes_are_kept_and_only_missing_ones_measured(self):
+        fake = FakeNode({'c2': {'x': 1, 'y': 1, 'w': 2, 'h': 2}})
+        fill, click = self.run_guide(fake, with_box=True)
+        self.assertEqual(fill['box'], {'x': 1, 'y': 2, 'w': 3, 'h': 4})
+        self.assertEqual([t['callId'] for t in fake.job['targets']], ['c2'])
+
+    def test_failures_leave_boxes_null(self):
+        for fake in (FakeNode(exc=subprocess.TimeoutExpired('node', 60)), FakeNode(exc=OSError('no node')),
+                     FakeNode(stdout='not json'), FakeNode(stdout='{"boxes":{"c1":{"x":"a"},"c2":null}}')):
+            steps = self.run_guide(fake)
+            self.assertEqual([s['box'] for s in steps], [None, None])
+            self.assertEqual([s['point'] for s in steps], [None, None])
+            self.assertEqual(len(steps), 2)  # guide itself still produced
+
+    def test_env_disables_measuring(self):
+        fake = FakeNode({'c1': {'x': 1, 'y': 1, 'w': 1, 'h': 1}})
+        steps = self.run_guide(fake, env={'REPLAY_GUIDE_BOXES': '0'})
+        self.assertEqual(fake.calls, 0); self.assertEqual([s['box'] for s in steps], [None, None])
+
+    def test_no_node_means_unchanged_behaviour(self):
+        fake = FakeNode({'c1': {'x': 1, 'y': 1, 'w': 1, 'h': 1}})
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / 'trace.zip'; make_modern_trace(trace)
+            with mock.patch.object(trace_capture.subprocess, 'run', fake), mock.patch.object(trace_capture.shutil, 'which', return_value=None):
+                steps = trace_capture.capture(trace, d)['guide']['steps']
+        self.assertEqual(fake.calls, 0); self.assertTrue(all(s['box'] is None for s in steps))
+
+    def test_kit_ships_guide_boxes_next_to_collect(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = build_kit.build_zip(Path(d) / 'kit.zip')
+            names = zipfile.ZipFile(out).namelist()
+        self.assertIn('skills/replay/scripts/guide_boxes.mjs', names); self.assertIn('skills/replay/scripts/collect.py', names)
 
 
 if __name__ == '__main__':
