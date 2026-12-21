@@ -2,6 +2,7 @@ import type { D1Database, R2Bucket, WorkerEnv } from '../env.d.ts';
 import { presignR2PutUrl } from './sigv4.ts';
 import { buildReport, cleanSkema } from '../../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../../shared/report/types.ts';
+import { cleanGuide, decodeGuideImages, type GuideData, type GuideUpload } from '../../shared/guide.ts';
 import {
   httpError,
   randomHex,
@@ -42,6 +43,46 @@ export const validProjectId = (projectId?: string) => ID_RE.test(projectId || ''
 export const runJsonKey = (projectId: string, runId: string) => `recordings/${projectId}/${runId}/run.json`;
 export const videoObjectKey = (projectId: string, runId: string, ext: 'webm' | 'mp4') =>
   `recordings/${projectId}/${runId}/video.${ext}`;
+
+export const guideJsonKey = (projectId: string, runId: string) => `recordings/${projectId}/${runId}/guide.json`;
+export const guideKey = (projectId: string, runId: string, name: string) => `recordings/${projectId}/${runId}/guide/${name}`;
+
+export async function readGuide(bucket: R2Bucket, projectId: string, runId: string): Promise<GuideData | null> {
+  const obj = await bucket.get(guideJsonKey(projectId, runId));
+  if (!obj) return null;
+  try {
+    return cleanGuide(await obj.json<unknown>());
+  } catch {
+    return null;
+  }
+}
+
+/** All R2 keys that belong to a run's guide (guide.json + referenced images). */
+export async function guideObjectKeys(bucket: R2Bucket, projectId: string, runId: string): Promise<string[]> {
+  const guide = await readGuide(bucket, projectId, runId);
+  const keys = [guideJsonKey(projectId, runId)];
+  for (const step of guide?.steps || []) if (step.image) keys.push(guideKey(projectId, runId, step.image));
+  return keys;
+}
+
+async function writeGuide(bucket: R2Bucket, projectId: string, runId: string, input: unknown): Promise<void> {
+  const guide = cleanGuide(input);
+  if (!guide) return;
+  const previous = await guideObjectKeys(bucket, projectId, runId);
+  const images = decodeGuideImages((input as GuideUpload).images, guide);
+  for (const step of guide.steps) if (step.image && !images.has(step.image)) step.image = null;
+  const keep = new Set<string>([guideJsonKey(projectId, runId)]);
+  for (const [name, bytes] of images) {
+    const key = guideKey(projectId, runId, name);
+    await bucket.put(key, bytes, { httpMetadata: { contentType: 'image/jpeg' } });
+    keep.add(key);
+  }
+  await bucket.put(guideJsonKey(projectId, runId), JSON.stringify(guide), {
+    httpMetadata: { contentType: 'application/json; charset=utf-8' },
+  });
+  const stale = previous.filter((k) => !keep.has(k));
+  if (stale.length) await bucket.delete(stale);
+}
 
 interface ProjectRow {
   id: string;
@@ -488,6 +529,12 @@ async function moveRunBetweenProjects(
     await copyR2Object(bucket, row.video_key, newVideoKey, ext === 'mp4' ? 'video/mp4' : 'video/webm');
   }
 
+  const oldGuideKeys = await guideObjectKeys(bucket, sourceProjectId, runId);
+  for (const oldKey of oldGuideKeys) {
+    const newKey = oldKey.replace(`recordings/${sourceProjectId}/`, `recordings/${destinationProjectId}/`);
+    await copyR2Object(bucket, oldKey, newKey, oldKey.endsWith('.json') ? 'application/json; charset=utf-8' : 'image/jpeg');
+  }
+
   await db.batch([
     db
       .prepare('UPDATE runs SET project_id = ?, video_key = ? WHERE project_id = ? AND id = ?')
@@ -500,7 +547,7 @@ async function moveRunBetweenProjects(
       .bind(destinationProjectId, sourceProjectId, runId),
   ]);
 
-  const toDelete = [oldRunKey];
+  const toDelete = [oldRunKey, ...oldGuideKeys];
   if (row.video_key) toDelete.push(row.video_key);
   await bucket.delete(toDelete);
 }
@@ -545,7 +592,7 @@ export async function deleteProject(
     .all<{ id: string; video_key: string | null }>();
   const r2Keys: string[] = [];
   for (const r of remaining) {
-    r2Keys.push(runJsonKey(projectId, r.id));
+    r2Keys.push(runJsonKey(projectId, r.id), ...(await guideObjectKeys(bucket, projectId, r.id)));
     if (r.video_key) r2Keys.push(r.video_key);
   }
   if (r2Keys.length) await bucket.delete(r2Keys);
@@ -573,7 +620,7 @@ export async function emptyTrash(db: D1Database, bucket: R2Bucket, actor: Access
   const r2Keys: string[] = [];
   const projectIds = [...new Set(results.map((r) => r.project_id))];
   for (const r of results) {
-    r2Keys.push(runJsonKey(r.project_id, r.id));
+    r2Keys.push(runJsonKey(r.project_id, r.id), ...(await guideObjectKeys(bucket, r.project_id, r.id)));
     if (r.video_key) r2Keys.push(r.video_key);
   }
   if (r2Keys.length) await bucket.delete(r2Keys);
@@ -632,7 +679,7 @@ export async function manageRunAction(
     return { ok: true };
   }
   if (action === 'purge' || action === 'delete') {
-    const keys = [runJsonKey(projectId!, runId!)];
+    const keys = [runJsonKey(projectId!, runId!), ...(await guideObjectKeys(bucket, projectId!, runId!))];
     if (row.video_key) keys.push(row.video_key);
     await bucket.delete(keys);
     await db.batch([
@@ -1052,7 +1099,7 @@ export async function writeUploadedVideoToR2(env: WorkerEnv, uploadToken: string
 
 export async function commitUpload(
   env: WorkerEnv,
-  input: { uploadToken?: string; events?: unknown[]; videoStart?: string | null; approximate?: boolean; skema?: unknown },
+  input: { uploadToken?: string; events?: unknown[]; videoStart?: string | null; approximate?: boolean; skema?: unknown; guide?: unknown },
   actor: AccessActor,
 ) {
   const { DB: db, BUCKET: bucket } = env;
@@ -1104,6 +1151,7 @@ export async function commitUpload(
   await bucket.put(runJsonKey(row.project_id, row.run_id), JSON.stringify(record, null, 2), {
     httpMetadata: { contentType: 'application/json; charset=utf-8' },
   });
+  if (input.guide !== undefined) await writeGuide(bucket, row.project_id, row.run_id, input.guide);
 
   const skema = cleanSkema(input.skema);
   const nowIso = new Date().toISOString();

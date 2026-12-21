@@ -3,6 +3,8 @@ import { stamp, sanitize, formatTimeMs, clock, displayJson, Dialog, EyeIcon, Not
 import type { ReplayEvent } from './types';
 import { PageTitle } from './TopBar.tsx';
 import { Icon } from './icons.tsx';
+import GuideView, { type GuideImageUrl } from './GuideView.tsx';
+import type { GuideData, GuideStep } from '../shared/guide.ts';
 
 export interface PlayerProps {
   title: string;
@@ -21,6 +23,9 @@ export interface PlayerProps {
   annotations?: Record<string, string>;
   onAnnotate?: ((index: number, note: string) => Promise<void>) | null;
   headingActions?: React.ReactNode;
+  /** Panduan langkah (Tango-style guide); the Video | Panduan toggle only appears when present. */
+  guide?: GuideData | null;
+  guideImageUrl?: GuideImageUrl;
 }
 
 const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2];
@@ -29,6 +34,13 @@ const FRAME = 1 / 25;
 const EPS = 0.001;
 const storedRate = (): number => {
   try { const v = Number(localStorage.getItem(RATE_KEY)); return RATES.includes(v) ? v : 1; } catch { return 1; }
+};
+const VIEW_KEY = 'replay.playerView';
+type View = 'video' | 'guide';
+const initialView = (): View => {
+  if (/^#panduan$/.test(location.hash)) return 'guide';
+  if (/^#(t|step)=/.test(location.hash)) return 'video';
+  try { return localStorage.getItem(VIEW_KEY) === 'guide' ? 'guide' : 'video'; } catch { return 'video'; }
 };
 const rateLabel = (r: number) => `${r}×`;
 
@@ -46,7 +58,13 @@ export default function Player({
   annotations = {},
   onAnnotate = null,
   headingActions = null,
+  guide = null,
+  guideImageUrl = () => '',
 }: PlayerProps) {
+  const [mode, setMode] = useState<View>(initialView);
+  const view: View = guide && mode === 'guide' ? 'guide' : 'video';
+  const viewRef = useRef<View>(view);
+  viewRef.current = view;
   const [tab, setTab] = useState<'network' | 'console'>('network');
   const [query, setQuery] = useState('');
   const [errorsOnly, setErrorsOnly] = useState(false);
@@ -91,8 +109,31 @@ export default function Player({
     if (next >= 0 && next < steps.length) seekStep(next);
   };
 
+  const changeView = (v: View) => {
+    setMode(v);
+    if (v === 'guide') videoRef.current?.pause();
+    try { localStorage.setItem(VIEW_KEY, v); } catch { }
+    history.replaceState(null, '', v === 'guide' ? '#panduan' : location.pathname + location.search);
+  };
+
+  // "Lihat di video": step.waktu is on the same clock as events[].waktu, so it maps through the same origin as offset().
+  const seekGuideStep = (g: GuideStep) => {
+    const t = Date.parse(g.waktu);
+    setMode('video');
+    try { localStorage.setItem(VIEW_KEY, 'video'); } catch { }
+    if (!Number.isFinite(t)) { history.replaceState(null, '', location.pathname + location.search); return; }
+    const el = videoRef.current;
+    let at = Math.max(0, (t - origin) / 1000);
+    if (el && Number.isFinite(el.duration)) at = Math.min(at, Math.max(0, el.duration - .1));
+    if (el) el.currentTime = at;
+    setNow(at); setPinned(null);
+    history.replaceState(null, '', `#t=${Math.round(at)}`);
+    requestAnimationFrame(() => { el?.scrollIntoView({ block: 'nearest' }); el?.focus(); });
+  };
+
   const applyHash = () => {
     const m = /^#(t|step)=(.+)$/.exec(location.hash); if (!m) return;
+    setMode('video');
     const v = decodeURIComponent(m[2]);
     if (m[1] === 't') {
       const sec = Number(v); const el = videoRef.current;
@@ -220,7 +261,7 @@ export default function Player({
   }, [activeStep]);
 
   keyRef.current = (e: KeyboardEvent) => {
-    if (e.metaKey || e.ctrlKey || e.altKey || selected) return;
+    if (e.metaKey || e.ctrlKey || e.altKey || selected || viewRef.current !== 'video') return;
     const t = e.target as HTMLElement | null;
     if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.tagName === 'VIDEO' || t.isContentEditable)) return;
     const el = videoRef.current; if (!el || !el.duration) return;
@@ -245,7 +286,13 @@ export default function Player({
   const header = topbar && <PageTitle compact back={onBack || undefined} backLabel={backLabel} title={title} badge={statusBadge} subtitle={subtitle} actions={headingActions} />;
   const body = <>
     {header}
-    <div className={`rp${topbar ? ' rp-standalone' : ''}`}>
+    {guide && <div className="rp-viewbar">
+      <div className="ui-seg" role="radiogroup" aria-label="Tampilan rekaman">
+        {([['video', 'Video'], ['guide', 'Panduan']] as const).map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={view === key} className={view === key ? 'on' : ''} onClick={() => changeView(key)}>{label}{key === 'guide' && <em>{guide.steps.length}</em>}</button>)}
+      </div>
+    </div>}
+    {guide && view === 'guide' && <GuideView guide={guide} imageUrl={guideImageUrl} onSeekVideo={seekGuideStep} />}
+    <div className={`rp${topbar ? ' rp-standalone' : ''}${view === 'guide' ? ' rp-off' : ''}`}>
       <section className="rp-stage" aria-label="Rekaman">
         <div className="rp-stage-inner">
         <div className="rp-video">{videoSrc ? <video ref={videoRef} controls preload="metadata" playsInline src={videoSrc} onLoadedMetadata={e => { setDuration(e.currentTarget.duration); e.currentTarget.defaultPlaybackRate = rate; e.currentTarget.playbackRate = rate; applyHash(); }} onTimeUpdate={e => setNow(e.currentTarget.currentTime)} /> : <div className="rp-video-empty"><strong>Video tidak tersedia</strong><span>Video tidak tersedia untuk pengujian ini.</span></div>}</div>

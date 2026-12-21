@@ -366,6 +366,11 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
         body: JSON.stringify({
           uploadToken: initBody.uploadToken,
           events: [{ waktu: '2026-12-18T00:00:00.000Z', langkah: 'Buka halaman' }],
+          guide: {
+            v: 1,
+            steps: [{ n: 1, text: 'Buka halaman', action: 'goto', waktu: '2026-12-18T00:00:00.000Z', url: null, pageTitle: null, image: '001.jpg', viewport: null, box: null, point: null }],
+            images: { '001.jpg': Buffer.from([0xff, 0xd8, 0xff, 0xdb, 0, 1]).toString('base64') },
+          },
         }),
       }),
     );
@@ -402,6 +407,23 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
     const shareApi = await handler(new Request(`https://replay.venturo.pro/api/shared/${token}`));
     assert.equal(shareApi.status, 200);
     assert.equal(((await shareApi.json()) as { title: string }).title, 'Uji staging');
+
+    const shareGuide = (await (await handler(new Request(`https://replay.venturo.pro/api/shared/${token}`))).json()) as {
+      guide: { steps: { image: string | null }[] } | null;
+    };
+    assert.equal(shareGuide.guide?.steps[0].image, '001.jpg');
+    const shareGuideImg = await handler(new Request(`https://replay.venturo.pro/guide/${token}/001.jpg`));
+    assert.equal(shareGuideImg.status, 200);
+    assert.equal(shareGuideImg.headers.get('Content-Type'), 'image/jpeg');
+    assert.equal(shareGuideImg.headers.get('X-Frame-Options'), 'DENY');
+    const guideOwner = await handler(
+      new Request(`https://replay.venturo.pro/replay-files/${commitBody.projectId}/${commitBody.runId}/guide/001.jpg`, { headers: { Cookie: sessionCookie } }),
+    );
+    assert.equal(guideOwner.status, 200);
+    const guideAnon = await handler(
+      new Request(`https://replay.venturo.pro/replay-files/${commitBody.projectId}/${commitBody.runId}/guide.json`),
+    );
+    assert.equal(guideAnon.status, 401);
 
     const shareVideo = await handler(
       new Request(`https://replay.venturo.pro/video/${token}`, { headers: { Range: 'bytes=0-3' } }),

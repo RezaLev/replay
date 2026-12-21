@@ -345,10 +345,10 @@ function replayApi() {
           const cred = await requireAuth(req, res, 'write');
           if (!cred) return;
           if (!req.headers['content-type']?.startsWith('application/json')) return replyJson(res, 415, { error: 'Format permintaan tidak didukung.' });
-          const raw = await readBody(req, 8 * 1024 * 1024);
+          const raw = await readBody(req, 12 * 1024 * 1024);
           if (raw === null) return replyJson(res, 413, { error: 'Payload rekaman terlalu besar.' });
           try {
-            const body = JSON.parse(raw || '{}') as { uploadToken?: string; events?: unknown[]; videoStart?: string | null; approximate?: boolean; skema?: unknown };
+            const body = JSON.parse(raw || '{}') as { uploadToken?: string; events?: unknown[]; videoStart?: string | null; approximate?: boolean; skema?: unknown; guide?: unknown };
             return replyJson(res, 200, await commitUpload(body));
           } catch (e) {
             return replyJson(res, errStatus(e) || 400, { error: e instanceof Error ? e.message : 'Gagal menyimpan rekaman.' });
@@ -367,7 +367,7 @@ function replayApi() {
             return;
           } catch {}
         }
-        const match = url.pathname.match(/^\/replay-files\/([a-f0-9]{16})\/([a-f0-9]{20})\/(run\.json|video\.(?:webm|mp4))$/);
+        const match = url.pathname.match(/^\/replay-files\/([a-f0-9]{16})\/([a-f0-9]{20})\/(run\.json|guide\.json|guide\/\d{3}\.jpg|video\.(?:webm|mp4))$/);
         if (!match) {
           if (url.pathname === '/login') req.url = '/login.html';
           return next();
@@ -377,8 +377,9 @@ function replayApi() {
         const file = path.join(root, ...match.slice(1));
         try {
           const st = await stat(file);
-          const type = file.endsWith('.json') ? 'application/json' : file.endsWith('.mp4') ? 'video/mp4' : 'video/webm';
+          const type = file.endsWith('.json') ? 'application/json' : file.endsWith('.jpg') ? 'image/jpeg' : file.endsWith('.mp4') ? 'video/mp4' : 'video/webm';
           res.setHeader('Content-Type', type);
+          if (type === 'image/jpeg') res.setHeader('Cache-Control', 'private, max-age=3600');
           res.setHeader('Accept-Ranges', 'bytes');
           const range = req.headers.range;
           if (range && type.startsWith('video/')) {

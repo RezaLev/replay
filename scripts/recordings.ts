@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash } from 'node:crypto';
 import { buildReport, cleanSkema } from '../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../shared/report/types.ts';
+import { cleanGuide, decodeGuideImages, type GuideUpload } from '../shared/guide.ts';
 import { errCode, httpError, type ProjectMeta, type ProjectWithRuns, type RunRecord, type RunSummary } from './types.ts';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'recordings');
@@ -670,12 +671,25 @@ export async function writeUploadedVideo(uploadToken: string, req: IncomingMessa
   }
 }
 
+async function writeGuide(dir: string, input: unknown): Promise<void> {
+  const guide = cleanGuide(input);
+  if (!guide) return;
+  const images = decodeGuideImages((input as GuideUpload).images, guide);
+  for (const step of guide.steps) if (step.image && !images.has(step.image)) step.image = null;
+  const imgDir = path.join(dir, 'guide');
+  await rm(imgDir, { recursive: true, force: true });
+  if (images.size) await mkdir(imgDir, { recursive: true });
+  for (const [name, bytes] of images) await writeFile(path.join(imgDir, name), bytes);
+  await writeJsonAtomic(path.join(dir, 'guide.json'), guide);
+}
+
 export async function commitUpload(input: {
   uploadToken?: string;
   events?: unknown[];
   videoStart?: string | null;
   approximate?: boolean;
   skema?: unknown;
+  guide?: unknown;
 }) {
   const entry = getPendingUpload(String(input.uploadToken || ''));
   const dir = path.join(root, entry.projectId, entry.runId);
@@ -722,6 +736,7 @@ export async function commitUpload(input: {
   await writeRun(dir, record);
   const skema = cleanSkema(input.skema);
   if (skema) await writeJsonAtomic(path.join(dir, 'skema.json'), { v: 1, ...skema });
+  if (input.guide !== undefined) await writeGuide(dir, input.guide);
   pendingUploads.delete(entry.tokenHash);
   invalidateLibrary();
   return {

@@ -4,6 +4,8 @@ import demoEvents from './demo-data.json';
 import './styles/index.css';
 import './style.css';
 import Library from './Library.tsx';
+import { demoGuide, demoGuideImage } from './demo-guide.ts';
+import { cleanGuide } from '../shared/guide.ts';
 import Player, { type PlayerProps } from './Player.tsx';
 import Settings from './Settings.tsx';
 import Guide from './Guide.tsx';
@@ -41,6 +43,8 @@ const demoRecording: ActiveRecording = {
   videoSrc: '/assets/demo.webm',
   videoStart: null,
   approximate: true,
+  guide: demoGuide,
+  guideImageUrl: demoGuideImage,
 };
 
 function App() {
@@ -153,9 +157,13 @@ function App() {
     let cancelled = false;
     setRecordingLoading(true);
     setRecordingError('');
-    fetch(`/replay-files/${projectId}/${runId}/run.json`)
+    const base = `/replay-files/${projectId}/${runId}`;
+    // guide.json is optional (404 = no guide); never let it block the player.
+    const guideReq = fetch(`${base}/guide.json`).then(r => (r.ok ? r.json() : null)).then(cleanGuide).catch(() => null);
+    fetch(`${base}/run.json`)
       .then(r => { if (!r.ok) throw Error(); return r.json(); })
-      .then(data => {
+      .then(async data => {
+        const guide = await guideReq;
         if (cancelled) return;
         const proj = projects.find(p => p.id === projectId);
         const heading = playerHeading(data.title, proj?.name);
@@ -173,6 +181,8 @@ function App() {
           videoSrc: data.video,
           videoStart: data.videoStart || null,
           approximate: !!data.approximate,
+          guide,
+          guideImageUrl: image => `${base}/guide/${image}`,
         });
       })
       .catch(() => {

@@ -1,0 +1,114 @@
+/**
+ * Panduan langkah (Tango-style step guide) — shared contract between
+ * capture (scripts/trace_capture.py + collect.py), storage backends
+ * (scripts/recordings.ts, workers/*) and the UI (src/Player*).
+ *
+ * Files per run:
+ *   guide.json          -> GuideData (without `images`)
+ *   guide/001.jpg ...   -> screenshot per step (JPEG, screencast frame)
+ *
+ * Coordinates: `box` and `point` are in page CSS pixels of the viewport
+ * ({viewport.w, viewport.h}); the image covers the whole viewport, so the UI
+ * positions the highlight with percentages (box.x / viewport.w * 100 ...).
+ */
+
+export type GuideAction = 'click' | 'dblclick' | 'fill' | 'select' | 'check' | 'uncheck' | 'press' | 'hover' | 'upload' | 'goto';
+
+export interface GuideBox { x: number; y: number; w: number; h: number }
+
+export interface GuideStep {
+  n: number;                 // 1-based
+  text: string;              // Indonesian instruction, already scrubbed
+  action: GuideAction;
+  waktu: string;             // ISO time of the action (same clock as events[].waktu)
+  url: string | null;        // page URL (query secrets scrubbed)
+  pageTitle: string | null;  // document title if known
+  image: string | null;      // e.g. "001.jpg" (file under guide/), null if no frame
+  viewport: { w: number; h: number } | null;
+  box: GuideBox | null;      // target element bounding box
+  point: { x: number; y: number } | null; // click point
+}
+
+export interface GuideData {
+  v: 1;
+  steps: GuideStep[];
+}
+
+/** Upload payload (commit body field `guide`): guide plus base64 JPEGs keyed by file name. */
+export interface GuideUpload extends GuideData {
+  images?: Record<string, string>;
+}
+
+export const GUIDE_MAX_STEPS = 300;
+export const GUIDE_MAX_IMAGE_BYTES = 512 * 1024;      // decoded, per image
+export const GUIDE_MAX_TOTAL_BYTES = 6 * 1024 * 1024; // decoded, all images
+export const GUIDE_IMAGE_RE = /^\d{3}\.jpg$/;
+
+const ACTIONS: ReadonlySet<string> = new Set(['click', 'dblclick', 'fill', 'select', 'check', 'uncheck', 'press', 'hover', 'upload', 'goto']);
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? v.slice(0, max) : null);
+
+function box(v: unknown): GuideBox | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const x = num(o.x), y = num(o.y), w = num(o.w), h = num(o.h);
+  return x === null || y === null || w === null || h === null || w < 0 || h < 0 ? null : { x, y, w, h };
+}
+
+/** Validate/normalise untrusted guide JSON. Returns null when there is nothing usable. */
+export function cleanGuide(input: unknown): GuideData | null {
+  if (!input || typeof input !== 'object') return null;
+  const raw = (input as { steps?: unknown }).steps;
+  if (!Array.isArray(raw)) return null;
+  const steps: GuideStep[] = [];
+  for (const item of raw.slice(0, GUIDE_MAX_STEPS)) {
+    if (!item || typeof item !== 'object') continue;
+    const s = item as Record<string, unknown>;
+    const text = str(s.text, 500);
+    if (!text) continue;
+    const vp = s.viewport && typeof s.viewport === 'object' ? (s.viewport as Record<string, unknown>) : null;
+    const vw = num(vp?.w), vh = num(vp?.h);
+    const pt = s.point && typeof s.point === 'object' ? (s.point as Record<string, unknown>) : null;
+    const px = num(pt?.x), py = num(pt?.y);
+    const image = typeof s.image === 'string' && GUIDE_IMAGE_RE.test(s.image) ? s.image : null;
+    steps.push({
+      n: steps.length + 1,
+      text,
+      action: typeof s.action === 'string' && ACTIONS.has(s.action) ? (s.action as GuideAction) : 'click',
+      waktu: str(s.waktu, 40) || '',
+      url: str(s.url, 2048),
+      pageTitle: str(s.pageTitle, 300),
+      image,
+      viewport: vw && vh && vw > 0 && vh > 0 ? { w: vw, h: vh } : null,
+      box: box(s.box),
+      point: px !== null && py !== null ? { x: px, y: py } : null,
+    });
+  }
+  return steps.length ? { v: 1, steps } : null;
+}
+
+/** Decode the `images` map of an upload, enforcing name and size limits. */
+export function decodeGuideImages(input: unknown, referenced: GuideData): Map<string, Uint8Array> {
+  const out = new Map<string, Uint8Array>();
+  if (!input || typeof input !== 'object') return out;
+  const wanted = new Set(referenced.steps.map(s => s.image).filter((x): x is string => !!x));
+  let total = 0;
+  for (const [name, b64] of Object.entries(input as Record<string, unknown>)) {
+    if (!GUIDE_IMAGE_RE.test(name) || !wanted.has(name) || typeof b64 !== 'string') continue;
+    let bytes: Uint8Array;
+    try {
+      const bin = atob(b64);
+      bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    } catch {
+      continue;
+    }
+    if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) continue; // JPEG magic
+    if (bytes.length > GUIDE_MAX_IMAGE_BYTES) continue;
+    total += bytes.length;
+    if (total > GUIDE_MAX_TOTAL_BYTES) break;
+    out.set(name, bytes);
+  }
+  return out;
+}

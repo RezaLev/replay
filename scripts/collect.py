@@ -49,6 +49,32 @@ def read_trace(attempt, evidence):
             except (OSError, ValueError, KeyError, zipfile.BadZipFile): pass
     return None
 
+GUIDE_UPLOAD_MAX = 6 * 1024 * 1024
+
+def guide_payload(guide, images):
+    """Guide + base64 images for the commit body; images beyond the size budget are dropped (image -> null)."""
+    if not guide: return None
+    out = {**guide, 'steps': [dict(s) for s in guide['steps']], 'images': {}}
+    total = 0
+    for s in out['steps']:
+        data = (images or {}).get(s.get('image'))
+        if data is None: s['image'] = None; continue
+        if total + len(data) > GUIDE_UPLOAD_MAX: s['image'] = None; continue
+        total += len(data); out['images'][s['image']] = base64.b64encode(data).decode()
+    return out
+
+def write_guide(folder, guide, images):
+    """Write guide.json + guide/NNN.jpg, removing stale files from a previous collect."""
+    gdir = folder / 'guide'
+    shutil.rmtree(gdir, ignore_errors=True)
+    try: (folder / 'guide.json').unlink()
+    except FileNotFoundError: pass
+    if not guide or not guide.get('steps'): return
+    gdir.mkdir()
+    for name, data in (images or {}).items():
+        if re.fullmatch(r'\d{3}\.jpg', name): (gdir / name).write_bytes(data)
+    (folder / 'guide.json').write_text(json.dumps(guide, ensure_ascii=False, indent=2), encoding='utf-8')
+
 def upload_remote(base_url, api_key, project_meta, meta, video_path):
     base = base_url.rstrip('/')
     headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
@@ -73,6 +99,7 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
         'videoStart': meta.get('videoStart'),
         'approximate': meta.get('approximate', False),
         'skema': meta.get('skema'),
+        'guide': guide_payload(meta.get('guide'), meta.get('guideImages')),
     }).encode()
     c_req = urllib.request.Request(f'{base}/api/replay/upload/commit', data=commit_body, headers=headers, method='POST')
     with urllib.request.urlopen(c_req, timeout=30) as c_resp:
@@ -126,6 +153,9 @@ def collect(report, project, title, root=None):
         skema['bukti']=plain_error(errs[0].get('message','')) if errs and attempt.get('status') in ('failed','timedOut') else None
         skema['v']=1; meta['skema']=skema
         (folder/'skema.json').write_text(json.dumps(skema,ensure_ascii=False,indent=2),encoding='utf-8')
+        guide = (trace or {}).get('guide'); gimages = (trace or {}).get('guideImages') or {}
+        write_guide(folder, guide, gimages)
+        if guide: meta['guide'] = guide; meta['guideImages'] = gimages
         remote_url, remote_key = os.environ.get('REPLAY_URL'), os.environ.get('REPLAY_API_KEY')
         if remote_url and remote_key:
             try:

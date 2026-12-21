@@ -187,6 +187,7 @@ const TOOLS = [
         videoStart: { type: ['string', 'null'] },
         approximate: { type: 'boolean', default: false },
         skema: { type: 'object', description: 'Skema terbaca: {langkah: string[], ekspektasi: string[], bukti: string|null}.' },
+        guide: { type: 'object', description: 'Panduan langkah: {v:1, steps:[...], images?:{"001.jpg": base64 JPEG}}.' },
       },
       required: ['uploadToken'],
       additionalProperties: false,
@@ -304,6 +305,7 @@ async function callTool(name: string, args: Record<string, unknown> = {}, cred: 
         videoStart: typeof args.videoStart === 'string' || args.videoStart === null ? args.videoStart : null,
         approximate: Boolean(args.approximate),
         skema: args.skema,
+        guide: args.guide,
       });
     default:
       throw httpError(404, `Tool tidak dikenal: ${name}`);
