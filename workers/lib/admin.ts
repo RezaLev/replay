@@ -1,6 +1,7 @@
 import type { WorkerEnv } from '../env.d.ts';
 import {
   cleanEmailInput,
+  clientIp,
   getRegistrationMode,
   hashPassword,
   normalizeAllowlistPattern,
@@ -247,7 +248,18 @@ export async function handleAdminRoutes(request: Request, url: URL, env: WorkerE
   const actorId = auth.cred.user.id;
 
   if (p === '/api/admin/diagnostics' && request.method === 'GET') {
-    return jsonResponse({ rateLimit: rateLimitHealth });
+    // The caller's own client-IP headers, to check what the proxy chain forwards (rate limits key on it).
+    const h = request.headers;
+    return jsonResponse({
+      rateLimit: rateLimitHealth,
+      clientIp: {
+        key: clientIp(request),
+        cfConnectingIp: h.get('cf-connecting-ip'),
+        xForwardedFor: h.get('x-forwarded-for'),
+        xRealIp: h.get('x-real-ip'),
+        trueClientIp: h.get('true-client-ip'),
+      },
+    });
   }
 
   if (p === '/api/admin/users') {
