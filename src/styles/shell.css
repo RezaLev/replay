@@ -650,13 +650,13 @@ dialog .dialog-foot {
   box-shadow: none;
 }
 
-.sb-link svg {
+.sb-link .icon {
   flex: none;
   color: var(--muted-foreground);
 }
 
-.sb-link.active svg,
-.sb-link:hover svg {
+.sb-link.active .icon,
+.sb-link:hover .icon {
   color: var(--primary-strong);
 }
 
@@ -1036,8 +1036,8 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
 /* ===== Sidebar: tree hierarchy ===== */
 .sb-parent-row { position: relative; margin-top: 4px; }
 .sb-parent-row .sb-add { position: absolute; right: 6px; top: 50%; transform: translateY(-50%); }
-.sb-parent > svg:last-child { order: 3; margin-left: auto; margin-right: 28px; transition: transform .15s ease; }
-.sb-parent[aria-expanded="true"] > svg:last-child { transform: rotate(90deg); }
+.sb-parent > .icon:last-child { order: 3; margin-left: auto; margin-right: 28px; transition: transform .15s ease; }
+.sb-parent[aria-expanded="true"] > .icon:last-child { transform: rotate(90deg); }
 .sb-children { margin: 2px 0 4px 18px; padding-left: 8px; border-left: 1px solid var(--sidebar-border); }
 
 /* ===== Sidebar: icon rail (desktop only; mobile keeps the drawer) ===== */
@@ -1093,5 +1093,5 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
   .toast-pill { animation: toast-in var(--dur-pop) var(--ease); }
   .sb-tip { animation: ui-fade .12s var(--ease); }
   .sb-link, .sb-folder { transition: background-color var(--t), color var(--t); }
-  .sb-link svg { transition: color var(--t); }
+  .sb-link .icon { transition: color var(--t); }
 }

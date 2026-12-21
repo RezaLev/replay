@@ -34,7 +34,7 @@ select.ui-input { appearance: auto; }
 /* ---------- admin toolbar / tabs ---------- */
 .adm-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 14px; }
 .adm-search { position: relative; display: block; width: min(320px, 100%); color: var(--muted-foreground); }
-.adm-search svg { position: absolute; z-index: 1; left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
+.adm-search .icon { position: absolute; z-index: 1; left: 12px; top: 50%; transform: translateY(-50%); pointer-events: none; }
 .adm-search .ui-input { padding-left: 36px; }
 .adm-section { margin-top: 16px; }
 .adm-skeleton { display: flex; flex-direction: column; gap: 8px; }
@@ -98,8 +98,8 @@ select.ui-input { appearance: auto; }
 .adm-revoked-toggle { display: inline-flex; align-items: center; gap: 4px; margin-bottom: 8px; padding: 2px 0; border: 0; background: none; color: var(--muted-foreground); font: 500 14px var(--font); cursor: pointer; }
 .adm-revoked-toggle:hover { color: var(--text); }
 .adm-revoked-toggle:focus-visible { outline: 0; box-shadow: var(--focus); border-radius: 4px; }
-.adm-revoked-toggle svg { transition: transform var(--t); }
-.adm-revoked-toggle[aria-expanded="true"] svg { transform: rotate(90deg); }
+.adm-revoked-toggle .icon { transition: transform var(--t); }
+.adm-revoked-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
 
 .adm-storage-sum { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
 .adm-storage-sum strong { font-size: 24px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; }

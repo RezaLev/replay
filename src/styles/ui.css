@@ -19,7 +19,7 @@
   cursor: pointer;
   transition: background-color var(--t), color var(--t), border-color var(--t), box-shadow var(--t), opacity var(--t), transform var(--t);
 }
-.ui-btn svg { flex: none; width: 16px; height: 16px; pointer-events: none; }
+.ui-btn .icon { flex: none; width: 16px; height: 16px; pointer-events: none; }
 .ui-btn:hover { background: var(--accent); color: var(--accent-foreground); }
 .ui-btn:disabled, .ui-btn[aria-disabled="true"] { opacity: .5; cursor: not-allowed; pointer-events: none; }
 .ui-btn:focus-visible { outline: 0; border-color: var(--primary); box-shadow: var(--focus); }
@@ -206,9 +206,9 @@ select.ui-input { cursor: pointer; }
   cursor: pointer;
   transition: background-color var(--t), color var(--t);
 }
-.ui-menu > button svg, .ui-menu > a svg { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
+.ui-menu > button .icon, .ui-menu > a .icon { flex: none; width: 16px; height: 16px; color: var(--muted-foreground); }
 .ui-menu > button:hover, .ui-menu > a:hover, .ui-menu > button:focus-visible, .ui-menu > a:focus-visible { background: var(--accent); color: var(--accent-foreground); outline: 0; }
-.ui-menu > .ui-danger, .ui-menu > .ui-danger svg { color: var(--destructive); }
+.ui-menu > .ui-danger, .ui-menu > .ui-danger .icon { color: var(--destructive); }
 .ui-menu > .ui-danger:hover, .ui-menu > .ui-danger:focus-visible { background: color-mix(in oklch, var(--destructive) 10%, transparent); color: var(--destructive); }
 .ui-menu-sep { height: 1px; margin: 6px -6px; background: var(--border); }
 
@@ -342,3 +342,6 @@ body { line-height: 1.5; -webkit-font-smoothing: antialiased; }
 .ui-pw-toggle { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted-foreground); cursor: pointer; }
 .ui-pw-toggle:hover { color: var(--foreground); }
 .ui-pw-toggle:focus-visible { outline: 0; box-shadow: var(--focus); }
+
+/* SVG icons: masks of /icons/*.svg painted with currentColor */
+.icon { display: inline-block; flex: none; width: var(--s, 20px); height: var(--s, 20px); background-color: currentColor; -webkit-mask: var(--icon) center / contain no-repeat; mask: var(--icon) center / contain no-repeat; }

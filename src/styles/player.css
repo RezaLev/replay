@@ -206,7 +206,6 @@ select.rp-rate { width: auto; height: 28px; min-height: 0; padding: 0 6px; font-
 .gd-num { flex: none; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 999px; background: var(--fill); color: var(--text-2); font-size: 13px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .gd-text { flex: 1; min-width: 0; margin: 0; padding-top: 2px; font-size: 15px; line-height: 1.55; font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
 .gd-seek { flex: none; height: 30px; padding: 0 10px; gap: 6px; font-size: 12.5px; color: var(--text-2); opacity: 0; transition: opacity var(--t), background-color var(--t); }
-.gd-seek svg { fill: currentColor; stroke: none; }
 .gd-step:hover .gd-seek, .gd-seek:focus-visible { opacity: 1; }
 @media (hover: none) { .gd-seek { opacity: 1; } }
 
@@ -283,5 +282,5 @@ dialog.gd-lightbox::backdrop { background: rgb(24 16 48 / .6); }
 }
 .vh-toggle:hover { background: var(--muted); }
 .vh-toggle.on { color: var(--primary); }
-.vh-toggle svg { width: 16px; height: 16px; }
+.vh-toggle .icon { width: 16px; height: 16px; }
 @media (prefers-reduced-motion: reduce) { .vh-layer { transition: none; } }
