@@ -52,7 +52,10 @@
   padding: 32px 24px;
 }
 .auth-form {
-  width: min(420px, 100%);
+  box-sizing: border-box;
+  flex: none;
+  width: 420px;
+  max-width: 100%;
   display: flex;
   flex-direction: column;
   gap: 16px;
