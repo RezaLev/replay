@@ -36,7 +36,9 @@ function Login() {
   useEffect(() => {
     Promise.all([fetch('/api/auth/me'), fetch('/api/auth/status')])
       .then(async ([me, st]) => {
-        if (me.ok) {
+        // An activation/reset link must be handled even when this browser already has a
+        // session (e.g. an admin opening a user's link); otherwise the token is silently ignored.
+        if (me.ok && view !== 'activate' && view !== 'reset') {
           location.href = '/';
           return;
         }
