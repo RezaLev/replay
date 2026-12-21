@@ -41,10 +41,14 @@ function Highlight({ step, showDot = true }: { step: GuideStep; showDot?: boolea
     const w = Math.min(vp.w - x, b.w + pad * 2), h = Math.min(vp.h - y, b.h + pad * 2);
     if (w > 0 && h > 0) style = { left: `${(x / vp.w) * 100}%`, top: `${(y / vp.h) * 100}%`, width: `${(w / vp.w) * 100}%`, height: `${(h / vp.h) * 100}%` };
   }
-  const dot = showDot && step.point && (step.action === 'click' || step.action === 'dblclick')
-    ? { left: `${(step.point.x / vp.w) * 100}%`, top: `${(step.point.y / vp.h) * 100}%` } : null;
+  const pointer = step.action === 'click' || step.action === 'dblclick' || step.action === 'hover';
+  const at = step.point && pointer ? { left: `${(step.point.x / vp.w) * 100}%`, top: `${(step.point.y / vp.h) * 100}%` } : null;
+  // Newer Playwright traces (1.6x) carry only the click point, not the element box: mark the point with a ring.
+  const ring = !style && at;
+  const dot = showDot && at && !ring && step.action !== 'hover' ? at : null;
   return <>
     {style && <span className="gd-hl" style={style} aria-hidden="true" />}
+    {ring && <span className="gd-ring" style={at} aria-hidden="true" />}
     {dot && <span className="gd-dot" style={dot} aria-hidden="true" />}
   </>;
 }

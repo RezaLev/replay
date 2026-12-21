@@ -118,7 +118,9 @@ GUIDE_MAX_STEPS = 300
 GUIDE_MAX_IMAGE = 512 * 1024
 # Screencast frames trail the page by ~40-60ms, and a click needs about as long to show its effect (spinners,
 # navigation), so only a tiny look-ahead is allowed for pointer actions; fast-fading menus/modals may still be partial.
-GUIDE_LAG={'click':8,'dblclick':8,'hover':8,'check':8,'uncheck':8,'select':8}
+# Fill/press: right after a navigation the newest frames still show the loading page, so look a bit further ahead;
+# showing the typed value is fine for a guide.
+GUIDE_LAG={'click':8,'dblclick':8,'hover':8,'check':8,'uncheck':8,'select':8,'fill':60,'press':60}
 GUIDE_METHODS = {
     ('Frame','click'):'click', ('Frame','dblclick'):'dblclick', ('Frame','fill'):'fill', ('Frame','selectOption'):'select',
     ('Frame','check'):'check', ('Frame','uncheck'):'uncheck', ('Frame','press'):'press', ('Frame','hover'):'hover',

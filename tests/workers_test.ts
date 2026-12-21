@@ -414,7 +414,7 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     );
     assert.equal(guideImgRes.status, 200);
     assert.equal(guideImgRes.headers.get('content-type'), 'image/jpeg');
-    assert.equal(guideImgRes.headers.get('cache-control'), 'private, max-age=3600');
+    assert.equal(guideImgRes.headers.get('cache-control'), 'private, no-cache');
     assert.equal((await guideImgRes.arrayBuffer()).byteLength, 8);
     for (const name of ['002.jpg', '009.jpg']) {
       const missing = await appWorker.fetch(

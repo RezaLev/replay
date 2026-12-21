@@ -379,7 +379,7 @@ function replayApi() {
           const st = await stat(file);
           const type = file.endsWith('.json') ? 'application/json' : file.endsWith('.jpg') ? 'image/jpeg' : file.endsWith('.mp4') ? 'video/mp4' : 'video/webm';
           res.setHeader('Content-Type', type);
-          if (type === 'image/jpeg') res.setHeader('Cache-Control', 'private, max-age=3600');
+          if (type === 'image/jpeg') res.setHeader('Cache-Control', 'private, no-cache');
           res.setHeader('Accept-Ranges', 'bytes');
           const range = req.headers.range;
           if (range && type.startsWith('video/')) {

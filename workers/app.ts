@@ -268,7 +268,7 @@ export default {
       }
       if (filename.startsWith('guide/')) {
         const res = await serveR2Object(request, env.BUCKET, guideKey(projectId, runId, filename.slice(6)), 'image/jpeg');
-        if (res.ok) res.headers.set('Cache-Control', 'private, max-age=3600');
+        if (res.ok) res.headers.set('Cache-Control', 'private, no-cache');
         return res;
       }
       const key =
