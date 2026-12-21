@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
+import UiDialog from './UiDialog.tsx';
 import type { AuthUser, Project } from './types';
 
 interface SidebarProps {
@@ -31,16 +32,14 @@ interface FolderMenuState {
 }
 
 function LogoutDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current?.showModal(); }, []);
-  return <dialog ref={ref} className="ui-dialog" onClose={onCancel} onCancel={onCancel} aria-label="Konfirmasi keluar">
+  return <UiDialog className="ui-dialog" onClose={onCancel} aria-label="Konfirmasi keluar">
     <div className="ui-dialog-head"><div><span className="ui-dialog-eyebrow">Keluar</span><h2>Keluar dari akun?</h2></div></div>
     <div className="ui-dialog-body"><p className="ui-dialog-text">Sesi Anda akan diakhiri dan Anda perlu masuk lagi untuk membuka rekaman.</p></div>
     <div className="ui-dialog-foot">
       <button type="button" className="ui-btn" onClick={onCancel}>Batal</button>
       <button type="button" className="ui-btn ui-btn-primary" autoFocus onClick={onConfirm}>Keluar</button>
     </div>
-  </dialog>;
+  </UiDialog>;
 }
 
 export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, user, collapsed = false, onToggleCollapsed }: SidebarProps) {

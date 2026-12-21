@@ -1,5 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useState } from 'react';
 import { Icon } from './icons.tsx';
+import UiDialog from './UiDialog.tsx';
 import ShareUsersBox from './ShareUsersBox.tsx';
 import type { FolderModalTarget, Project } from './types';
 
@@ -18,7 +19,6 @@ interface FolderDialogProps {
 }
 
 export default function FolderDialog({ target, projects, onClose, onDone, onNotify }: FolderDialogProps) {
-  const ref = useRef<HTMLDialogElement>(null);
   const { action, project } = target;
   const others = projects.filter((p) => p.id !== project?.id && p.access !== 'shared' && p.access !== 'admin');
   const runCount = project?.runs?.length || 0;
@@ -28,8 +28,6 @@ export default function FolderDialog({ target, projects, onClose, onDone, onNoti
   const [destinationId, setDestinationId] = useState('');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-
-  useEffect(() => { ref.current?.showModal(); }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -69,7 +67,7 @@ export default function FolderDialog({ target, projects, onClose, onDone, onNoti
   };
   const moveRequired = action === 'delete' && deleteMode === 'move' && !destinationId;
 
-  return <dialog ref={ref} className="ui-dialog" onClose={onClose} onCancel={onClose} aria-label={titles[action]}>
+  return <UiDialog className="ui-dialog" onClose={onClose} aria-label={titles[action]}>
     <form onSubmit={submit}>
       <div className="ui-dialog-head">
         <div>
@@ -128,5 +126,5 @@ export default function FolderDialog({ target, projects, onClose, onDone, onNoti
         )}
       </div>
     </form>
-  </dialog>;
+  </UiDialog>;
 }

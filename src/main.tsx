@@ -10,6 +10,7 @@ import Player, { type PlayerProps } from './Player.tsx';
 import Settings from './Settings.tsx';
 import Guide from './Guide.tsx';
 import Sidebar from './Sidebar.tsx';
+import { pref } from './pref.ts';
 import { PageTitle } from './TopBar.tsx';
 import { focusLibrarySearch } from './librarySearch.ts';
 import Admin from './Admin.tsx';
@@ -63,10 +64,8 @@ function App() {
   const toastTimer = useRef<number | null>(null);
   const pendingSearchFocus = useRef(false);
   const [sidebarPref, setSidebarPref] = useState<boolean | null>(() => {
-    try {
-      const v = localStorage.getItem('replay.sidebarCollapsed');
-      return v === 'true' ? true : v === 'false' ? false : null;
-    } catch { return null; }
+    const v = pref.get('replay.sidebarCollapsed');
+    return v === 'true' ? true : v === 'false' ? false : null;
   });
 
   function showToast(text: string, tone: 'ok' | 'error' = 'ok') {
@@ -326,7 +325,7 @@ function App() {
   const toggleSidebar = () => {
     const next = !sidebarCollapsed;
     setSidebarPref(next);
-    try { localStorage.setItem('replay.sidebarCollapsed', String(next)); } catch { /* storage unavailable */ }
+    pref.set('replay.sidebarCollapsed', String(next));
   };
   const homeActive = route.view === 'library' && !route.folderId && route.tab === 'recordings';
   const sidebarProps = {

@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from './icons.tsx';
 import ShareUsersBox from './ShareUsersBox.tsx';
 import type { Project, RunSummary } from './types';
+import UiDialog from './UiDialog.tsx';
 
 export type RecordingDialogAction = 'share' | 'rename' | 'move' | 'delete' | 'purge';
 export type RecordingAction = RecordingDialogAction | 'archive' | 'unarchive' | 'restore';
@@ -157,7 +158,6 @@ interface ManageDialogProps {
 }
 
 export function ManageDialog({ target, projects, onClose, onDone, onNotify }: ManageDialogProps) {
-  const ref = useRef<HTMLDialogElement>(null);
   const action = target.action;
   const [title, setTitle] = useState(target.run.title);
   const [destination, setDestination] = useState('');
@@ -168,7 +168,6 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
   const [copied, setCopied] = useState(false);
   const [expiresIn, setExpiresIn] = useState('7d');
 
-  useEffect(() => { ref.current?.showModal(); }, []);
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -228,7 +227,7 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
   };
 
   return (
-    <dialog ref={ref} className="ui-dialog" onClose={onClose} onCancel={onClose} aria-label={labels[action]}>
+    <UiDialog className="ui-dialog" onClose={onClose} aria-label={labels[action]}>
       <form onSubmit={submit}>
         <div className="ui-dialog-head">
           <div><span className="ui-dialog-eyebrow">{labels[action]}</span><h2 title={target.run.title}>{target.run.title}</h2></div>
@@ -274,6 +273,6 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
           </button>
         </div>
       </form>
-    </dialog>
+    </UiDialog>
   );
 }

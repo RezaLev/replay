@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import './styles/admin.css';
 import { Icon } from './icons.tsx';
+import UiDialog from './UiDialog.tsx';
 import PasswordInput from './PasswordInput.tsx';
 import { PageTitle } from './TopBar.tsx';
 import type { AuthUser, RegistrationMode, UserRole, UserStatus } from './types';
@@ -69,7 +70,6 @@ export default function Admin({ user, onNotify }: AdminProps) {
   const [noEmail, setNoEmail] = useState(false);
   const [tab, setTab] = useState<AdminTab>('active');
   const [menu, setMenu] = useState<{ id: string; top: number; bottom: number; right: number } | null>(null);
-  const addDialogRef = useRef<HTMLDialogElement>(null);
 
   const [pattern, setPattern] = useState('');
   const [patternNote, setPatternNote] = useState('');
@@ -101,13 +101,6 @@ export default function Admin({ user, onNotify }: AdminProps) {
   useEffect(() => {
     refresh();
   }, []);
-
-  useEffect(() => {
-    const d = addDialogRef.current;
-    if (!d) return;
-    if (addOpen && !d.open) d.showModal();
-    if (!addOpen && d.open) d.close();
-  }, [addOpen]);
 
   const menuRef = useRef<HTMLDivElement>(null);
   const menuTrigger = useRef<HTMLElement | null>(null);
@@ -750,13 +743,7 @@ export default function Admin({ user, onNotify }: AdminProps) {
         </div>
       )}
 
-      <dialog
-        ref={addDialogRef}
-        className="ui-dialog"
-        aria-label="Tambah pengguna"
-        onClose={() => setAddOpen(false)}
-        onCancel={() => setAddOpen(false)}
-      >
+      <UiDialog open={addOpen} className="ui-dialog" aria-label="Tambah pengguna" onClose={() => setAddOpen(false)}>
         <form onSubmit={createUser}>
           <div className="ui-dialog-head">
             <h2>Tambah pengguna</h2>
@@ -829,7 +816,7 @@ export default function Admin({ user, onNotify }: AdminProps) {
             </button>
           </div>
         </form>
-      </dialog>
+      </UiDialog>
     </main>
   );
 }

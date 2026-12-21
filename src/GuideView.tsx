@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { GuideData, GuideStep } from '../shared/guide.ts';
 import { Icon } from './icons.tsx';
+import UiDialog from './UiDialog.tsx';
 
 /** Resolves a step image file name ("001.jpg") to a URL; null when the step has no image. */
 export type GuideImageUrl = (image: string) => string;
@@ -99,13 +100,7 @@ interface LightboxProps {
 }
 
 function Lightbox({ steps, index, imageUrl, onIndex, onClose }: LightboxProps) {
-  const ref = useRef<HTMLDialogElement>(null);
   const open = index !== null;
-  useEffect(() => {
-    const d = ref.current; if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
-  }, [open]);
   // Only steps that have an image take part in prev/next.
   const withImg = useMemo(() => steps.map((s, i) => (s.image ? i : -1)).filter(i => i >= 0), [steps]);
   const pos = index === null ? -1 : withImg.indexOf(index);
@@ -113,12 +108,11 @@ function Lightbox({ steps, index, imageUrl, onIndex, onClose }: LightboxProps) {
   const step = index === null ? null : steps[index];
   const vp = step?.viewport;
   return (
-    <dialog
-      ref={ref}
+    <UiDialog
+      open={open}
       className="gd-lightbox"
       aria-label={step ? `Langkah ${step.n}: ${step.text}` : 'Gambar langkah'}
       onClose={onClose}
-      onCancel={onClose}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
       onKeyDown={e => {
         if (e.key === 'ArrowRight') { e.preventDefault(); go(1); }
@@ -140,7 +134,7 @@ function Lightbox({ steps, index, imageUrl, onIndex, onClose }: LightboxProps) {
           </div>
         </div>
       </>}
-    </dialog>
+    </UiDialog>
   );
 }
 
@@ -233,7 +227,7 @@ export default function GuideView({ guide, imageUrl, onSeekVideo }: GuideViewPro
                 <span className="gd-section-title">{sec.title || pagePath(sec.url)}</span>
                 {sec.url && /^https?:/i.test(sec.url) && (
                   <a className="gd-section-link" href={sec.url} target="_blank" rel="noopener noreferrer" aria-label={`Buka halaman ${sec.title || pagePath(sec.url)} di tab baru`} title={sec.url}>
-                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 4h6v6" /><path d="M20 4 10 14" /><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4" /></svg>
+                    <Icon name="external" size={14} />
                   </a>
                 )}
               </h2>
@@ -245,7 +239,7 @@ export default function GuideView({ guide, imageUrl, onSeekVideo }: GuideViewPro
                   <div className="gd-step-head">
                     <span className="gd-num" aria-hidden="true">{s.n}</span>
                     <p className="gd-text" id={`gd-s${s.n}`}>{s.text}</p>
-                    {onSeekVideo && <button type="button" className="ui-btn ui-btn-ghost gd-seek" onClick={() => onSeekVideo(s)} aria-label={`Lihat langkah ${s.n} di video`}><Icon name="play" size={14} />Lihat di video</button>}
+                    {onSeekVideo && <button type="button" className="ui-btn ui-btn-ghost gd-seek" onClick={() => onSeekVideo(s)} aria-label={`Lihat langkah ${s.n} di video`}><Icon name="play-fill" size={14} />Lihat di video</button>}
                   </div>
                   {s.image && (
                     <div className="gd-card">

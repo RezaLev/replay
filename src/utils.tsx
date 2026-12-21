@@ -1,4 +1,5 @@
-import React, { useEffect, useRef } from 'react';
+import React from 'react';
+import UiDialog from './UiDialog.tsx';
 import { Icon } from './icons.tsx';
 import type { ReplayEvent } from './types';
 
@@ -53,24 +54,14 @@ interface DialogProps {
 }
 
 export function Dialog({ open, onClose, title, label, children }: DialogProps) {
-  const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    const d = ref.current;
-    if (!d) return;
-    if (open && !d.open) d.showModal();
-    if (!open && d.open) d.close();
-  }, [open]);
   return (
-    <dialog ref={ref} onClose={onClose} onCancel={onClose} aria-label={title}>
+    <UiDialog open={open} onClose={onClose} aria-label={title}>
       <div className="dialog-head">
         <div><span className="eyebrow">{label}</span><h2>{title}</h2></div>
         <button className="icon-button" onClick={onClose} aria-label="Tutup"><Icon name="close" size={16} /></button>
       </div>
       {children}
-    </dialog>
+    </UiDialog>
   );
 }
 
-export function NoteIcon() {
-  return <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" /></svg>;
-}

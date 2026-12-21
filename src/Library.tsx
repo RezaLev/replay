@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import './styles/library.css';
 import { Icon } from './icons.tsx';
 import Report, { ExportMenu } from './Report.tsx';
@@ -11,6 +11,8 @@ import {
   type RecordingAction,
 } from './RecordingManage.tsx';
 import { PageTitle } from './TopBar.tsx';
+import { pref } from './pref.ts';
+import UiDialog from './UiDialog.tsx';
 import { LIBRARY_SEARCH_ID } from './librarySearch.ts';
 import { formatTime, playerHeading } from './utils.tsx';
 import type { LibraryTab } from './routes.ts';
@@ -21,7 +23,7 @@ type SortKey = 'newest' | 'oldest' | 'duration';
 type ViewMode = 'cards' | 'list';
 const VIEW_KEY = 'replay.libraryView';
 const readView = (): ViewMode => {
-  try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'cards'; } catch { return 'cards'; }
+  return pref.get(VIEW_KEY) === 'list' ? 'list' : 'cards';
 };
 interface Entry { project: Project; run: RunSummary }
 
@@ -157,11 +159,8 @@ function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMe
 }
 
 function EmptyTrashDialog({ count, onClose, onDone, onNotify }: { count: number; onClose: () => void; onDone: () => Promise<void>; onNotify?: (text: string, tone?: 'ok' | 'error') => void }) {
-  const ref = useRef<HTMLDialogElement>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { ref.current?.showModal(); }, []);
-
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setPending(true);
@@ -185,7 +184,7 @@ function EmptyTrashDialog({ count, onClose, onDone, onNotify }: { count: number;
   }
 
   return (
-    <dialog ref={ref} className="ui-dialog" onClose={onClose} onCancel={onClose} aria-label="Kosongkan tempat sampah">
+    <UiDialog className="ui-dialog" onClose={onClose} aria-label="Kosongkan tempat sampah">
       <form onSubmit={submit}>
         <div className="ui-dialog-head">
           <div><span className="ui-dialog-eyebrow">Tempat sampah</span><h2>Kosongkan tempat sampah</h2></div>
@@ -200,7 +199,7 @@ function EmptyTrashDialog({ count, onClose, onDone, onNotify }: { count: number;
           <button className="ui-btn ui-btn-primary ui-btn-danger" disabled={pending}>{pending ? 'Menghapus…' : 'Kosongkan'}</button>
         </div>
       </form>
-    </dialog>
+    </UiDialog>
   );
 }
 
@@ -232,7 +231,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   const changeViewMode = () => {
     const next: ViewMode = viewMode === 'cards' ? 'list' : 'cards';
     setViewMode(next);
-    try { localStorage.setItem(VIEW_KEY, next); } catch { /* storage unavailable */ }
+    pref.set(VIEW_KEY, next);
   };
   const selected = useMemo(() => (folderId ? projects.find(p => p.id === folderId) || null : null), [folderId, projects]);
 
