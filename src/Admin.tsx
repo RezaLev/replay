@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import './styles/admin.css';
 import { Icon } from './icons.tsx';
+import PasswordInput from './PasswordInput.tsx';
 import { PageTitle } from './TopBar.tsx';
 import type { AuthUser, RegistrationMode, UserRole, UserStatus } from './types';
 
@@ -530,9 +531,8 @@ export default function Admin({ user, onNotify }: AdminProps) {
                                 <p>Pengguna akan diminta masuk ulang dengan kata sandi baru.</p>
                               </div>
                               <div className="adm-inline-row">
-                                <input
-                                  className="ui-input"
-                                  type="password"
+                                <PasswordInput
+                className="ui-input"
                                   minLength={8}
                                   maxLength={200}
                                   value={resetPass}
@@ -779,9 +779,8 @@ export default function Admin({ user, onNotify }: AdminProps) {
             </label>
             <label className="adm-field">
               <span>Kata sandi awal</span>
-              <input
+              <PasswordInput
                 className="ui-input"
-                type="password"
                 required
                 minLength={8}
                 maxLength={200}

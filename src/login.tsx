@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import './styles/index.css';
 import './styles/shell.css';
 import './styles/auth.css';
+import PasswordInput from './PasswordInput.tsx';
 import type { RegistrationMode } from './types';
 
 type AuthView = 'login' | 'register' | 'forgot' | 'activate' | 'reset';
@@ -216,43 +217,22 @@ function Login() {
   }
 
   const canSelfRegister = !setup && regMode !== 'closed';
-  const heading = setup
-    ? 'Buat akun pertama'
-    : view === 'register'
-      ? 'Daftar akun baru'
-      : view === 'forgot'
-        ? 'Lupa kata sandi'
-        : view === 'activate'
-          ? 'Aktivasi akun'
-          : view === 'reset'
-            ? 'Buat kata sandi baru'
-            : 'Masuk ke Replay';
-
-  const subtitle = setup
-    ? 'Akun ini menjadi administrator perpustakaan replay Anda.'
-    : view === 'register'
-      ? regMode === 'allowlist'
-        ? 'Gunakan email yang diizinkan administrator. Tautan aktivasi dikirim ke email Anda.'
-        : 'Buat akun baru dan verifikasi lewat tautan aktivasi di email.'
-      : view === 'forgot'
-        ? 'Masukkan email akun aktif Anda untuk menerima tautan atur ulang kata sandi.'
-        : view === 'activate'
-          ? 'Memverifikasi token aktivasi akun Anda.'
-          : view === 'reset'
-            ? 'Masukkan kata sandi baru minimal 8 karakter.'
-            : 'Masukkan email dan kata sandi Anda.';
-
-  const submitLabel = pending
-    ? 'Memproses…'
-    : setup
-      ? 'Buat akun'
-      : view === 'register'
-        ? 'Daftar & kirim aktivasi'
-        : view === 'forgot'
-          ? 'Kirim tautan reset'
-          : view === 'reset'
-            ? 'Simpan kata sandi baru'
-            : 'Masuk';
+  const registerSub = regMode === 'allowlist'
+    ? 'Gunakan email yang diizinkan administrator. Tautan aktivasi dikirim ke email Anda.'
+    : 'Buat akun baru dan verifikasi lewat tautan aktivasi di email.';
+  const COPY: Record<AuthView, { heading: string; subtitle: string; submit: string }> = {
+    login: { heading: 'Masuk ke Replay', subtitle: 'Masukkan email dan kata sandi Anda.', submit: 'Masuk' },
+    register: { heading: 'Daftar akun baru', subtitle: registerSub, submit: 'Daftar & kirim aktivasi' },
+    forgot: { heading: 'Lupa kata sandi', subtitle: 'Masukkan email akun aktif Anda untuk menerima tautan atur ulang kata sandi.', submit: 'Kirim tautan reset' },
+    activate: { heading: 'Aktivasi akun', subtitle: 'Memverifikasi token aktivasi akun Anda.', submit: 'Masuk' },
+    reset: { heading: 'Buat kata sandi baru', subtitle: 'Masukkan kata sandi baru minimal 8 karakter.', submit: 'Simpan kata sandi baru' },
+  };
+  // first-run setup overrides the register copy
+  const copy = setup
+    ? { heading: 'Buat akun pertama', subtitle: 'Akun ini menjadi administrator perpustakaan replay Anda.', submit: 'Buat akun' }
+    : COPY[view];
+  const { heading, subtitle } = copy;
+  const submitLabel = pending ? 'Memproses…' : copy.submit;
 
   const messages = (
     <div className="auth-msgs" aria-live="polite">
@@ -342,10 +322,10 @@ function Login() {
                   <div className="auth-label-row">
                     <label htmlFor="auth-password">{view === 'reset' ? 'Kata sandi baru' : 'Kata sandi'}</label>
                   </div>
-                  <input
+                  <PasswordInput
                     id="auth-password"
                     className="ui-input ui-input-lg"
-                    type="password"
+                    
                     required
                     minLength={view === 'login' ? 1 : 8}
                     maxLength={200}
@@ -364,10 +344,10 @@ function Login() {
               {(view === 'register' || view === 'reset') && (
                 <div className="auth-field">
                   <label htmlFor="auth-confirm">Ulangi kata sandi</label>
-                  <input
+                  <PasswordInput
                     id="auth-confirm"
                     className="ui-input ui-input-lg"
-                    type="password"
+                    
                     required
                     minLength={8}
                     maxLength={200}

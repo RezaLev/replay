@@ -274,18 +274,6 @@ dialog.ui-dialog[open] {
   text-transform: uppercase;
 }
 .ui-avatar-lg { width: 40px; height: 40px; font-size: 14px; }
-.ui-kbd {
-  display: inline-flex;
-  align-items: center;
-  height: 20px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--muted);
-  color: var(--muted-foreground);
-  font: 500 12px/1 var(--font);
-  pointer-events: none;
-}
 
 /* ---------- empty / skeleton / callout ---------- */
 .ui-empty {
@@ -347,3 +335,10 @@ body { line-height: 1.5; -webkit-font-smoothing: antialiased; }
   .ui-skeleton { animation: ui-shimmer 1.6s linear infinite; }
   .ui-table td { transition: background-color var(--t); }
 }
+
+/* password field with show/hide toggle */
+.ui-pw { position: relative; display: block; flex: 1; min-width: 0; width: 100%; }
+.ui-pw-input { padding-right: 40px; }
+.ui-pw-toggle { position: absolute; top: 50%; right: 6px; transform: translateY(-50%); display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted-foreground); cursor: pointer; }
+.ui-pw-toggle:hover { color: var(--foreground); }
+.ui-pw-toggle:focus-visible { outline: 0; box-shadow: var(--focus); }

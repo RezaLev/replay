@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import './styles/admin.css';
 import { Icon } from './icons.tsx';
+import PasswordInput from './PasswordInput.tsx';
 import { PageTitle } from './TopBar.tsx';
 import type { AuthUser } from './types';
 
@@ -166,14 +167,14 @@ export default function Settings({ user, onNotify }: SettingsProps) {
         <p className="adm-sub">Perbarui kata sandi akun Anda. Sesi di perangkat lain akan otomatis keluar.</p>
         <form className="adm-form" onSubmit={updatePassword}>
           <label className="adm-field"><span>Kata sandi saat ini</span>
-            <input className="ui-input" type="password" required autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} />
+            <PasswordInput className="ui-input" required autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} />
           </label>
           <div className="adm-grid-2">
             <label className="adm-field"><span>Kata sandi baru</span>
-              <input className="ui-input" type="password" required minLength={8} maxLength={200} autoComplete="new-password" placeholder="Minimal 8 karakter" value={newPassword} onChange={e => setNewPassword(e.target.value)} />
+              <PasswordInput className="ui-input" required minLength={8} maxLength={200} autoComplete="new-password" placeholder="Minimal 8 karakter" value={newPassword} onChange={e => setNewPassword(e.target.value)} />
             </label>
             <label className="adm-field"><span>Ulangi kata sandi baru</span>
-              <input className="ui-input" type="password" required minLength={8} maxLength={200} autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} />
+              <PasswordInput className="ui-input" required minLength={8} maxLength={200} autoComplete="new-password" value={confirmPassword} onChange={e => setConfirmPassword(e.target.value)} />
             </label>
           </div>
           {pwError && <p className="ui-callout ui-callout-bad" role="alert">{pwError}</p>}
