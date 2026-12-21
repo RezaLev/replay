@@ -44,7 +44,11 @@ expect: { timeout: 10_000 },
 use: {
   actionTimeout: 10_000,      // klik/isi gagal setelah 10 detik
   navigationTimeout: 20_000,
-  video: process.env.REPLAY_RECORD ? 'on' : 'retain-on-failure',
+  viewport: { width: 1280, height: 720 },
+  // ukuran video = viewport; tanpa ini Playwright mengecilkan video agar muat 800x800 (blur)
+  video: process.env.REPLAY_RECORD
+    ? { mode: 'on', size: { width: 1280, height: 720 } }
+    : 'retain-on-failure',
   trace: process.env.REPLAY_RECORD ? 'on' : 'on-first-retry',
 }
 ```

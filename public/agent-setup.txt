@@ -48,9 +48,12 @@ Isi zip:
 Periksa apakah proyek ini memiliki `playwright.config.ts` / `.js` / `.mjs`:
 - Jika ada, cek opsi `use.video` dan `use.trace`. Pastikan keduanya menyala saat `process.env.REPLAY_RECORD` aktif agar tes **passed maupun failed** terekam penuh:
   ```ts
-  video: process.env.REPLAY_RECORD ? 'on' : 'retain-on-failure',
+  video: process.env.REPLAY_RECORD
+    ? { mode: 'on', size: { width: 1280, height: 720 } }  // samakan dengan use.viewport
+    : 'retain-on-failure',
   trace: process.env.REPLAY_RECORD ? 'on' : 'on-first-retry',
   ```
+  Isi `video.size` sama dengan `use.viewport` proyek (default Playwright 1280×720). Tanpa `size`, Playwright mengecilkan video agar muat 800×800 sehingga terlihat blur di player Replay.
 - Pastikan juga ada batas waktu per aksi agar tes yang gagal **langsung gagal** dan videonya tidak berisi menit-menit menunggu. Tanpa `actionTimeout`, klik/isi ke elemen yang tidak ada menunggu sampai seluruh `timeout` tes habis. Tambahkan bila belum ada (jangan turunkan nilai yang sudah lebih kecil):
   ```ts
   expect: { timeout: 10_000 },          // level atas defineConfig
