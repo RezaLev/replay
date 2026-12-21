@@ -54,6 +54,7 @@ const rateLabel = (r: number) => `${r}×`;
 export default function Player({
   title,
   subtitle,
+  projectPill,
   status,
   backLabel = 'Kembali ke perpustakaan',
   onBack = null,
@@ -303,7 +304,7 @@ export default function Player({
       </div>
       {view === 'video' && videoSrc && hasGuideMarks(guide) && <button type="button" className={`vh-toggle${hl ? ' on' : ''}`} aria-pressed={hl} title="Tampilkan sorotan langkah di atas video" onClick={toggleHl}><Icon name="eye" size={16} />Sorotan</button>}
     </div>}
-    {guide && view === 'guide' && <GuideView guide={guide} imageUrl={guideImageUrl} onSeekVideo={seekGuideStep} notes={guideNotes} onNote={onGuideNote} />}
+    {guide && view === 'guide' && <GuideView guide={guide} imageUrl={guideImageUrl} onSeekVideo={seekGuideStep} notes={guideNotes} onNote={onGuideNote} exportMeta={{ title, project: projectPill || undefined, sourceUrl: `${location.origin}${location.pathname}#panduan` }} />}
     <div className={`rp${topbar ? ' rp-standalone' : ''}${view === 'guide' ? ' rp-off' : ''}`}>
       <section className="rp-stage" aria-label="Rekaman">
         <div className="rp-stage-inner">

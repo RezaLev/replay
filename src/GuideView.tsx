@@ -2,6 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { GUIDE_NOTE_MAX, type GuideData, type GuideStep } from '../shared/guide.ts';
 import { Icon } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
+import GuideExportDialog from './GuideExportDialog.tsx';
+import { guideZoom, highlightGeometry, type GuideExportMeta } from './guideExport.ts';
+
+export { guideZoom };
 
 /** Resolves a step image file name ("001.jpg") to a URL; null when the step has no image. */
 export type GuideImageUrl = (image: string) => string;
@@ -34,44 +38,17 @@ function groupSections(steps: GuideStep[]): Section[] {
 export function Highlight({ step, showDot = true }: { step: GuideStep; showDot?: boolean }) {
   const vp = step.viewport;
   if (!vp) return null;
-  const b = step.box;
-  const pad = 4;
-  let style: React.CSSProperties | null = null;
-  if (b) {
-    const x = Math.max(0, b.x - pad), y = Math.max(0, b.y - pad);
-    const w = Math.min(vp.w - x, b.w + pad * 2), h = Math.min(vp.h - y, b.h + pad * 2);
-    if (w > 0 && h > 0) style = { left: `${(x / vp.w) * 100}%`, top: `${(y / vp.h) * 100}%`, width: `${(w / vp.w) * 100}%`, height: `${(h / vp.h) * 100}%` };
-  }
-  const pointer = step.action === 'click' || step.action === 'dblclick' || step.action === 'hover';
-  const at = step.point && pointer ? { left: `${(step.point.x / vp.w) * 100}%`, top: `${(step.point.y / vp.h) * 100}%` } : null;
+  const g = highlightGeometry(step);
+  const pct = (v: number, total: number) => `${(v / total) * 100}%`;
+  const style: React.CSSProperties | null = g.box ? { left: pct(g.box.x, vp.w), top: pct(g.box.y, vp.h), width: pct(g.box.w, vp.w), height: pct(g.box.h, vp.h) } : null;
+  const at = g.point ? { left: pct(g.point.x, vp.w), top: pct(g.point.y, vp.h) } : null;
   // Newer Playwright traces (1.6x) carry only the click point, not the element box: mark the point with a ring.
-  const ring = !style && at;
-  const dot = showDot && at && !ring && step.action !== 'hover' ? at : null;
+  const dot = showDot && at && !g.ring && step.action !== 'hover' ? at : null;
   return <>
     {style && <span className="gd-hl" style={style} aria-hidden="true" />}
-    {ring && <span className="gd-ring" style={at} aria-hidden="true" />}
+    {g.ring && at && <span className="gd-ring" style={at} aria-hidden="true" />}
     {dot && <span className="gd-dot" style={dot} aria-hidden="true" />}
   </>;
-}
-
-const ZOOM_MAX = 1.8;
-/** How much of the window the target should roughly fill (per axis). */
-const ZOOM_FILL = 1 / 4;
-
-/**
- * Tango-style auto zoom: a crop window (same aspect as the viewport) centred on the
- * highlighted element, clamped to the screenshot edges. Null when zooming adds nothing.
- */
-export function guideZoom(step: GuideStep): { z: number; left: number; top: number } | null {
-  const vp = step.viewport;
-  if (!vp || step.action === 'goto') return null;
-  const b = step.box ?? (step.point ? { x: step.point.x - 20, y: step.point.y - 20, w: 40, h: 40 } : null);
-  if (!b || b.w <= 0 || b.h <= 0) return null;
-  const z = Math.min(ZOOM_MAX, (vp.w * ZOOM_FILL) / b.w, (vp.h * ZOOM_FILL) / b.h);
-  if (z < 1.15) return null; // element already large: show the whole screenshot
-  const w = vp.w / z, h = vp.h / z;
-  const clamp = (v: number, max: number) => Math.min(Math.max(v, 0), max);
-  return { z, left: clamp(b.x + b.w / 2 - w / 2, vp.w - w), top: clamp(b.y + b.h / 2 - h / 2, vp.h - h) };
 }
 
 function Shot({ step, src, zoom = false, children }: { step: GuideStep; src: string; zoom?: boolean; children?: React.ReactNode }) {
@@ -147,16 +124,8 @@ export interface GuideViewProps {
   notes?: Record<string, string>;
   /** Save a step description (blank removes it); omit for read-only views such as share links. */
   onNote?: ((index: number, note: string) => Promise<void>) | null;
-}
-
-export function guideMarkdown(guide: GuideData, notes: Record<string, string> = {}): string {
-  return guide.steps
-    .map((s, i) => {
-      const note = notes[i];
-      // Indent the description under its list item so Markdown keeps it inside that step.
-      return note ? `${s.n}. ${s.text}\n\n${note.split('\n').map(l => (l ? `   ${l}` : '')).join('\n')}\n` : `${s.n}. ${s.text}`;
-    })
-    .join('\n');
+  /** Title / folder / link used by the export options. */
+  exportMeta?: GuideExportMeta;
 }
 
 function NoteEditor({ initial, n, onSave, onCancel }: { initial: string; n: number; onSave: (note: string) => Promise<void>; onCancel: () => void }) {
@@ -195,12 +164,12 @@ function NoteEditor({ initial, n, onSave, onCancel }: { initial: string; n: numb
   );
 }
 
-export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, onNote = null }: GuideViewProps) {
+export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, onNote = null, exportMeta = { title: 'Panduan' } }: GuideViewProps) {
   const steps = guide.steps;
   const sections = useMemo(() => groupSections(steps), [steps]);
   const [active, setActive] = useState(0);
   const [zoom, setZoom] = useState<number | null>(null);
-  const [copied, setCopied] = useState(false);
+  const [exporting, setExporting] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const noteBtns = useRef<(HTMLButtonElement | null)[]>([]);
   const stepEls = useRef<(HTMLElement | null)[]>([]);
@@ -241,11 +210,6 @@ export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, on
   const openZoom = (i: number, e: React.MouseEvent) => { lastFocus.current = e.currentTarget as HTMLElement; setZoom(i); };
   const closeZoom = useCallback(() => { setZoom(null); lastFocus.current?.focus(); }, []);
 
-  const copyMarkdown = async () => {
-    try { await navigator.clipboard.writeText(guideMarkdown(guide, notes)); setCopied(true); setTimeout(() => setCopied(false), 2000); }
-    catch { setCopied(false); }
-  };
-
   return (
     <div className="gd">
       <nav className="gd-outline" aria-label="Daftar langkah panduan">
@@ -263,8 +227,8 @@ export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, on
       <article className="gd-doc" aria-label="Panduan langkah">
         <div className="gd-meta">
           <span>{steps.length} langkah</span>
-          <button type="button" className="ui-btn ui-btn-ghost gd-copy" onClick={copyMarkdown}>
-            <Icon name={copied ? 'check' : 'copy'} size={16} />{copied ? 'Tersalin' : 'Salin sebagai Markdown'}
+          <button type="button" className="ui-btn ui-btn-ghost gd-copy" onClick={() => setExporting(true)} aria-haspopup="dialog">
+            <Icon name="download" size={16} />Ekspor
           </button>
         </div>
 
@@ -324,6 +288,7 @@ export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, on
       </article>
 
       <Lightbox steps={steps} index={zoom} imageUrl={imageUrl} onIndex={setZoom} onClose={closeZoom} />
+      <GuideExportDialog open={exporting} onClose={() => setExporting(false)} guide={guide} notes={notes} imageUrl={imageUrl} meta={exportMeta} />
     </div>
   );
 }

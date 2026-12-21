@@ -294,3 +294,49 @@ dialog.gd-lightbox::backdrop { background: rgb(24 16 48 / .6); }
 .vh-toggle.on { color: var(--primary); }
 .vh-toggle .icon { width: 16px; height: 16px; }
 @media (prefers-reduced-motion: reduce) { .vh-layer { transition: none; } }
+
+/* ---------- Panduan export dialog ---------- */
+dialog.ui-dialog.gd-export { width: min(640px, calc(100vw - 32px)); }
+.gd-export .ui-dialog-head { align-items: center; justify-content: space-between; }
+.gd-export-body { overflow: auto; padding: 4px 24px 20px; }
+.gd-export-row { display: flex; align-items: center; gap: 20px; padding: 18px 0; border-bottom: 1px solid var(--line); }
+.gd-export-row:last-of-type { border-bottom: 0; }
+.gd-export-info { flex: 1; min-width: 0; }
+.gd-export-info h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; color: var(--text); }
+.gd-export-info p { margin: 0; font-size: 13px; line-height: 1.5; color: var(--text-2); }
+.gd-export-info code { font-size: 12px; padding: 1px 4px; border-radius: 4px; background: var(--fill); overflow-wrap: anywhere; }
+.gd-export-progress { margin-top: 6px !important; color: var(--primary) !important; font-variant-numeric: tabular-nums; }
+.gd-export-actions { flex: none; display: flex; align-items: center; gap: 6px; }
+.gd-export-actions .ui-btn { height: 34px; gap: 6px; }
+.gd-export-select { width: auto; height: 34px; padding: 0 28px 0 10px; }
+@media (max-width: 560px) {
+  .gd-export-row { flex-direction: column; align-items: stretch; gap: 10px; }
+  .gd-export-actions { justify-content: flex-end; }
+}
+
+/* ---------- Panduan print / PDF ---------- */
+.gd-print-root { display: none; }
+@media print {
+  @page { size: A4; margin: 14mm 14mm 16mm; }
+  body.gd-printing { background: #fff !important; }
+  body.gd-printing > *:not(.gd-print-root) { display: none !important; }
+  body.gd-printing .gd-print-root { display: block; color: #18181b; font: 10.5pt/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .gdp-cover { break-after: page; padding-top: 40mm; }
+  .gdp-badge { display: inline-block; padding: 1mm 3mm; border: 1px solid #d4d4d8; border-radius: 99px; font-size: 9pt; color: #52525b; }
+  .gdp-rule { margin: 5mm 0 10mm; border: 0; border-top: 1.5px solid #7c3aed; }
+  .gdp-title { margin: 0 0 12mm; font-size: 24pt; line-height: 1.25; font-weight: 600; }
+  .gdp-meta { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid #d4d4d8; border-radius: 3mm; }
+  .gdp-meta > div { padding: 4mm 5mm; border-left: 1px solid #d4d4d8; }
+  .gdp-meta > div:first-child { border-left: 0; }
+  .gdp-meta small { display: block; margin-bottom: 1mm; font-size: 8pt; color: #71717a; }
+  .gdp-meta a { color: #7c3aed; }
+  .gdp-running { margin-bottom: 6mm; padding-bottom: 2mm; border-bottom: 1.5px solid #7c3aed; font-size: 9pt; color: #52525b; }
+  .gdp-section-head { margin: 6mm 0 2mm; font-size: 11pt; font-weight: 600; color: #3f3f46; overflow-wrap: anywhere; break-after: avoid; }
+  .gdp-step { display: grid; grid-template-columns: 1fr 58%; gap: 6mm; padding: 4mm 0; border-top: 1px solid #f0f0f2; break-inside: avoid; }
+  .gdp-step:has(> :only-child) { grid-template-columns: 1fr; }
+  .gdp-step-text { display: flex; gap: 3mm; align-items: flex-start; }
+  .gdp-num { flex: none; width: 6.5mm; height: 6.5mm; display: grid; place-items: center; border: 1px solid #a1a1aa; border-radius: 50%; font-size: 8.5pt; font-weight: 600; }
+  .gdp-text { margin: 0.6mm 0 0; font-weight: 500; overflow-wrap: anywhere; }
+  .gdp-note { margin: 1.5mm 0 0; color: #52525b; white-space: pre-line; overflow-wrap: anywhere; }
+  .gdp-img { width: 100%; height: auto; border: 1px solid #e4e4e7; border-radius: 2mm; }
+}
