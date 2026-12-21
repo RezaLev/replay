@@ -25,7 +25,7 @@ const CONTENT_TYPES: Record<string, string> = {
   '.zip': 'application/zip',
 };
 
-const SHARE_ROUTE_RE = /^\/(s|api\/shared|video)\/[A-Za-z0-9_-]{43}$/;
+const SHARE_ROUTE_RE = /^\/(?:(?:s|api\/shared|video)\/[A-Za-z0-9_-]{43}|guide\/[A-Za-z0-9_-]{43}\/\d{3}\.(?:jpg|webp))$/;
 
 export function createStaticAssetFetcher(distDir: string): Fetcher {
   const root = path.resolve(distDir);

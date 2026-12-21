@@ -19,12 +19,15 @@ import {
   runJsonKey,
   storageStats,
   videoObjectKey,
+  guideKey,
+  guideJsonKey,
   writeUploadedVideoToR2,
   type AccessActor,
   type InitUploadInput,
   type ManageRunInput,
 } from './lib/storage.ts';
 import { exportReport, isFormat } from '../shared/report/format.ts';
+import { guideImageType } from '../shared/guide.ts';
 import { errStatus, jsonResponse, readBodyText, type ApiScope } from './lib/types.ts';
 
 interface ProjectActionBody {
@@ -224,7 +227,7 @@ export default {
       if (!request.headers.get('content-type')?.startsWith('application/json')) {
         return jsonResponse({ error: 'Format permintaan tidak didukung.' }, 415);
       }
-      const raw = await readBodyText(request, 8 * 1024 * 1024);
+      const raw = await readBodyText(request, 12 * 1024 * 1024);
       if (raw === null) return jsonResponse({ error: 'Payload rekaman terlalu besar.' }, 413);
       try {
         const body = JSON.parse(raw || '{}') as {
@@ -233,6 +236,7 @@ export default {
           videoStart?: string | null;
           approximate?: boolean;
           skema?: unknown;
+          guide?: unknown;
         };
         return jsonResponse(await commitUpload(env, body, actorOf(auth.cred.user)));
       } catch (e) {
@@ -250,7 +254,7 @@ export default {
       return handleMcpWorker(request, auth.cred, env, requestBaseUrl(request));
     }
 
-    const fileMatch = pathname.match(/^\/replay-files\/([a-f0-9]{16})\/([a-f0-9]{20})\/(run\.json|video\.(?:webm|mp4))$/);
+    const fileMatch = pathname.match(/^\/replay-files\/([a-f0-9]{16})\/([a-f0-9]{20})\/(run\.json|guide\.json|guide\/\d{3}\.(?:jpg|webp)|video\.(?:webm|mp4))$/);
     if (fileMatch) {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
@@ -263,10 +267,17 @@ export default {
       } catch (e) {
         return jsonResponse({ error: e instanceof Error ? e.message : 'Akses ditolak.' }, errStatus(e) || 403);
       }
+      if (filename.startsWith('guide/')) {
+        const res = await serveR2Object(request, env.BUCKET, guideKey(projectId, runId, filename.slice(6)), guideImageType(filename));
+        if (res.ok) res.headers.set('Cache-Control', 'private, no-cache');
+        return res;
+      }
       const key =
         filename === 'run.json'
           ? runJsonKey(projectId, runId)
-          : videoObjectKey(projectId, runId, filename.endsWith('.mp4') ? 'mp4' : 'webm');
+          : filename === 'guide.json'
+            ? guideJsonKey(projectId, runId)
+            : videoObjectKey(projectId, runId, filename.endsWith('.mp4') ? 'mp4' : 'webm');
       const contentType = filename.endsWith('.json')
         ? 'application/json; charset=utf-8'
         : filename.endsWith('.mp4')

@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { renderSnapshotHtml } from '../scripts/guide_boxes.mjs';
+
+// snapshot 0 is full; snapshot 1 re-uses its <ul> (node 7) and its <head> (node 2) via back-references.
+const s0 = { snapshotName: 'before@c1', html: ['HTML', {}, ['HEAD', {}, ['STYLE', {}, 'p>a{}']], ['BODY', {}, ['UL', { class: 'l' }, ['LI', {}, 'a<b'], ['LI', {}, 'two']], ['SCRIPT', {}, 'evil()']]] };
+// post-order node list of s0: 'p>a{}'(0) STYLE(1) HEAD(2) 'a<b'(3) LI(4) 'two'(5) LI(6) UL(7) ...
+const s1 = { snapshotName: 'input@c2', doctype: 'html', html: ['HTML', { lang: 'id' }, [[1, 2]], ['BODY', { onclick: 'x()' }, [[1, 7]], ['INPUT', { __playwright_target__: '', value: 'v' }], ['IFRAME', { src: 'http://x/y' }], ['IMG', { __playwright_current_src__: 'http://x/i.png', src: 'p.png' }]]] };
+
+test('renders back-references across snapshots and strips scripts/handlers', () => {
+  const html = renderSnapshotHtml([s0, s1], 1);
+  assert.ok(html.startsWith('<!DOCTYPE html><HTML lang="id">'));
+  assert.ok(html.includes('<HEAD><STYLE>p>a{}</STYLE></HEAD>'), html);                         // head from snapshot 0
+  assert.ok(html.includes('<UL class="l"><LI>a&lt;b</LI><LI>two</LI></UL>'), html);           // ul subtree from snapshot 0
+  assert.ok(html.includes('<BODY>'), html);                                                    // onclick dropped
+  assert.ok(html.includes('<INPUT __playwright_target__="" value="v">'), html);                // void element, no close tag
+  assert.ok(html.includes('<IFRAME __playwright_src__="http://x/y"></IFRAME>'), html);        // iframe src neutralised
+  assert.ok(html.includes('<IMG src="http://x/i.png" _src="p.png">'), html);                  // current src wins
+  assert.ok(!html.includes('evil'));
+});
+
+test('snapshot 0 alone drops <script> and escapes text', () => {
+  const html = renderSnapshotHtml([s0], 0);
+  assert.ok(!html.includes('SCRIPT') && !html.includes('evil'));
+  assert.ok(html.includes('a&lt;b'));
+});
+
+test('dangling back-reference is ignored instead of throwing', () => {
+  const html = renderSnapshotHtml([{ html: ['DIV', {}, [[5, 0]], 'x'] }], 0);
+  assert.equal(html, '<DIV>x</DIV>');
+});

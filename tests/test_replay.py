@@ -1,11 +1,13 @@
 import base64
 import io
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
 import zipfile
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import collect
@@ -244,6 +246,240 @@ class SkemaTest(unittest.TestCase):
             self.assertEqual(skema['langkah'], ['Buka halaman /login'])
             self.assertEqual(skema['ekspektasi'], ["Teks 'Hi' terlihat di layar"])
             self.assertIsNone(skema['bukti'])
+
+
+def make_guide_trace(path):
+    """Synthetic trace: goto, fill email, fill password, click (slow actionability), a hidden hook click."""
+    def jpg(tag): return b'\xff\xd8\xff' + tag + b'\xff\xd9'
+    ctx = {'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 1000, 'options': {'viewport': {'width': 1280, 'height': 800}}}
+    snap = lambda cid, url: {'type': 'frame-snapshot', 'snapshot': {'callId': cid, 'phase': 'before', 'pageId': 'p1', 'frameUrl': url, 'isMainFrame': True, 'viewport': {'width': 1280, 'height': 800}}}
+    ctx_lines = [
+        ctx,
+        {'type': 'screencast-frame', 'pageId': 'p1', 'file': 'screencast/f1.jpeg', 'width': 1280, 'height': 800, 'timestamp': 1100},
+        {'type': 'before', 'callId': 'c0', 'class': 'Frame', 'method': 'click', 'startTime': 1090, 'params': {'selector': '#hook'}},
+        {'type': 'before', 'callId': 'c1', 'class': 'Frame', 'method': 'fill', 'startTime': 1200, 'params': {'selector': 'x', 'value': 'rahasia@x.test'}},
+        snap('c1', 'http://app.test/login?token=abc'),
+        {'type': 'log', 'callId': 'c1', 'time': 1210, 'message': 'attempting fill action'},
+        {'type': 'input', 'callId': 'c1', 'box': {'x': 10, 'y': 20, 'width': 300, 'height': 40}},
+        {'type': 'before', 'callId': 'c2', 'class': 'Frame', 'method': 'fill', 'startTime': 1300, 'params': {'selector': 'y', 'value': 'sandi-super'}},
+        {'type': 'log', 'callId': 'c2', 'time': 1310, 'message': 'attempting fill action'},
+        {'type': 'input', 'callId': 'c2', 'box': {'x': 10, 'y': 80, 'width': 300, 'height': 40}},
+        {'type': 'screencast-frame', 'pageId': 'p1', 'file': 'screencast/f2.jpeg', 'width': 1280, 'height': 800, 'timestamp': 1400},
+        {'type': 'before', 'callId': 'c3', 'class': 'Frame', 'method': 'click', 'startTime': 1500, 'params': {'selector': 'b'}},
+        snap('c3', 'http://app.test/login'),
+        {'type': 'log', 'callId': 'c3', 'time': 1505, 'message': 'attempting click action'},
+        {'type': 'screencast-frame', 'pageId': 'p1', 'file': 'screencast/f3.jpeg', 'width': 1280, 'height': 800, 'timestamp': 1600},
+        {'type': 'input', 'callId': 'c3', 'point': {'x': 160, 'y': 150}, 'box': {'x': 10, 'y': 140, 'width': 300, 'height': 20}},
+        {'type': 'log', 'callId': 'c3', 'time': 1650, 'message': '  performing click action'},
+        {'type': 'screencast-frame', 'pageId': 'p1', 'file': 'screencast/f4.jpeg', 'width': 1280, 'height': 800, 'timestamp': 1700},
+    ]
+    test_lines = [
+        ctx,
+        {'type': 'before', 'callId': 'h', 'method': 'hook', 'title': 'Before Hooks', 'startTime': 1000},
+        {'type': 'before', 'callId': 'c0', 'parentId': 'h', 'method': 'pw:api', 'title': 'Click', 'params': {'locator': "locator('#hook')"}, 'startTime': 1090},
+        {'type': 'before', 'callId': 'c1', 'method': 'pw:api', 'title': 'Fill "rahasia@x.test"', 'params': {'locator': "getByLabel('Email')", 'value': 'rahasia@x.test'}, 'startTime': 1200},
+        {'type': 'before', 'callId': 'c2', 'method': 'pw:api', 'title': 'Fill "sandi-super"', 'params': {'locator': "getByLabel('Kata sandi')", 'value': 'sandi-super'}, 'startTime': 1300},
+        {'type': 'before', 'callId': 'c3', 'method': 'pw:api', 'title': 'Click', 'params': {'locator': "getByRole('button', { name: 'Masuk' })"}, 'startTime': 1500},
+    ]
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('0-trace.trace', '\n'.join(json.dumps(x) for x in ctx_lines))
+        z.writestr('test.trace', '\n'.join(json.dumps(x) for x in test_lines))
+        for i in range(1, 5): z.writestr(f'screencast/f{i}.jpeg', jpg(str(i).encode()))
+
+
+class GuideTest(unittest.TestCase):
+    def test_guide_steps_frames_boxes_and_no_leaks(self):
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / 'trace.zip'
+            make_guide_trace(trace)
+            result = trace_capture.capture(trace)
+        g = result['guide']; imgs = result['guideImages']
+        self.assertEqual(g['v'], 1)
+        self.assertEqual([s['action'] for s in g['steps']], ['fill', 'fill', 'click'])  # hook click skipped
+        self.assertEqual([s['n'] for s in g['steps']], [1, 2, 3])
+        email, pw, click = g['steps']
+        self.assertEqual(email['box'], {'x': 10, 'y': 20, 'w': 300, 'h': 40})
+        self.assertIsNone(email['point'])
+        self.assertEqual(click['point'], {'x': 160, 'y': 150})
+        self.assertEqual(click['viewport'], {'w': 1280, 'h': 800})
+        self.assertEqual(email['url'], 'http://app.test/login?token=%5Bdisembunyikan%5D')
+        self.assertTrue(email['waktu'].endswith('Z'))
+        # frame choice: last frame at/before the moment the action is performed (not before.startTime)
+        self.assertEqual(email['image'], '001.jpg'); self.assertEqual(imgs['001.jpg'], b'\xff\xd8\xff1\xff\xd9')
+        self.assertEqual(imgs['002.jpg'], b'\xff\xd8\xff1\xff\xd9')
+        self.assertEqual(imgs['003.jpg'], b'\xff\xd8\xff3\xff\xd9')  # f3@1600 <= performing@1650; f4@1700 is after
+        self.assertEqual(click['text'], 'Klik tombol Masuk')
+        blob = json.dumps(g, ensure_ascii=False)
+        self.assertNotIn('sandi-super', blob); self.assertNotIn('abc', blob)
+        self.assertIn('Isi kolom Kata sandi', pw['text'])
+
+    def test_collect_writes_guide_files_and_cleans_stale(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d); trace = d / 'trace.zip'; make_guide_trace(trace)
+            report = d / 'report.json'
+            report.write_text(json.dumps({'suites': [{'title': 'a', 'specs': [{'title': 'ok', 'tests': [{
+                'projectName': 'chromium', 'results': [{'status': 'passed', 'startTime': '2026-01-01T00:00:00Z', 'duration': 5,
+                                                         'attachments': [{'name': 'trace', 'path': str(trace)}]}]}]}]}]}))
+            root = d / 'rec'
+            collect.collect(report, d, 'T', root=root)
+            run = next(root.glob('*/*/guide.json')).parent
+            (run / 'guide' / '099.jpg').write_bytes(b'stale')
+            guide = json.loads((run / 'guide.json').read_text(encoding='utf-8'))
+            self.assertNotIn('images', guide)
+            self.assertEqual(sorted(p.name for p in (run / 'guide').iterdir()), ['001.jpg', '002.jpg', '003.jpg', '099.jpg'])
+            collect.collect(report, d, 'T', root=root)
+            self.assertEqual(sorted(p.name for p in (run / 'guide').iterdir()), ['001.jpg', '002.jpg', '003.jpg'])
+
+    def test_write_guide_accepts_webp_and_cleans_both_extensions(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d); (folder / 'guide').mkdir()
+            for n in ('001.jpg', '002.webp', '003.webp'): (folder / 'guide' / n).write_bytes(b'stale')
+            guide = {'v': 1, 'steps': [{'n': 1, 'image': '001.webp'}, {'n': 2, 'image': '002.jpg'}]}
+            collect.write_guide(folder, guide, {'001.webp': b'W', '002.jpg': b'J', 'evil.webp': b'x', '010.png': b'x'})
+            self.assertEqual(sorted(p.name for p in (folder / 'guide').iterdir()), ['001.webp', '002.jpg'])
+
+    def test_guide_payload_mixed_extensions_and_sizes(self):
+        guide = {'v': 1, 'steps': [{'n': 1, 'image': '001.webp'}, {'n': 2, 'image': '002.jpg'}, {'n': 3, 'image': '003.webp'}]}
+        out = collect.guide_payload(guide, {'001.webp': b'x' * (5 * 1024 * 1024), '002.jpg': b'x' * (2 * 1024 * 1024), '003.webp': b'y' * 1000})
+        self.assertEqual(sorted(out['images']), ['001.webp', '003.webp'])  # 002 over budget, later small image still fits
+        self.assertIsNone(out['steps'][1]['image'])
+
+    def test_guide_payload_drops_images_over_budget(self):
+        guide = {'v': 1, 'steps': [{'n': 1, 'image': '001.jpg'}, {'n': 2, 'image': '002.jpg'}]}
+        big = b'x' * (4 * 1024 * 1024)
+        out = collect.guide_payload(guide, {'001.jpg': big, '002.jpg': big})
+        self.assertEqual(list(out['images']), ['001.jpg'])
+        self.assertIsNone(out['steps'][1]['image'])
+        self.assertEqual(guide['steps'][1]['image'], '002.jpg')  # input not mutated
+
+
+def make_modern_trace(path, with_box=False):
+    """Playwright >= 1.58 style: input events only reference an `input@<callId>` DOM snapshot (no box)."""
+    ctx = {'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 1000, 'options': {'viewport': {'width': 1280, 'height': 720}}}
+    html = ['HTML', {}, ['HEAD', {}, ['LINK', {'rel': 'stylesheet', 'href': '/a.css'}]], ['BODY', {}, ['INPUT', {'__playwright_target__': ''}]]]
+    snap = lambda cid: {'type': 'frame-snapshot', 'snapshot': {'callId': cid, 'snapshotName': f'input@{cid}', 'pageId': 'p1', 'frameId': 'f1', 'frameUrl': 'http://app.test/login',
+                        'isMainFrame': True, 'html': html, 'viewport': {'width': 1280, 'height': 720}, 'timestamp': 1210, 'resourceOverrides': []}}
+    lines = [
+        ctx,
+        {'type': 'screencast-frame', 'pageId': 'p1', 'file': 'screencast/f1.jpeg', 'width': 800, 'height': 450, 'timestamp': 1100},
+        {'type': 'before', 'callId': 'c1', 'class': 'Frame', 'method': 'fill', 'startTime': 1200, 'params': {'selector': 'x', 'value': 'v'}},
+        {'type': 'log', 'callId': 'c1', 'time': 1210, 'message': 'attempting fill action'},
+        snap('c1'),
+        {'type': 'input', 'callId': 'c1', 'inputSnapshot': 'input@c1', **({'box': {'x': 1, 'y': 2, 'width': 3, 'height': 4}} if with_box else {})},
+        {'type': 'before', 'callId': 'c2', 'class': 'Frame', 'method': 'click', 'startTime': 1300, 'params': {'selector': 'b'}},
+        {'type': 'log', 'callId': 'c2', 'time': 1310, 'message': 'attempting click action'},
+        snap('c2'),
+        {'type': 'input', 'callId': 'c2', 'inputSnapshot': 'input@c2'},
+    ]
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('0-trace.trace', '\n'.join(json.dumps(x) for x in lines))
+        z.writestr('0-trace.network', json.dumps({'type': 'resource-snapshot', 'snapshot': {'_resourceType': 'stylesheet', '_monotonicTime': 1005, '_frameref': 'f1',
+            'request': {'method': 'GET', 'url': 'http://app.test/a.css'}, 'response': {'status': 200, 'content': {'mimeType': 'text/css', '_sha1': 'abc.css'}}}}))
+        z.writestr('resources/abc.css', b'input{width:10px}')
+        z.writestr('screencast/f1.jpeg', b'\xff\xd8\xff1\xff\xd9')
+
+
+class FakeNode:
+    """Stands in for `node guide_boxes.mjs`: records the job and answers with canned boxes."""
+    def __init__(self, boxes=None, exc=None, stdout=None, images=None):
+        self.boxes, self.exc, self.stdout, self.calls, self.job, self.images = boxes, exc, stdout, 0, None, images or {}
+
+    def __call__(self, cmd, **kw):
+        self.calls += 1; self.kw = kw; self.cmd = cmd
+        if self.exc: raise self.exc
+        self.job = json.loads(Path(cmd[2]).read_text(encoding='utf-8'))
+        self.resource_files = sorted(p.name for p in Path(self.job['resourcesDir']).iterdir())
+        paths = {}
+        for k, data in self.images.items():  # image bytes the "renderer" wrote into the job's imagesDir
+            p = Path(self.job['imagesDir']); p.mkdir(exist_ok=True); (p / f'{k}.webp').write_bytes(data); paths[k] = str(p / f'{k}.webp')
+        out = self.stdout if self.stdout is not None else json.dumps({'boxes': self.boxes, 'images': paths})
+        return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr='')
+
+
+class GuideBoxesTest(unittest.TestCase):
+    def run_guide(self, fake, env=None, with_box=False):
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / 'trace.zip'; make_modern_trace(trace, with_box)
+            old = {k: os.environ.get(k) for k in ('REPLAY_GUIDE_BOXES',)}
+            os.environ.pop('REPLAY_GUIDE_BOXES', None); os.environ.update(env or {})
+            try:
+                with mock.patch.object(trace_capture.subprocess, 'run', fake), mock.patch.object(trace_capture.shutil, 'which', return_value='/usr/bin/node'):
+                    return trace_capture.capture(trace, d)['guide']['steps']
+            finally:
+                for k, v in old.items():
+                    os.environ.pop(k, None)
+                    if v is not None: os.environ[k] = v
+
+    def test_missing_boxes_are_measured_and_click_gets_centre_point(self):
+        fake = FakeNode({'c1': {'x': 10, 'y': 20, 'w': 300, 'h': 40}, 'c2': {'x': 100, 'y': 200, 'w': 50, 'h': 20}})
+        fill, click = self.run_guide(fake)
+        self.assertEqual(fill['box'], {'x': 10, 'y': 20, 'w': 300, 'h': 40}); self.assertIsNone(fill['point'])  # fill: no pointer
+        self.assertEqual(click['box'], {'x': 100, 'y': 200, 'w': 50, 'h': 20}); self.assertEqual(click['point'], {'x': 125, 'y': 210})
+        self.assertEqual(fake.calls, 1)
+        self.assertEqual([t['callId'] for t in fake.job['targets']], ['c1', 'c2'])
+        self.assertEqual(fake.job['targets'][0]['frameId'], 'f1')
+        self.assertEqual(fake.resource_files, ['abc.css'])  # stylesheet extracted from the trace for the renderer
+        self.assertEqual(fake.job['resources'][0]['url'], 'http://app.test/a.css')
+        self.assertEqual(fake.kw['timeout'], trace_capture.GUIDE_BOX_TIMEOUT)
+
+    def test_every_step_is_rendered_and_recorded_box_kept_for_screencast_fallback(self):
+        # c1 has a recorded box and no rendered image -> recorded box + screencast jpg; c2 rendered -> measured box + webp
+        webp = b'RIFF\x04\x00\x00\x00WEBPVP8 ab'
+        fake = FakeNode({'c1': {'x': 9, 'y': 9, 'w': 9, 'h': 9}, 'c2': {'x': 1, 'y': 1, 'w': 2, 'h': 2}}, images={'c2': webp})
+        fill, click = self.run_guide(fake, with_box=True)
+        self.assertEqual([t['callId'] for t in fake.job['targets']], ['c1', 'c2'])
+        self.assertEqual(fill['box'], {'x': 1, 'y': 2, 'w': 3, 'h': 4})  # recorded box kept with the screencast image
+        self.assertEqual(fill['image'], '001.jpg')
+        self.assertEqual(click['image'], '002.webp'); self.assertEqual(click['box'], {'x': 1, 'y': 1, 'w': 2, 'h': 2})
+
+    def test_rendered_image_wins_and_uses_measured_box_over_recorded(self):
+        webp = b'RIFF\x04\x00\x00\x00WEBPVP8 ab'
+        fake = FakeNode({'c1': {'x': 9, 'y': 8, 'w': 7, 'h': 6}, 'c2': {'x': 1, 'y': 1, 'w': 2, 'h': 2}}, images={'c1': webp, 'c2': webp})
+        fill, click = self.run_guide(fake, with_box=True)
+        self.assertEqual(fill['image'], '001.webp'); self.assertEqual(fill['box'], {'x': 9, 'y': 8, 'w': 7, 'h': 6})  # not the recorded {1,2,3,4}
+        self.assertEqual(fill['viewport'], {'w': 1280, 'h': 720})
+        self.assertEqual(click['image'], '002.webp')
+
+    def test_render_without_target_box_keeps_recorded_box(self):
+        webp = b'RIFF\x04\x00\x00\x00WEBPVP8 ab'
+        fake = FakeNode({'c1': None, 'c2': None}, images={'c1': webp})
+        fill, click = self.run_guide(fake, with_box=True)
+        self.assertEqual(fill['image'], '001.webp'); self.assertEqual(fill['box'], {'x': 1, 'y': 2, 'w': 3, 'h': 4})
+
+    def test_invalid_rendered_images_fall_back_to_screencast(self):
+        fake = FakeNode({'c1': None}, images={'c1': b'not a webp', 'c2': b'RIFF\x04\x00\x00\x00WEBPVP8 ' + b'x' * (600 * 1024)})
+        steps = self.run_guide(fake)
+        self.assertEqual([s['image'] for s in steps], ['001.jpg', '002.jpg'])
+
+    def test_failures_leave_boxes_null(self):
+        for fake in (FakeNode(exc=subprocess.TimeoutExpired('node', 60)), FakeNode(exc=OSError('no node')),
+                     FakeNode(stdout='not json'), FakeNode(stdout='{"boxes":{"c1":{"x":"a"},"c2":null}}')):
+            steps = self.run_guide(fake)
+            self.assertEqual([s['box'] for s in steps], [None, None])
+            self.assertEqual([s['point'] for s in steps], [None, None])
+            self.assertEqual(len(steps), 2)  # guide itself still produced
+
+    def test_env_disables_measuring(self):
+        fake = FakeNode({'c1': {'x': 1, 'y': 1, 'w': 1, 'h': 1}})
+        steps = self.run_guide(fake, env={'REPLAY_GUIDE_BOXES': '0'})
+        self.assertEqual(fake.calls, 0); self.assertEqual([s['box'] for s in steps], [None, None])
+        self.assertEqual([s['image'] for s in steps], ['001.jpg', '002.jpg'])  # everything stays screencast
+
+    def test_no_node_means_unchanged_behaviour(self):
+        fake = FakeNode({'c1': {'x': 1, 'y': 1, 'w': 1, 'h': 1}})
+        import os
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / 'trace.zip'; make_modern_trace(trace)
+            with mock.patch.object(trace_capture.subprocess, 'run', fake), mock.patch.object(trace_capture.shutil, 'which', return_value=None):
+                steps = trace_capture.capture(trace, d)['guide']['steps']
+        self.assertEqual(fake.calls, 0); self.assertTrue(all(s['box'] is None for s in steps))
+
+    def test_kit_ships_guide_boxes_next_to_collect(self):
+        with tempfile.TemporaryDirectory() as d:
+            out = build_kit.build_zip(Path(d) / 'kit.zip')
+            names = zipfile.ZipFile(out).namelist()
+        self.assertIn('skills/replay/scripts/guide_boxes.mjs', names); self.assertIn('skills/replay/scripts/collect.py', names)
 
 
 if __name__ == '__main__':

@@ -12,6 +12,7 @@ FIXED_DATE = (2026, 1, 1, 0, 0, 0)
 EXTRA_FILES = [
     (ROOT / 'scripts' / 'collect.py', 'skills/replay/scripts/collect.py', 0o755),
     (ROOT / 'scripts' / 'trace_capture.py', 'skills/replay/scripts/trace_capture.py', 0o644),
+    (ROOT / 'scripts' / 'guide_boxes.mjs', 'skills/replay/scripts/guide_boxes.mjs', 0o644),
     (ROOT / 'scripts' / 'localize.py', 'skills/replay/scripts/localize.py', 0o644),
 ]
 

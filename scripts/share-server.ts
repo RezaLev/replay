@@ -4,6 +4,7 @@ import { createReadStream } from 'node:fs';
 import { readFile, readdir, stat, appendFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cleanGuide, guideImageType } from '../shared/guide.ts';
 import type { ProjectMeta, RunRecord } from './types.ts';
 
 interface LookupHit {
@@ -140,6 +141,25 @@ http.createServer(async (req, res) => {
     }
     return;
   }
+  const guideImg = url.pathname.match(/^\/guide\/([A-Za-z0-9_-]{43})\/(\d{3}\.(?:jpg|webp))$/);
+  if (guideImg) {
+    const foundImg = await lookup(guideImg[1]);
+    if (!foundImg) {
+      res.writeHead(404).end('Rekaman tidak tersedia');
+      return;
+    }
+    try {
+      const file = path.join(root, foundImg.project, foundImg.run, 'guide', guideImg[2]);
+      const info = await stat(file);
+      res.setHeader('Content-Type', guideImageType(guideImg[2]));
+      res.setHeader('Content-Length', info.size);
+      if (req.method === 'HEAD') res.end();
+      else createReadStream(file).pipe(res);
+    } catch {
+      res.writeHead(404).end();
+    }
+    return;
+  }
   const match = url.pathname.match(/^\/(s|api\/shared|video)\/([A-Za-z0-9_-]{43})$/);
   if (!match) {
     res.writeHead(404).end('Tidak ditemukan');
@@ -163,6 +183,10 @@ http.createServer(async (req, res) => {
       const project = JSON.parse(await readFile(path.join(root, found.project, 'project.json'), 'utf8')) as ProjectMeta;
       projectName = project.name || '';
     } catch {}
+    let guide = null;
+    try {
+      guide = cleanGuide(JSON.parse(await readFile(path.join(root, found.project, found.run, 'guide.json'), 'utf8')));
+    } catch {}
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.end(JSON.stringify({
       title: record.title,
@@ -175,6 +199,7 @@ http.createServer(async (req, res) => {
       hasVideo: !!record.video,
       videoStart: record.videoStart || null,
       approximate: record.approximate,
+      guide: guide ? redact(guide) : null,
     }));
     return;
   }

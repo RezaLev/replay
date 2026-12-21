@@ -1,6 +1,7 @@
 import type { WorkerEnv } from './env.d.ts';
 import { serveR2Object } from './lib/media.ts';
-import { lookupPublicShare, videoObjectKey } from './lib/storage.ts';
+import { guideImageType } from '../shared/guide.ts';
+import { guideKey, lookupPublicShare, readGuide, videoObjectKey } from './lib/storage.ts';
 import { jsonResponse, redactForShare } from './lib/types.ts';
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -53,6 +54,13 @@ export default {
       return withSecurityHeaders(assetRes);
     }
 
+    const guideImg = url.pathname.match(/^\/guide\/([A-Za-z0-9_-]{43})\/(\d{3}\.(?:jpg|webp))$/);
+    if (guideImg) {
+      const foundImg = await lookupPublicShare(env.DB, env.BUCKET, guideImg[1]);
+      if (!foundImg) return new Response('Rekaman tidak tersedia', { status: 404, headers: SECURITY_HEADERS });
+      return serveR2Object(request, env.BUCKET, guideKey(foundImg.projectId, foundImg.runId, guideImg[2]), guideImageType(guideImg[2]), SECURITY_HEADERS);
+    }
+
     const match = url.pathname.match(/^\/(s|api\/shared|video)\/([A-Za-z0-9_-]{43})$/);
     if (!match) return new Response('Tidak ditemukan', { status: 404, headers: SECURITY_HEADERS });
 
@@ -71,6 +79,7 @@ export default {
 
     if (kind === 'api/shared') {
       const { record, projectName } = found;
+      const guide = await readGuide(env.BUCKET, found.projectId, found.runId);
       return jsonResponse(
         {
           title: record.title,
@@ -83,6 +92,7 @@ export default {
           hasVideo: !!record.video,
           videoStart: record.videoStart || null,
           approximate: record.approximate,
+          guide: guide ? redactForShare(guide) : null,
         },
         200,
         SECURITY_HEADERS,
