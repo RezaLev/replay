@@ -7,6 +7,7 @@ import { randomBytes, createHash } from 'node:crypto';
 import { buildReport, cleanSkema } from '../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../shared/report/types.ts';
 import { cleanGuide, decodeGuideImages, type GuideUpload } from '../shared/guide.ts';
+import { normalizeRunStatus } from '../shared/status.ts';
 import { errCode, httpError, type ProjectMeta, type ProjectWithRuns, type RunRecord, type RunSummary } from './types.ts';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'recordings');
@@ -571,9 +572,7 @@ export async function initUpload(input: InitUploadInput) {
     videoExt = ext;
   }
 
-  const status = typeof input.status === 'string' && ['passed', 'failed', 'skipped', 'unknown'].includes(input.status)
-    ? input.status
-    : 'passed';
+  const status = normalizeRunStatus(input.status);
   const startedAt = typeof input.startedAt === 'string' && Number.isFinite(Date.parse(input.startedAt))
     ? input.startedAt
     : new Date().toISOString();

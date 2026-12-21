@@ -75,9 +75,12 @@ def write_guide(folder, guide, images):
         if re.fullmatch(r'\d{3}\.(?:jpg|webp)', name): (gdir / name).write_bytes(data)
     (folder / 'guide.json').write_text(json.dumps(guide, ensure_ascii=False, indent=2), encoding='utf-8')
 
+USER_AGENT = 'replay-collect/1.0'
+
 def upload_remote(base_url, api_key, project_meta, meta, video_path):
     base = base_url.rstrip('/')
-    headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json'}
+    # Cloudflare (error 1010) blocks urllib's default 'Python-urllib' User-Agent, so always send our own.
+    headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json', 'User-Agent': USER_AGENT}
     ext = video_path.suffix.lstrip('.').lower() if video_path else None
     init_body = json.dumps({
         'projectName': project_meta['name'], 'projectPath': project_meta['path'],
@@ -89,7 +92,7 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
     with urllib.request.urlopen(req, timeout=30) as resp:
         init_res = json.loads(resp.read().decode())
     if video_path and init_res.get('uploadUrl'):
-        put_headers = {'Content-Type': init_res.get('contentType') or ('video/mp4' if ext == 'mp4' else 'video/webm')}
+        put_headers = {'Content-Type': init_res.get('contentType') or ('video/mp4' if ext == 'mp4' else 'video/webm'), 'User-Agent': USER_AGENT}
         put_req = urllib.request.Request(init_res['uploadUrl'], data=video_path.read_bytes(), headers=put_headers, method='PUT')
         with urllib.request.urlopen(put_req, timeout=120) as _:
             pass

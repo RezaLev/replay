@@ -3,6 +3,7 @@ import { presignR2PutUrl } from './sigv4.ts';
 import { buildReport, cleanSkema } from '../../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../../shared/report/types.ts';
 import { cleanGuide, decodeGuideImages, guideImageType, type GuideData, type GuideUpload } from '../../shared/guide.ts';
+import { normalizeRunStatus } from '../../shared/status.ts';
 import {
   httpError,
   randomHex,
@@ -1001,8 +1002,7 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
     videoExt = ext;
   }
 
-  const status =
-    typeof input.status === 'string' && ['passed', 'failed', 'skipped', 'unknown'].includes(input.status) ? input.status : 'passed';
+  const status = normalizeRunStatus(input.status);
   const startedAt =
     typeof input.startedAt === 'string' && Number.isFinite(Date.parse(input.startedAt)) ? input.startedAt : new Date().toISOString();
   const duration = typeof input.duration === 'number' && Number.isFinite(input.duration) && input.duration >= 0 ? input.duration : null;

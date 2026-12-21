@@ -482,5 +482,24 @@ class GuideBoxesTest(unittest.TestCase):
         self.assertIn('skills/replay/scripts/guide_boxes.mjs', names); self.assertIn('skills/replay/scripts/collect.py', names)
 
 
+class UploadUserAgentTest(unittest.TestCase):
+    def test_upload_sends_custom_user_agent(self):
+        # Cloudflare blocks the default 'Python-urllib' UA with error 1010.
+        seen = []
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        def fake_urlopen(req, timeout=None):
+            seen.append((req.full_url, req.get_header('User-agent')))
+            if req.full_url.endswith('/init'):
+                return Resp(json.dumps({'uploadToken': 't', 'uploadUrl': 'https://r2.example/put'}).encode())
+            return Resp(b'{}')
+        with tempfile.TemporaryDirectory() as d, mock.patch('urllib.request.urlopen', fake_urlopen):
+            video = Path(d) / 'video.webm'; video.write_bytes(b'x')
+            collect.upload_remote('https://replay.example', 'rk_x', {'name': 'p', 'path': '/p'}, {'id': 'r', 'title': 't'}, video)
+        self.assertEqual([u for u, _ in seen], ['https://replay.example/api/replay/upload/init', 'https://r2.example/put', 'https://replay.example/api/replay/upload/commit'])
+        self.assertTrue(all(ua == collect.USER_AGENT for _, ua in seen))
+
+
 if __name__ == '__main__':
     unittest.main()
