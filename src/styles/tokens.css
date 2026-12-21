@@ -1,18 +1,18 @@
-/* Design tokens: shadcn anatomy + v5 smooth/modern/friendly (see design/SHADCN_DIRECTION.md). Do not redefine in page files. */
+/* Design tokens: shadcn anatomy + v7 clean/friendly redesign (Plus Jakarta Sans, white sheet on a lavender canvas). Do not redefine in page files. */
 @font-face {
-  font-family: "Geist";
+  font-family: "Plus Jakarta Sans";
   font-style: normal;
-  font-weight: 100 900;
+  font-weight: 200 800;
   font-display: swap;
-  src: url("/fonts/geist-latin-ext-wght-normal.woff2") format("woff2-variations");
+  src: url("/fonts/plus-jakarta-sans-latin-ext-wght-normal.woff2") format("woff2-variations");
   unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 @font-face {
-  font-family: "Geist";
+  font-family: "Plus Jakarta Sans";
   font-style: normal;
-  font-weight: 100 900;
+  font-weight: 200 800;
   font-display: swap;
-  src: url("/fonts/geist-latin-wght-normal.woff2") format("woff2-variations");
+  src: url("/fonts/plus-jakarta-sans-latin-wght-normal.woff2") format("woff2-variations");
   unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 @font-face {
@@ -36,21 +36,21 @@
   /* ---- shadcn tokens (neutral base + violet theme primary) ---- */
   --background: oklch(1 0 0);
   --foreground: oklch(0.16 0.012 293);
-  --canvas: oklch(0.985 0.004 293); /* app background; cards/panes/dialogs stay white on top */
+  --canvas: oklch(0.977 0.006 293); /* #F7F6FA */ /* app background; cards/panes/dialogs stay white on top */
   --card: oklch(1 0 0);
   --card-foreground: var(--foreground);
   --popover: oklch(1 0 0);
   --popover-foreground: var(--foreground);
-  --primary: oklch(0.541 0.281 293.009); /* shadcn violet */
-  --primary-foreground: oklch(0.969 0.016 293.756);
+  --primary: oklch(0.54 0.25 288); /* #6D3BF5 */
+  --primary-foreground: oklch(1 0 0);
   --secondary: oklch(0.967 0.006 293);
   --secondary-foreground: oklch(0.22 0.014 293);
   --muted: oklch(0.967 0.006 293);
-  --muted-foreground: oklch(0.5 0.02 293); /* >= 4.5:1 on white and canvas */
+  --muted-foreground: oklch(0.52 0.022 300); /* #6B6577, >= 4.5:1 on white and canvas */
   --accent: oklch(0.955 0.01 293); /* NB: shadcn "accent" = subtle hover/active grey, NOT a brand colour */
   --accent-foreground: oklch(0.22 0.014 293);
   --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.93 0.008 293);
+  --border: oklch(0.93 0.01 300); /* #E9E6EF */
   --input: oklch(0.9 0.01 293);
   --ring: oklch(0.702 0.183 293.541);
   --radius: 0.875rem;
@@ -61,10 +61,10 @@
   --sidebar-border: oklch(0.93 0.006 293);
   --sidebar-primary: var(--primary);
   --sidebar-primary-foreground: var(--primary-foreground);
-  --primary-soft: oklch(0.955 0.03 293); /* violet tint for selected states */
+  --primary-soft: oklch(0.956 0.025 293); /* #F2EEFE violet tint for selected states */
   --primary-strong: oklch(0.491 0.27 292.581); /* violet-700: text on primary-soft */
   --primary-hover: oklch(0.5 0.27 293);
-  --tint-panel: oklch(0.97 0.02 293); /* login aside */
+  --tint-panel: oklch(0.966 0.014 300); /* #F5F2FC login aside, soft panels */
   /* status (colour is used only for these) */
   --success: oklch(0.627 0.17 149);
   --warning: oklch(0.769 0.165 70);
@@ -75,6 +75,7 @@
   --radius-lg: 12px;
   --radius-xl: 16px;
   --radius-2xl: 20px;
+  --sheet-inset: 12px; /* gap between the canvas edge and the white content sheet */
 
   /* ---- shadows: soft, large, low-opacity, faintly violet ---- */
   --shadow-xs: 0 1px 2px 0 rgb(24 16 48 / 0.04);
@@ -124,7 +125,7 @@
   --dur-page: 220ms;
   --t: 0s linear; /* becomes 180ms var(--ease) below when motion is allowed */
 
-  --font: "Geist", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font: "Plus Jakarta Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
   color-scheme: light;
 }

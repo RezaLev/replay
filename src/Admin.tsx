@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import './styles/admin.css';
-import { Icon } from './icons.tsx';
+import { Icon, type IconName } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
 import PasswordInput from './PasswordInput.tsx';
 import { PageTitle } from './TopBar.tsx';
@@ -35,6 +35,9 @@ const STATUS_LABELS: Record<UserStatus, string> = {
   pending: 'Menunggu aktivasi',
   blocked: 'Diblokir',
 };
+
+const MODE_ICONS: Record<RegistrationMode, IconName> = { allowlist: 'list-checks', open: 'globe', closed: 'lock' };
+const TAB_ICONS: Record<AdminTab, IconName> = { active: 'users', pending: 'hourglass', blocked: 'ban', registration: 'shield-check' };
 
 const MODE_LABELS: Record<RegistrationMode, { title: string; desc: string }> = {
   allowlist: {
@@ -350,30 +353,18 @@ export default function Admin({ user, onNotify }: AdminProps) {
   const colSpan = 5;
 
   return (
-    <main className="adm-page">
-      <PageTitle title="Pengguna & akses" subtitle="Kelola pengguna, kebijakan pendaftaran, dan allowlist." />
-      <div className="adm-toolbar">
-        {tab !== 'registration' ? (
-          <label className="adm-search">
-            <Icon name="search" size={15} />
-            <input
-              type="search"
-              className="ui-input"
-              value={search}
-              placeholder="Cari email…"
-              aria-label="Cari pengguna"
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-        ) : (
-          <span />
+    <main className="adm-page adm-users-page">
+      <PageTitle
+        title="Pengguna & akses"
+        subtitle="Kelola pengguna, kebijakan pendaftaran, dan allowlist."
+        actions={(
+          <button type="button" className="ui-btn ui-btn-primary" onClick={openAdd}>
+            <Icon name="user-plus" size={16} /> Tambah pengguna
+          </button>
         )}
-        <button type="button" className="ui-btn ui-btn-primary" onClick={openAdd}>
-          <Icon name="plus" size={14} /> Tambah pengguna
-        </button>
-      </div>
+      />
 
-      <div className="ui-tabs" role="tablist" aria-label="Bagian administrasi">
+      <div className="adm-tabs" role="tablist" aria-label="Bagian administrasi">
         {TABS.map((t) => (
           <button
             key={t.key}
@@ -386,11 +377,27 @@ export default function Admin({ user, onNotify }: AdminProps) {
               setMenu(null);
             }}
           >
+            <Icon name={TAB_ICONS[t.key]} size={16} />
             {t.label}
             {t.count !== undefined && <span className="ui-count">{users ? t.count : '–'}</span>}
           </button>
         ))}
       </div>
+
+      {tab !== 'registration' && <div className="adm-toolbar">
+        <label className="adm-search">
+          <Icon name="search" size={15} />
+          <input
+            type="search"
+            className="ui-input"
+            value={search}
+            placeholder="Cari email…"
+            aria-label="Cari pengguna"
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        {users && <span className="adm-summary">{visibleUsers.length} pengguna</span>}
+      </div>}
 
       {error && (
         <p className="ui-callout ui-callout-bad adm-error" role="alert">
@@ -596,6 +603,7 @@ export default function Admin({ user, onNotify }: AdminProps) {
             <div className="adm-modes" role="radiogroup" aria-label="Mode pendaftaran">
               {(Object.entries(MODE_LABELS) as [RegistrationMode, { title: string; desc: string }][]).map(([mode, info]) => (
                 <label key={mode} className={`adm-mode${regMode === mode ? ' on' : ''}`}>
+                  <span className="adm-mode-icon" aria-hidden="true"><Icon name={MODE_ICONS[mode]} size={18} /></span>
                   <input type="radio" name="registrationMode" checked={regMode === mode} onChange={() => updateRegistrationMode(mode)} />
                   <span>
                     <strong>{info.title}</strong>
@@ -639,9 +647,9 @@ export default function Admin({ user, onNotify }: AdminProps) {
               ) : (
                 allowlist.map((entry) => (
                   <div key={entry.id} className="adm-allow-row">
-                    <span className="ui-badge ui-badge-nodot ui-badge-muted">{entry.pattern.startsWith('@') ? 'Domain' : 'Email'}</span>
+                    <span className={`adm-allow-kind${entry.pattern.startsWith('@') ? ' is-domain' : ''}`} aria-hidden="true"><Icon name={entry.pattern.startsWith('@') ? 'globe' : 'mail'} size={16} /></span>
                     <div className="adm-allow-text">
-                      <strong>{entry.pattern}</strong>
+                      <strong>{entry.pattern} <span className="ui-badge ui-badge-nodot ui-badge-muted">{entry.pattern.startsWith('@') ? 'Domain' : 'Email'}</span></strong>
                       <small>
                         {entry.note ? `${entry.note} · ` : ''}ditambahkan {new Date(entry.createdAt).toLocaleDateString('id-ID')}
                       </small>
@@ -652,7 +660,7 @@ export default function Admin({ user, onNotify }: AdminProps) {
                       aria-label={`Hapus ${entry.pattern}`}
                       onClick={() => removeAllowlist(entry.id)}
                     >
-                      Hapus
+                      <Icon name="trash" size={15} />Hapus
                     </button>
                   </div>
                 ))

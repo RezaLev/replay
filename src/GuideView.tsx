@@ -247,7 +247,7 @@ export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, on
             {sec.steps.map(s => {
               const i = s.n - 1;
               return (
-                <section key={s.n} className="gd-step" data-i={i} ref={el => { stepEls.current[i] = el; }} aria-labelledby={`gd-s${s.n}`}>
+                <section key={s.n} className={`gd-step${i === active ? ' active' : ''}`} data-i={i} ref={el => { stepEls.current[i] = el; }} aria-labelledby={`gd-s${s.n}`}>
                   <div className="gd-step-head">
                     <span className="gd-num" aria-hidden="true">{s.n}</span>
                     <p className="gd-text" id={`gd-s${s.n}`}>{s.text}</p>

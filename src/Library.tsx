@@ -14,7 +14,7 @@ import { PageTitle } from './TopBar.tsx';
 import { pref } from './pref.ts';
 import UiDialog from './UiDialog.tsx';
 import { LIBRARY_SEARCH_ID } from './librarySearch.ts';
-import { formatTime, playerHeading } from './utils.tsx';
+import { formatTime, playerHeading, splitTitle } from './utils.tsx';
 import type { LibraryTab } from './routes.ts';
 import type { Project, RunSummary } from './types';
 
@@ -120,6 +120,8 @@ function RecordingRow({ run, project, showOwner, onOpen, menuOpen, onToggleMenu,
 
 function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMenu, onAction }: RecordingRowProps) {
   const heading = playerHeading(run.title, project.name);
+  const { name, context } = splitTitle(heading.title);
+  const suite = context.join(' › ');
   const canManage = run.access !== 'shared' && run.access !== 'admin';
   const owner = run.ownerEmail || '';
   return (
@@ -138,9 +140,10 @@ function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMe
       )}
       <div className="lib-card-body">
         <button type="button" className="lib-open lib-card-open" disabled={run.deleted} tabIndex={run.deleted ? -1 : undefined} aria-label={`Buka rekaman ${run.title}`} onClick={() => { if (!run.deleted) onOpen(project, run); }}>
-          <span className="lib-card-title" title={run.title}>{heading.title}</span>
+          {suite && <span className="lib-card-suite" title={suite}>{suite}</span>}
+          <span className="lib-card-title" title={run.title}>{name}</span>
         </button>
-        <span className="lib-card-sub" title={heading.subtitle || project.name}>{heading.subtitle || project.name}</span>
+        <span className="lib-card-sub" title={heading.subtitle || project.name}><Icon name="file-code" size={14} /><span>{heading.subtitle || project.name}</span></span>
         <div className="lib-card-meta">
           <span className="lib-card-who">
             {owner && <span className="ui-avatar" title={run.access === 'shared' ? `Dibagikan oleh ${owner}` : owner}>{owner.charAt(0)}</span>}
@@ -210,6 +213,7 @@ interface LibraryProps {
   onRefresh: () => Promise<void>;
   onOpen: (project: Project, run: RunSummary) => void;
   onDemo: () => void;
+  onGuide?: () => void;
   onAddFolder?: () => void;
   onNotify?: (text: string, tone?: 'ok' | 'error') => void;
   tab: LibraryTab;
@@ -218,7 +222,7 @@ interface LibraryProps {
   onFolderChange: (folderId: string | null) => void;
 }
 
-export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onAddFolder, onNotify, tab, folderId, onTabChange }: LibraryProps) {
+export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onGuide, onAddFolder, onNotify, tab, folderId, onTabChange }: LibraryProps) {
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState<ManageTarget | null>(null);
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
@@ -303,6 +307,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
       )}
       <button type="button" className={`ui-btn ui-btn-icon lib-toggle${!selected && tab === 'archive' ? ' on' : ''}`} aria-label="Arsip" aria-pressed={!selected && tab === 'archive'} title="Arsip" onClick={() => toggleView('archive')}><Icon name="archive" size={16} /></button>
       <button type="button" className={`ui-btn ui-btn-icon lib-toggle${!selected && tab === 'trash' ? ' on' : ''}`} aria-label="Tempat sampah" aria-pressed={!selected && tab === 'trash'} title="Tempat sampah" onClick={() => toggleView('trash')}><Icon name="trash" size={16} /></button>
+      {onAddFolder && <button type="button" className="ui-btn ui-btn-primary lib-newfolder" onClick={onAddFolder}><Icon name="folder-plus" size={16} />Folder baru</button>}
     </>
   );
 
@@ -323,21 +328,32 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
         )}
         {skemaView && selected ? <Report project={selected} onOpen={onOpen} /> : <>
           {!loading && !error && view.length > 0 && (
-            <section className="lib-stats" aria-label="Ringkasan">
-              <div><span>Rekaman</span><strong>{stats.total}</strong></div>
+            <section className="lib-strip" aria-label="Ringkasan">
               <div>
-                <span>Tingkat lulus</span>
-                <strong>{stats.rate === null ? '—' : `${stats.rate.toFixed(1).replace('.', ',')}%`}</strong>
-                <span className="lib-spark" aria-hidden="true">{stats.last10.map((st, i) => <i key={i} className={st === 'passed' ? 'ok' : st === 'failed' ? 'bad' : ''} />)}</span>
+                <span className="lib-strip-icon tone-primary" aria-hidden="true"><Icon name="video" size={19} /></span>
+                <span className="lib-strip-text"><span>Rekaman</span><strong>{stats.total}</strong></span>
               </div>
-              <div><span>Gagal</span><strong className={stats.failed ? 'bad' : ''}>{stats.failed}</strong></div>
-              <div><span>Rata-rata durasi</span><strong>{stats.avg === null ? '—' : shortLength(stats.avg)}</strong></div>
+              <div>
+                <span className="lib-strip-icon tone-ok" aria-hidden="true"><Icon name="circle-check" size={19} /></span>
+                <span className="lib-strip-text">
+                  <span>Tingkat lulus</span>
+                  <span className="lib-strip-value">
+                    <strong>{stats.rate === null ? '—' : `${stats.rate.toFixed(1).replace('.', ',')}%`}</strong>
+                    <span className="lib-spark" aria-hidden="true">{stats.last10.map((st, i) => <i key={i} className={st === 'passed' ? 'ok' : st === 'failed' ? 'bad' : ''} />)}</span>
+                  </span>
+                </span>
+              </div>
+              <div>
+                <span className="lib-strip-icon tone-bad" aria-hidden="true"><Icon name="circle-x" size={19} /></span>
+                <span className="lib-strip-text"><span>Gagal</span><strong className={stats.failed ? 'bad' : ''}>{stats.failed}</strong></span>
+              </div>
+              <div>
+                <span className="lib-strip-icon tone-warn" aria-hidden="true"><Icon name="timer" size={19} /></span>
+                <span className="lib-strip-text"><span>Rata-rata durasi</span><strong>{stats.avg === null ? '—' : shortLength(stats.avg)}</strong></span>
+              </div>
             </section>
           )}
           <div className="lib-toolbar">
-            <button type="button" className="ui-btn ui-btn-ghost lib-viewtoggle" onClick={changeViewMode} aria-label={`Tampilan: ${viewMode === 'cards' ? 'Kartu' : 'Daftar'}. Ganti ke ${viewMode === 'cards' ? 'daftar' : 'kartu'}`} title={`Ganti ke tampilan ${viewMode === 'cards' ? 'daftar' : 'kartu'}`}>
-              <Icon name={viewMode === 'cards' ? 'grid' : 'list'} size={15} /><span>Tampilan</span><em>{viewMode === 'cards' ? 'Kartu' : 'Daftar'}</em>
-            </button>
             <div className="ui-seg" role="group" aria-label="Filter status">
               {filters.map(([key, label]) => (
                 <button key={key} type="button" aria-pressed={statusFilter === key} onClick={() => setStatusFilter(key)}>{label} <em>{counts[key]}</em></button>
@@ -355,7 +371,10 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
                 <option value="duration">Durasi</option>
               </select>
             </label>
-            {onAddFolder && <button type="button" className="ui-btn lib-newfolder" onClick={onAddFolder}><Icon name="folder-plus" size={15} />Folder baru</button>}
+            <button type="button" className="lib-viewtoggle" onClick={changeViewMode} aria-label={`Tampilan: ${viewMode === 'cards' ? 'Kartu' : 'Daftar'}. Ganti ke ${viewMode === 'cards' ? 'daftar' : 'kartu'}`} title={`Ganti ke tampilan ${viewMode === 'cards' ? 'daftar' : 'kartu'}`}>
+              <span className={viewMode === 'cards' ? 'on' : ''}><Icon name="grid" size={16} /></span>
+              <span className={viewMode === 'list' ? 'on' : ''}><Icon name="list" size={16} /></span>
+            </button>
           </div>
           {actionError && <p className="ui-callout ui-callout-bad lib-alert" role="alert">{actionError}</p>}
           {loading ? <div className={`lib-skeleton${viewMode === 'cards' ? ' lib-skeleton-cards' : ''}`} aria-busy="true" aria-label="Memuat rekaman">{Array.from({ length: 6 }, (_, i) => <span key={i} className="ui-skeleton" />)}</div>
@@ -366,6 +385,14 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
                     const key = `${project.id}:${run.id}`;
                     return <RecordingCard key={key} project={project} run={run} showOwner={showOwner} onOpen={onOpen} menuOpen={menuKey === key} onToggleMenu={() => setMenuKey(menuKey === key ? null : key)} onCloseMenu={() => setMenuKey(k => k === key ? null : k)} onAction={handleMenuAction} />;
                   })}
+                  {onGuide && tab === 'recordings' && !selected && !q && statusFilter === 'all' && recordings.length < 6 && (
+                    <div className="lib-onboard">
+                      <span className="lib-empty-icon" aria-hidden="true"><Icon name="sparkles" size={22} /></span>
+                      <strong>Rekam test berikutnya</strong>
+                      <p>Hubungkan AI agent atau pipeline CI Anda — rekaman baru akan muncul di sini otomatis.</p>
+                      <button type="button" className="ui-btn" onClick={onGuide}><Icon name="book-open" size={16} />Buka panduan</button>
+                    </div>
+                  )}
                 </div>
               ) : recordings.length ? (
                 <table className="ui-table lib-table">

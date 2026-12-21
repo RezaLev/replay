@@ -4,6 +4,7 @@ import './styles/index.css';
 import './styles/shell.css';
 import './styles/auth.css';
 import PasswordInput from './PasswordInput.tsx';
+import { Icon } from './icons.tsx';
 import type { RegistrationMode } from './types';
 
 type AuthView = 'login' | 'register' | 'forgot' | 'activate' | 'reset';
@@ -210,7 +211,7 @@ function Login() {
     return (
       <div className="auth-split">
         <main className="auth-main">
-          <div className="auth-form" aria-busy="true">
+          <div className="auth-form auth-form-loading" aria-busy="true">
             <span className="spinner" role="status" aria-label="Memuat" />
           </div>
         </main>
@@ -223,7 +224,7 @@ function Login() {
     ? 'Gunakan email yang diizinkan administrator. Tautan aktivasi dikirim ke email Anda.'
     : 'Buat akun baru dan verifikasi lewat tautan aktivasi di email.';
   const COPY: Record<AuthView, { heading: string; subtitle: string; submit: string }> = {
-    login: { heading: 'Masuk ke Replay', subtitle: 'Masukkan email dan kata sandi Anda.', submit: 'Masuk' },
+    login: { heading: 'Masuk ke Replay', subtitle: 'Lanjutkan memeriksa hasil test terakhir tim Anda.', submit: 'Masuk' },
     register: { heading: 'Daftar akun baru', subtitle: registerSub, submit: 'Daftar & kirim aktivasi' },
     forgot: { heading: 'Lupa kata sandi', subtitle: 'Masukkan email akun aktif Anda untuk menerima tautan atur ulang kata sandi.', submit: 'Kirim tautan reset' },
     activate: { heading: 'Aktivasi akun', subtitle: 'Memverifikasi token aktivasi akun Anda.', submit: 'Masuk' },
@@ -254,14 +255,20 @@ function Login() {
   return (
     <div className="auth-split">
       <main className="auth-main">
-        <form className="auth-form" onSubmit={submitAuth}>
+        <div className="auth-top">
           <div className="auth-brand">
             <span className="auth-logo" aria-hidden="true">▶</span>
             <strong>Replay</strong>
           </div>
-
-          <h1>{heading}</h1>
-          <p className="auth-sub">{subtitle}</p>
+        </div>
+        <form className="auth-form" onSubmit={submitAuth}>
+          <div className="auth-heading">
+            {view === 'login' && !setup && (
+              <span className="auth-chip"><span aria-hidden="true">👋</span> Selamat datang kembali</span>
+            )}
+            <h1>{heading}</h1>
+            <p className="auth-sub">{subtitle}</p>
+          </div>
 
           {!setup && (view === 'login' || view === 'register') && canSelfRegister && (
             <div className="ui-seg auth-seg" role="tablist" aria-label="Masuk atau daftar">
@@ -306,9 +313,12 @@ function Login() {
               {view !== 'reset' && (
                 <div className="auth-field">
                   <label htmlFor="auth-email">Email</label>
+                  <span className="auth-input">
+                  <Icon name="mail" size={18} />
                   <input
                     id="auth-email"
                     className="ui-input ui-input-lg"
+                    placeholder="nama@perusahaan.com"
                     type="email"
                     required
                     autoFocus
@@ -316,6 +326,7 @@ function Login() {
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                   />
+                  </span>
                 </div>
               )}
 
@@ -324,6 +335,8 @@ function Login() {
                   <div className="auth-label-row">
                     <label htmlFor="auth-password">{view === 'reset' ? 'Kata sandi baru' : 'Kata sandi'}</label>
                   </div>
+                  <span className="auth-input">
+                  <Icon name="lock" size={18} />
                   <PasswordInput
                     id="auth-password"
                     className="ui-input ui-input-lg"
@@ -335,6 +348,7 @@ function Login() {
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
                   />
+                  </span>
                   {view === 'login' && !setup && (
                     <button type="button" className="auth-link-btn auth-forgot" onClick={() => switchView('forgot')}>
                       Lupa kata sandi?
@@ -346,6 +360,8 @@ function Login() {
               {(view === 'register' || view === 'reset') && (
                 <div className="auth-field">
                   <label htmlFor="auth-confirm">Ulangi kata sandi</label>
+                  <span className="auth-input">
+                  <Icon name="lock" size={18} />
                   <PasswordInput
                     id="auth-confirm"
                     className="ui-input ui-input-lg"
@@ -357,6 +373,7 @@ function Login() {
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
                   />
+                  </span>
                 </div>
               )}
 
@@ -364,6 +381,7 @@ function Login() {
 
               <button className="ui-btn ui-btn-primary auth-submit" disabled={pending}>
                 {submitLabel}
+                {!pending && <Icon name="arrow-right" size={18} />}
               </button>
 
               {showResend && email.trim() && (
@@ -382,16 +400,49 @@ function Login() {
             </>
           )}
         </form>
+        <footer className="auth-foot">
+          <span>© {new Date().getFullYear()} Venturo</span>
+          <span>Replay · hasil pengujian end-to-end</span>
+        </footer>
       </main>
 
       <aside className="auth-aside" aria-hidden="true">
         <div className="auth-aside-inner">
           <h2>Setiap test gagal, lengkap dengan video, network, dan console.</h2>
           <p>Rekam pengujian Playwright, lihat langkah mana yang gagal, lalu bagikan ke tim dalam satu tautan.</p>
+          <div className="auth-window">
+            <div className="auth-window-bar">
+              <span className="auth-window-dots"><i /><i /><i /></span>
+              <span className="auth-window-url"><Icon name="link" size={13} />replay.venturo.pro/r/registrasi-allowlist</span>
+              <span className="ui-badge ui-badge-bad">Gagal</span>
+            </div>
+            <div className="auth-window-body">
+              <div className="auth-window-video">
+                <div className="auth-window-page">
+                  <i className="w1" /><i className="f" /><i className="f bad" /><i className="b" />
+                </div>
+                <div className="auth-window-controls">
+                  <span className="auth-window-play"><Icon name="play-fill" size={11} /></span>
+                  <span className="auth-window-track"><i /></span>
+                  <span className="auth-window-time">0:11</span>
+                </div>
+              </div>
+              <div className="auth-window-steps">
+                <div className="auth-window-tabs"><span className="on">Langkah <em>4</em></span><span>Network <em>23</em></span><span>Console <em>2</em></span></div>
+                <ol>
+                  <li><Icon name="circle-check" size={16} /><span>Buka halaman /register</span><time>0:01</time></li>
+                  <li><Icon name="circle-check" size={16} /><span>Isi email luar@gmail.com</span><time>0:04</time></li>
+                  <li><Icon name="circle-check" size={16} /><span>Klik tombol “Daftar”</span><time>0:07</time></li>
+                  <li className="bad"><Icon name="circle-x" size={16} /><span>Pesan “Email tidak diizinkan” tidak muncul</span><time>0:11</time></li>
+                </ol>
+              </div>
+            </div>
+          </div>
+          <div className="auth-runs-head"><strong>Run terbaru</strong><span>3 test · 2 lulus</span></div>
           <ul className="auth-preview">
-            <li><span className="ui-badge ui-badge-ok">Lulus</span><span className="auth-preview-title">Alur lengkap admin kelola user</span><span className="auth-preview-time">0:03</span></li>
-            <li><span className="ui-badge ui-badge-bad">Gagal</span><span className="auth-preview-title">Registrasi di luar allowlist</span><span className="auth-preview-time">0:11</span></li>
-            <li><span className="ui-badge ui-badge-ok">Lulus</span><span className="auth-preview-title">Tap kartu RFID dan sinkron saldo</span><span className="auth-preview-time">1:24</span></li>
+            <li><span className="auth-preview-top"><span className="ui-badge ui-badge-ok">Lulus</span><span className="auth-preview-time">0:03</span></span><span className="auth-preview-title">Alur lengkap admin kelola user</span></li>
+            <li className="bad"><span className="auth-preview-top"><span className="ui-badge ui-badge-bad">Gagal</span><span className="auth-preview-time">0:11</span></span><span className="auth-preview-title">Registrasi di luar allowlist</span></li>
+            <li><span className="auth-preview-top"><span className="ui-badge ui-badge-ok">Lulus</span><span className="auth-preview-time">1:24</span></span><span className="auth-preview-title">Tap kartu RFID dan sinkron saldo</span></li>
           </ul>
         </div>
       </aside>

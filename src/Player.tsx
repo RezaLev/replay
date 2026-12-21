@@ -299,8 +299,8 @@ export default function Player({
   const body = <>
     {header}
     {guide && <div className="rp-viewbar">
-      <div className="ui-seg" role="radiogroup" aria-label="Tampilan rekaman">
-        {([['video', 'Video'], ['guide', 'Panduan']] as const).map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={view === key} className={view === key ? 'on' : ''} onClick={() => changeView(key)}>{label}{key === 'guide' && <em>{guide.steps.length}</em>}</button>)}
+      <div className="rp-viewtabs" role="radiogroup" aria-label="Tampilan rekaman">
+        {([['video', 'Video', 'clapperboard'], ['guide', 'Panduan', 'list-checks']] as const).map(([key, label, icon]) => <button key={key} type="button" role="radio" aria-checked={view === key} className={view === key ? 'on' : ''} onClick={() => changeView(key)}><Icon name={icon} size={16} />{label}{key === 'guide' && <em>{guide.steps.length}</em>}</button>)}
       </div>
       {view === 'video' && videoSrc && hasGuideMarks(guide) && <button type="button" className={`vh-toggle${hl ? ' on' : ''}`} aria-pressed={hl} title="Tampilkan sorotan langkah di atas video" onClick={toggleHl}><Icon name="eye" size={16} />Sorotan</button>}
     </div>}
@@ -343,7 +343,16 @@ export default function Player({
         <div className="ui-tabs rp-tabs" role="tablist">{([['network', 'Network', network.length, errorMarks.length - consoleErrors], ['console', 'Console', consoleEntries.length, consoleErrors]] as const).map(([key, label, count, errs]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label} <span className={`ui-count${key === 'console' && errs > 0 ? ' rp-count-bad' : ''}`}>{count}</span></button>)}</div>
         <div className="rp-filter"><input type="search" className="ui-input" placeholder={tab === 'network' ? 'Cari request atau status…' : 'Cari pesan console…'} aria-label="Cari aktivitas" value={query} onChange={e => setQuery(e.target.value)} /><button type="button" className={`ui-btn rp-err-btn${errorsOnly ? ' active' : ''}`} aria-pressed={errorsOnly} onClick={() => setErrorsOnly(v => !v)}>Error{errorCount > 0 ? ` (${errorCount})` : ''}</button></div>
         <div className="rp-logs" aria-live="polite">{visible.length ? visible.map((item, i) => { const path = poster(item); const bad = isErrorEvent(item); return <div className={`rp-log${videoSrc && offset(item) < now ? ' past' : ''}${i === nearest ? ' near' : ''}${bad ? ' bad' : ''}`} key={`${stamp(item)}-${i}`}><button type="button" className="rp-log-seek" disabled={!videoSrc} onClick={() => seek(item)} aria-label={`Arahkan video ke ${clock(item)} WIB: ${path}`}><span className={`rp-method rp-m-${item.metode || item.level || 'LOG'}`}>{item.metode || item.level || 'LOG'}</span><span className="rp-path" title={path}>{path}</span>{tab === 'network' && <span className={`rp-status${(item.status ?? 0) >= 400 ? ' bad' : ''}`}>{item.status || '—'}</span>}<span className="rp-log-time">{formatTimeMs(offset(item))}</span></button><button type="button" className="rp-log-view" aria-label={`Lihat detail ${item.metode || 'console'}: ${path}`} title="Lihat detail" onClick={() => { setCopiedField(null); setSelected(item); }}><Icon name="eye" size={17} /></button></div>; }) : <div className="rp-empty">{query || errorsOnly ? 'Tidak ada aktivitas yang cocok.' : tab === 'console' ? 'Log console tidak direkam pada sesi ini.' : 'Tidak ada data network yang terekam pada sesi ini.'}</div>}</div>
-        <div className="rp-foot">Klik baris untuk menuju waktu terkait, atau ikon mata untuk detail. <span>Spasi putar/jeda · ← → geser 5 dtk · [ ] langkah · , . per frame · &lt; &gt; kecepatan.</span></div>
+        <div className="rp-foot">
+          <p>Klik baris untuk menuju waktu terkait, atau ikon mata untuk detail.</p>
+          <ul className="rp-keys" aria-label="Pintasan keyboard">
+            <li><kbd>Spasi</kbd>putar/jeda</li>
+            <li><kbd>← →</kbd>5 dtk</li>
+            <li><kbd>[ ]</kbd>langkah</li>
+            <li><kbd>, .</kbd>frame</li>
+            <li><kbd>&lt; &gt;</kbd>kecepatan</li>
+          </ul>
+        </div>
       </aside>
     </div>
     <Dialog open={!!selected} onClose={() => setSelected(null)} label={selected?.metode ? 'Detail network' : 'Detail console'} title={selected ? (selected.metode ? `${selected.metode} ${selected.status || ''}` : (selected.level || 'Console')) : 'Aktivitas'}>{selected && <div className="dialog-body rp-detail"><div className="rp-detail-line"><strong>{selected.metode}</strong><span>{selected.url}</span><span className={`rp-status${(selected.status ?? 0) >= 400 ? ' bad' : ''}`}>{selected.status || '—'}</span></div>{(selected.metode ? [['Waktu', `${clock(selected)} WIB`], ['Request payload', selected.payload], ['Response body', selected.response]] : [['Waktu', `${clock(selected)} WIB`], ['Pesan', selected.message || selected.pesan || selected]]).map(([label, value]) => { const key = String(label); const text = displayJson(value); return <React.Fragment key={key}><div className="rp-detail-label-row"><span className="rp-detail-label">{key}</span>{key !== 'Waktu' && value != null && <button type="button" className="rp-detail-copy" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopiedField(key); } catch { setCopiedField(null); } }}>{copiedField === key ? 'Tersalin' : 'Salin'}</button>}</div><pre>{text}</pre></React.Fragment>; })}</div>}</Dialog>

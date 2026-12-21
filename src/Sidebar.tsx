@@ -31,6 +31,14 @@ interface FolderMenuState {
   openUp: boolean;
 }
 
+const FOLDER_COLORS = ['#F59E0B', '#8B5CF6', '#10B981', '#3B82F6', '#EC4899', '#14B8A6', '#F97316'];
+/** Stable colour per folder for the sidebar dot. */
+function folderColor(id: string): string {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return FOLDER_COLORS[h % FOLDER_COLORS.length];
+}
+
 function LogoutDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm: () => void }) {
   return <UiDialog className="ui-dialog" onClose={onCancel} aria-label="Konfirmasi keluar">
     <div className="ui-dialog-head"><div><span className="ui-dialog-eyebrow">Keluar</span><h2>Keluar dari akun?</h2></div></div>
@@ -70,7 +78,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
           className={`sb-folder${selected?.id === p.id ? ' active' : ''}${sub ? ' has-sub' : ''}`}
           onClick={() => { setDrawerOpen(false); onSelect?.(p); }}
         >
-          <span className="sb-dot" aria-hidden="true">{(p.name.trim()[0] || '?').toUpperCase()}</span>
+          <span className="sb-dot" aria-hidden="true" style={{ '--dot': folderColor(p.id) } as React.CSSProperties}>{(p.name.trim()[0] || '?').toUpperCase()}</span>
           <span className="sb-folder-text"><span>{p.name}</span>{sub && <small>{sub}</small>}</span>
           <small className="sb-count">{p.runs.length}</small>
         </button>

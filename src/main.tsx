@@ -12,6 +12,7 @@ import Guide from './Guide.tsx';
 import Sidebar from './Sidebar.tsx';
 import { pref } from './pref.ts';
 import { PageTitle } from './TopBar.tsx';
+import { Icon } from './icons.tsx';
 import { focusLibrarySearch } from './librarySearch.ts';
 import Admin from './Admin.tsx';
 import FolderDialog from './FolderDialog.tsx';
@@ -389,6 +390,7 @@ function App() {
             onRefresh={refreshProjects}
             onOpen={openRun}
             onDemo={showDemo}
+            onGuide={() => navigate({ view: 'guide' })}
             onAddFolder={() => setFolderModal({ action: 'create' })}
             onNotify={showToast}
             tab={route.tab}
@@ -408,6 +410,13 @@ function App() {
               <main className="library-main"><div className="library-state"><strong>Rekaman tidak ditemukan</strong><p>{recordingError || 'Rekaman tidak tersedia.'}</p><button className="button secondary" onClick={goHome}>Kembali ke semua rekaman</button></div></main>
             ) : (
               <>
+                <nav className="rp-crumbs" aria-label="Lokasi">
+                  <button type="button" onClick={goHome}><Icon name="back" size={15} />Semua rekaman</button>
+                  {playerProject && <>
+                    <Icon name="chevron" size={13} />
+                    <button type="button" onClick={() => navigate({ view: 'library', tab: 'recordings', folderId: playerProject.id })}>{playerProject.name}</button>
+                  </>}
+                </nav>
                 <PageTitle
                   compact
                   title={recording.title}

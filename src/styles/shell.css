@@ -1095,3 +1095,46 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
   .sb-link, .sb-folder { transition: background-color var(--t), color var(--t); }
   .sb-link .icon { transition: color var(--t); }
 }
+
+/* ===== v7 redesign: sidebar on the canvas, content on a rounded white sheet ===== */
+.app-sidebar { padding: 12px 12px 12px 16px; border-right: 0; background: var(--canvas); }
+.sb-logo { height: 44px; font-size: 18px; font-weight: 800; letter-spacing: -.02em; }
+.sb-logo-mark { border-radius: var(--radius-md); }
+.sb-head + .sb-divider { margin: 8px 0 12px; background: transparent; }
+.sb-divider { background: transparent; }
+.sb-link, .sb-folder { height: 38px; padding: 0 12px; gap: 10px; font-weight: 500; }
+.sb-link .icon { width: 18px; height: 18px; }
+.sb-link.active, .sb-folder.active { font-weight: 600; }
+.sb-link.active .icon { color: var(--primary); }
+.sb-count { font-family: var(--mono); font-weight: 600; }
+/* section labels ("Folder saya", "Admin", …) are small caps headings */
+.sb-section, .sb-parent { color: var(--muted-foreground); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
+.sb-section { margin: 16px 12px 2px; height: 24px; opacity: .85; }
+.sb-parent-row { margin-top: 16px; }
+.sb-parent { height: 28px; opacity: .85; }
+.sb-parent:hover { background: transparent; color: var(--foreground); }
+.sb-parent > .icon:first-child { display: none; }
+.sb-parent > .icon:last-child { width: 12px; height: 12px; margin-right: 30px; }
+.sb-children { margin: 2px 0 0; padding-left: 0; border-left: 0; }
+/* folder dot: coloured per folder (--dot set in Sidebar.tsx) */
+.sb-folder-row .sb-dot { width: 18px; height: 18px; background: transparent; position: relative; }
+.sb-folder-row .sb-dot::after { content: ""; position: absolute; inset: 5px; border-radius: 50%; background: var(--dot, var(--muted-foreground)); }
+.sb-me-wrap { margin-top: 12px; padding: 8px; border: 1px solid var(--border); border-top: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--card); }
+.sb-me { padding: 2px; }
+.sb-me:hover, .sb-me.active { background: transparent; }
+.sb-me .ui-avatar { width: 34px; height: 34px; font-size: 13px; font-weight: 700; }
+.sb-me-text strong { font-size: 13px; font-weight: 600; }
+@media (min-width: 901px) {
+  .app-shell { background: var(--canvas); }
+  .app-main {
+    height: calc(100vh - 2 * var(--sheet-inset));
+    margin: var(--sheet-inset) var(--sheet-inset) var(--sheet-inset) 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-2xl);
+    background: var(--background);
+  }
+  .app-sidebar.is-rail { background: var(--canvas); border-right: 0; }
+  .is-rail .sb-me-wrap { padding: 4px; border: 0; background: transparent; }
+  .is-rail .sb-folder-row .sb-dot::after { display: none; }
+  .is-rail .sb-folder-row .sb-dot { width: 22px; height: 22px; background: color-mix(in oklch, var(--dot, var(--primary)) 16%, white); color: color-mix(in oklch, var(--dot, var(--primary)) 70%, black); }
+}

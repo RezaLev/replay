@@ -36,6 +36,15 @@ const formatBytes = (bytes: number): string => {
 
 const SCOPE_LABEL: Record<ApiScope, string> = { read: 'Baca', write: 'Kelola', share: 'Bagikan' };
 
+function EmptyKeys({ text }: { text: string }) {
+  return (
+    <div className="set-empty">
+      <span className="set-empty-icon" aria-hidden="true"><Icon name="key" size={17} /></span>
+      <span><strong>{text}</strong><small>Buat satu untuk menghubungkan AI agent atau pipeline CI.</small></span>
+    </div>
+  );
+}
+
 interface SettingsProps {
   user: AuthUser | null;
   onNotify?: (text: string, tone?: 'ok' | 'error') => void;
@@ -147,10 +156,15 @@ export default function Settings({ user, onNotify }: SettingsProps) {
     </table>
   );
 
-  return <main className="adm-page adm-narrow">
+  return <main className="adm-page set-page">
     <PageTitle title="Pengaturan" subtitle="Profil, kata sandi, API key, dan penyimpanan Anda." />
-    <div className="adm-stack">
-      <section className="adm-card">
+    <div className="set-sections">
+      <section className="set-section">
+        <div className="set-info">
+          <h2 className="adm-h2">Profil</h2>
+          <p className="adm-sub">Informasi akun dan sesi login Anda.</p>
+        </div>
+        <div className="set-content">
         <div className="adm-profile">
           <span className="ui-avatar ui-avatar-lg" aria-hidden="true">{initial}</span>
           <div className="adm-profile-meta">
@@ -160,11 +174,15 @@ export default function Settings({ user, onNotify }: SettingsProps) {
           <span className={`ui-badge ui-badge-nodot ${user?.role === 'admin' ? 'ui-badge-accent' : 'ui-badge-muted'}`}>{user?.role === 'admin' ? 'Administrator' : 'Pengguna'}</span>
           <span className="ui-badge ui-badge-ok">Aktif</span>
         </div>
+        </div>
       </section>
 
-      <section className="adm-card">
-        <h2 className="adm-h2">Ubah kata sandi</h2>
-        <p className="adm-sub">Perbarui kata sandi akun Anda. Sesi di perangkat lain akan otomatis keluar.</p>
+      <section className="set-section">
+        <div className="set-info">
+          <h2 className="adm-h2">Ubah kata sandi</h2>
+          <p className="adm-sub">Perbarui kata sandi akun Anda. Sesi di perangkat lain akan otomatis keluar.</p>
+        </div>
+        <div className="set-content">
         <form className="adm-form" onSubmit={updatePassword}>
           <label className="adm-field"><span>Kata sandi saat ini</span>
             <PasswordInput className="ui-input" required autoComplete="current-password" value={currentPassword} onChange={e => setCurrentPassword(e.target.value)} />
@@ -180,17 +198,22 @@ export default function Settings({ user, onNotify }: SettingsProps) {
           {pwError && <p className="ui-callout ui-callout-bad" role="alert">{pwError}</p>}
           <div><button className="ui-btn ui-btn-primary" disabled={pwPending}>{pwPending ? 'Menyimpan…' : 'Simpan kata sandi'}</button></div>
         </form>
+        </div>
       </section>
 
-      <section className="adm-card">
-        <h2 className="adm-h2">API keys</h2>
-        <p className="adm-sub">Digunakan agent atau skrip untuk mengakses Replay tanpa login. Key hanya ditampilkan sekali saat dibuat.</p>
-        <form className="adm-form" onSubmit={create}>
+      <section className="set-section">
+        <div className="set-info">
+          <h2 className="adm-h2">API keys</h2>
+          <p className="adm-sub">Digunakan agent atau skrip untuk mengakses Replay tanpa login. Key hanya ditampilkan sekali saat dibuat.</p>
+        </div>
+        <div className="set-content">
+        <form className="adm-form set-keyform" onSubmit={create}>
           <div className="adm-inline-row">
             <input className="ui-input" value={name} maxLength={80} required placeholder="Nama key (mis. laptop kantor, CI agent)" aria-label="Nama key" onChange={e => setName(e.target.value)} />
             <button className="ui-btn ui-btn-primary" disabled={pending || !scopes.length}>{pending ? 'Membuat…' : 'Buat key'}</button>
           </div>
           <div className="adm-scopes" role="group" aria-label="Scope">
+            <span className="set-scope-label" aria-hidden="true">Akses:</span>
             {(Object.entries(SCOPE_LABEL) as [ApiScope, string][]).map(([v, l]) => <label key={v} className="adm-check"><input type="checkbox" checked={scopes.includes(v)} onChange={e => setScopes(s => e.target.checked ? [...s, v] : s.filter(x => x !== v))} /><span>{l}</span></label>)}
           </div>
           {error && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
@@ -203,10 +226,10 @@ export default function Settings({ user, onNotify }: SettingsProps) {
           </div>
         </div>}
         <div className="adm-keys">
-          {keys === null ? <p className="adm-muted">Memuat…</p> : keys.length === 0 ? <p className="adm-muted">Belum ada API key.</p> : <>
+          {keys === null ? <p className="adm-muted">Memuat…</p> : keys.length === 0 ? <EmptyKeys text="Belum ada API key." /> : <>
             {activeKeys.length > 0
               ? keyTable(activeKeys)
-              : <p className="adm-muted">Tidak ada API key aktif.</p>}
+              : <EmptyKeys text="Tidak ada API key aktif." />}
             {revokedKeys.length > 0 && (
               <div className="adm-revoked-group">
                 <button
@@ -223,11 +246,15 @@ export default function Settings({ user, onNotify }: SettingsProps) {
             )}
           </>}
         </div>
+        </div>
       </section>
 
-      <section className="adm-card">
-        <h2 className="adm-h2">Penyimpanan</h2>
-        <p className="adm-sub">Total pemakaian rekaman saat ini dibandingkan batas gratis Cloudflare R2 (10 GB).</p>
+      <section className="set-section">
+        <div className="set-info">
+          <h2 className="adm-h2">Penyimpanan</h2>
+          <p className="adm-sub">Total pemakaian rekaman saat ini dibandingkan batas gratis Cloudflare R2 (10 GB).</p>
+        </div>
+        <div className="set-content set-storage">
         {storage === null ? <p className="adm-muted">Menghitung ukuran penyimpanan…</p> : (() => {
           const pct = Math.min(100, (storage.totalBytes / storage.limitBytes) * 100);
           return <>
@@ -249,6 +276,7 @@ export default function Settings({ user, onNotify }: SettingsProps) {
             </div>}
           </>;
         })()}
+        </div>
       </section>
     </div>
   </main>;
