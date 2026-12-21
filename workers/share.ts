@@ -1,5 +1,6 @@
 import type { WorkerEnv } from './env.d.ts';
 import { serveR2Object } from './lib/media.ts';
+import { guideImageType } from '../shared/guide.ts';
 import { guideKey, lookupPublicShare, readGuide, videoObjectKey } from './lib/storage.ts';
 import { jsonResponse, redactForShare } from './lib/types.ts';
 
@@ -53,11 +54,11 @@ export default {
       return withSecurityHeaders(assetRes);
     }
 
-    const guideImg = url.pathname.match(/^\/guide\/([A-Za-z0-9_-]{43})\/(\d{3}\.jpg)$/);
+    const guideImg = url.pathname.match(/^\/guide\/([A-Za-z0-9_-]{43})\/(\d{3}\.(?:jpg|webp))$/);
     if (guideImg) {
       const foundImg = await lookupPublicShare(env.DB, env.BUCKET, guideImg[1]);
       if (!foundImg) return new Response('Rekaman tidak tersedia', { status: 404, headers: SECURITY_HEADERS });
-      return serveR2Object(request, env.BUCKET, guideKey(foundImg.projectId, foundImg.runId, guideImg[2]), 'image/jpeg', SECURITY_HEADERS);
+      return serveR2Object(request, env.BUCKET, guideKey(foundImg.projectId, foundImg.runId, guideImg[2]), guideImageType(guideImg[2]), SECURITY_HEADERS);
     }
 
     const match = url.pathname.match(/^\/(s|api\/shared|video)\/([A-Za-z0-9_-]{43})$/);

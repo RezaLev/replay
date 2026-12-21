@@ -64,7 +64,7 @@ def guide_payload(guide, images):
     return out
 
 def write_guide(folder, guide, images):
-    """Write guide.json + guide/NNN.jpg, removing stale files from a previous collect."""
+    """Write guide.json + guide/NNN.(jpg|webp), removing stale files from a previous collect."""
     gdir = folder / 'guide'
     shutil.rmtree(gdir, ignore_errors=True)
     try: (folder / 'guide.json').unlink()
@@ -72,7 +72,7 @@ def write_guide(folder, guide, images):
     if not guide or not guide.get('steps'): return
     gdir.mkdir()
     for name, data in (images or {}).items():
-        if re.fullmatch(r'\d{3}\.jpg', name): (gdir / name).write_bytes(data)
+        if re.fullmatch(r'\d{3}\.(?:jpg|webp)', name): (gdir / name).write_bytes(data)
     (folder / 'guide.json').write_text(json.dumps(guide, ensure_ascii=False, indent=2), encoding='utf-8')
 
 def upload_remote(base_url, api_key, project_meta, meta, video_path):

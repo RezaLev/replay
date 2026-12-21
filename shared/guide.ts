@@ -5,7 +5,8 @@
  *
  * Files per run:
  *   guide.json          -> GuideData (without `images`)
- *   guide/001.jpg ...   -> screenshot per step (JPEG, screencast frame)
+ *   guide/001.webp ...  -> screenshot per step: WebP rendered from the DOM snapshot at 2x
+ *   guide/001.jpg  ...  -> or JPEG screencast frame (fallback / older recordings)
  *
  * Coordinates: `box` and `point` are in page CSS pixels of the viewport
  * ({viewport.w, viewport.h}); the image covers the whole viewport, so the UI
@@ -23,7 +24,7 @@ export interface GuideStep {
   waktu: string;             // ISO time of the action (same clock as events[].waktu)
   url: string | null;        // page URL (query secrets scrubbed)
   pageTitle: string | null;  // document title if known
-  image: string | null;      // e.g. "001.jpg" (file under guide/), null if no frame
+  image: string | null;      // "001.webp" or "001.jpg" (file under guide/), null if no image
   viewport: { w: number; h: number } | null;
   box: GuideBox | null;      // target element bounding box
   point: { x: number; y: number } | null; // click point
@@ -34,7 +35,7 @@ export interface GuideData {
   steps: GuideStep[];
 }
 
-/** Upload payload (commit body field `guide`): guide plus base64 JPEGs keyed by file name. */
+/** Upload payload (commit body field `guide`): guide plus base64 images (JPEG/WebP) keyed by file name. */
 export interface GuideUpload extends GuideData {
   images?: Record<string, string>;
 }
@@ -42,7 +43,18 @@ export interface GuideUpload extends GuideData {
 export const GUIDE_MAX_STEPS = 300;
 export const GUIDE_MAX_IMAGE_BYTES = 512 * 1024;      // decoded, per image
 export const GUIDE_MAX_TOTAL_BYTES = 6 * 1024 * 1024; // decoded, all images
-export const GUIDE_IMAGE_RE = /^\d{3}\.jpg$/;
+export const GUIDE_IMAGE_RE = /^\d{3}\.(?:jpg|webp)$/;
+
+/** Content-Type for a guide image file name (already validated by GUIDE_IMAGE_RE). */
+export const guideImageType = (name: string): string => (name.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
+
+function imageMagicOk(name: string, b: Uint8Array): boolean {
+  if (name.endsWith('.webp')) {
+    // RIFF....WEBP
+    return b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50;
+  }
+  return b.length >= 4 && b[0] === 0xff && b[1] === 0xd8;
+}
 
 const ACTIONS: ReadonlySet<string> = new Set(['click', 'dblclick', 'fill', 'select', 'check', 'uncheck', 'press', 'hover', 'upload', 'goto']);
 
@@ -104,7 +116,7 @@ export function decodeGuideImages(input: unknown, referenced: GuideData): Map<st
     } catch {
       continue;
     }
-    if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) continue; // JPEG magic
+    if (!imageMagicOk(name, bytes)) continue; // must match the extension's magic bytes
     if (bytes.length > GUIDE_MAX_IMAGE_BYTES) continue;
     total += bytes.length;
     if (total > GUIDE_MAX_TOTAL_BYTES) break;

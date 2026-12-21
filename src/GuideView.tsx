@@ -30,7 +30,7 @@ function groupSections(steps: GuideStep[]): Section[] {
 }
 
 /** Highlight box (and click dot) positioned with percentages of the viewport the screenshot covers. */
-function Highlight({ step, showDot = true }: { step: GuideStep; showDot?: boolean }) {
+export function Highlight({ step, showDot = true }: { step: GuideStep; showDot?: boolean }) {
   const vp = step.viewport;
   if (!vp) return null;
   const b = step.box;

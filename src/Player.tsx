@@ -4,6 +4,7 @@ import type { ReplayEvent } from './types';
 import { PageTitle } from './TopBar.tsx';
 import { Icon } from './icons.tsx';
 import GuideView, { type GuideImageUrl } from './GuideView.tsx';
+import VideoHighlight, { hasGuideMarks } from './VideoHighlight.tsx';
 import type { GuideData, GuideStep } from '../shared/guide.ts';
 
 export interface PlayerProps {
@@ -42,6 +43,8 @@ const initialView = (): View => {
   if (/^#(t|step)=/.test(location.hash)) return 'video';
   try { return localStorage.getItem(VIEW_KEY) === 'guide' ? 'guide' : 'video'; } catch { return 'video'; }
 };
+const HL_KEY = 'replay.videoHighlights';
+const storedHl = (): boolean => { try { return localStorage.getItem(HL_KEY) !== '0'; } catch { return true; } };
 const rateLabel = (r: number) => `${r}×`;
 
 export default function Player({
@@ -78,6 +81,8 @@ export default function Player({
   const [noteDraft, setNoteDraft] = useState('');
   const [noteSaving, setNoteSaving] = useState(false);
   const [noteError, setNoteError] = useState('');
+  const [hl, setHl] = useState<boolean>(storedHl);
+  const toggleHl = () => setHl(v => { try { localStorage.setItem(HL_KEY, v ? '0' : '1'); } catch { } return !v; });
   const videoRef = useRef<HTMLVideoElement>(null);
   const stepRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const activeRef = useRef(-1);
@@ -290,12 +295,13 @@ export default function Player({
       <div className="ui-seg" role="radiogroup" aria-label="Tampilan rekaman">
         {([['video', 'Video'], ['guide', 'Panduan']] as const).map(([key, label]) => <button key={key} type="button" role="radio" aria-checked={view === key} className={view === key ? 'on' : ''} onClick={() => changeView(key)}>{label}{key === 'guide' && <em>{guide.steps.length}</em>}</button>)}
       </div>
+      {view === 'video' && videoSrc && hasGuideMarks(guide) && <button type="button" className={`vh-toggle${hl ? ' on' : ''}`} aria-pressed={hl} title="Tampilkan sorotan langkah di atas video" onClick={toggleHl}><EyeIcon />Sorotan</button>}
     </div>}
     {guide && view === 'guide' && <GuideView guide={guide} imageUrl={guideImageUrl} onSeekVideo={seekGuideStep} />}
     <div className={`rp${topbar ? ' rp-standalone' : ''}${view === 'guide' ? ' rp-off' : ''}`}>
       <section className="rp-stage" aria-label="Rekaman">
         <div className="rp-stage-inner">
-        <div className="rp-video">{videoSrc ? <video ref={videoRef} controls preload="metadata" playsInline src={videoSrc} onLoadedMetadata={e => { setDuration(e.currentTarget.duration); e.currentTarget.defaultPlaybackRate = rate; e.currentTarget.playbackRate = rate; applyHash(); }} onTimeUpdate={e => setNow(e.currentTarget.currentTime)} /> : <div className="rp-video-empty"><strong>Video tidak tersedia</strong><span>Video tidak tersedia untuk pengujian ini.</span></div>}</div>
+        <div className="rp-video">{videoSrc && guide && hl && view === 'video' && <VideoHighlight videoRef={videoRef} guide={guide} origin={origin} />}{videoSrc ? <video ref={videoRef} controls preload="metadata" playsInline src={videoSrc} onLoadedMetadata={e => { setDuration(e.currentTarget.duration); e.currentTarget.defaultPlaybackRate = rate; e.currentTarget.playbackRate = rate; applyHash(); }} onTimeUpdate={e => setNow(e.currentTarget.currentTime)} /> : <div className="rp-video-empty"><strong>Video tidak tersedia</strong><span>Video tidak tersedia untuk pengujian ini.</span></div>}</div>
         {videoSrc && <div className="rp-timeline">
           <div className="rp-tl-time"><span className="rp-tabular">{formatTimeMs(now)}</span><span className="rp-tl-sep">/</span><span className="rp-tabular rp-tl-total">{duration == null ? '--:--.---' : formatTimeMs(duration)}</span>
             <span className="rp-tl-ctl">

@@ -167,7 +167,7 @@ def _guide_text(action, title, params, locator, entry):
     if action=='upload': return f'Unggah berkas ke {el}'
     return {'click':'Klik','dblclick':'Klik ganda','check':'Centang','uncheck':'Hilangkan centang','hover':'Arahkan kursor ke'}.get(action,'Klik')+f' {el}'
 
-GUIDE_BOX_TIMEOUT = 60       # seconds for the whole node render run
+GUIDE_BOX_TIMEOUT = 90       # seconds for the whole node render run (every step is rendered + screenshotted)
 GUIDE_BOX_MAX_JOB = 40*1024*1024  # skip when the snapshot payload would be larger than this
 _POINTER_ACTIONS = {'click','dblclick','hover','check','uncheck'}
 
@@ -193,11 +193,12 @@ def _network_resources(z):
     return out
 
 def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEOUT):
-    """Measure target boxes by rendering DOM snapshots in headless Chromium (scripts/guide_boxes.mjs).
+    """Render DOM snapshots in headless Chromium (scripts/guide_boxes.mjs): measure each target box and
+    screenshot the render (2x WebP, <= GUIDE_MAX_IMAGE).
     frames: frameId -> [raw frame-snapshot dicts]; targets: [{'id','callId','frameId','index'}].
-    Returns {id: {'x','y','w','h'}} — only for measured targets. Any failure -> {} (never raises)."""
+    Returns ({id: {'x','y','w','h'}}, {id: webp bytes}) — only for rendered targets. Any failure -> ({},{}) (never raises)."""
     node=shutil.which('node'); script=Path(__file__).with_name('guide_boxes.mjs')
-    if not targets or not node or not script.is_file() or not _boxes_enabled(): return {}
+    if not targets or not node or not script.is_file() or not _boxes_enabled(): return {},{}
     try:
         with tempfile.TemporaryDirectory(prefix='replay-boxes-') as tmp:
             tmp=Path(tmp); rdir=tmp/'res'; rdir.mkdir()
@@ -218,22 +219,30 @@ def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEO
                 info=z.getinfo('resources/'+sha)
                 if info.file_size<=5*1024*1024: (rdir/sha).write_bytes(z.read(info))
             resources=[r for r in resources if r['url']]
-            job={'resourcesDir':str(rdir),'resources':resources,'frames':fr,'targets':targets}
+            job={'resourcesDir':str(rdir),'imagesDir':str(tmp/'img'),'resources':resources,'frames':fr,'targets':targets}
             data=json.dumps(job)
-            if len(data)>GUIDE_BOX_MAX_JOB: return {}
+            if len(data)>GUIDE_BOX_MAX_JOB: return {},{}
             (tmp/'job.json').write_text(data,encoding='utf-8')
             cmd=[node,str(script),str(tmp/'job.json'),'--deadline-ms',str(max(1,int(timeout*1000)-8000))]
             if project_root: cmd+=['--project-root',str(project_root)]
             res=subprocess.run(cmd,capture_output=True,timeout=timeout,text=True,encoding='utf-8',errors='replace')
-        if os.environ.get('REPLAY_GUIDE_BOXES_DEBUG') and res.stderr: print(res.stderr,file=__import__('sys').stderr)
-        got=json.loads(res.stdout or '{}').get('boxes') or {}
-        out={}
-        for k,b in got.items():
-            if isinstance(b,dict) and all(isinstance(b.get(c),(int,float)) for c in ('x','y','w','h')) and b['w']>=0 and b['h']>=0:
-                out[k]={c:b[c] for c in ('x','y','w','h')}
-        return out
-    except (OSError,ValueError,KeyError,TypeError,subprocess.SubprocessError,zipfile.BadZipFile):
-        return {}
+            if os.environ.get('REPLAY_GUIDE_BOXES_DEBUG') and res.stderr: print(res.stderr,file=__import__('sys').stderr)
+            parsed=json.loads(res.stdout or '{}')
+            out={}
+            for k,b in (parsed.get('boxes') or {}).items():
+                if isinstance(b,dict) and all(isinstance(b.get(c),(int,float)) for c in ('x','y','w','h')) and b['w']>=0 and b['h']>=0:
+                    out[k]={c:b[c] for c in ('x','y','w','h')}
+            imgs={}
+            for k,fp in (parsed.get('images') or {}).items():
+                try:
+                    fp=Path(fp).resolve()
+                    if not fp.is_relative_to((tmp/'img').resolve()) or fp.stat().st_size>GUIDE_MAX_IMAGE: continue
+                    data=fp.read_bytes()
+                except (OSError,ValueError,TypeError): continue
+                if data[:4]==b'RIFF' and data[8:12]==b'WEBP': imgs[k]=data
+        return out,imgs
+    except (OSError,ValueError,KeyError,TypeError,AttributeError,subprocess.SubprocessError,zipfile.BadZipFile):
+        return {},{}
 
 def guide(z, project_root=None, _ignore_recorded=False):
     """Step-by-step guide: one step per user action with the screencast frame just before it and the target box."""
@@ -307,20 +316,31 @@ def guide(z, project_root=None, _ignore_recorded=False):
     steps.sort(key=lambda s:s['_t']); steps=steps[:GUIDE_MAX_STEPS]
     targets=[]
     for s in steps:
-        if s['box'] is not None or s['action']=='goto': continue
+        if s['action']=='goto': continue
         loc=snap_at.get(s['_snap']) or snap_at.get(('action',s['_cid'])) or snap_at.get(f"input@{s['_cid']}")
         if loc: targets.append({'id':str(s['_cid']),'callId':s['_cid'],'frameId':loc[0],'index':loc[1]})
     if targets:
-        measured=compute_boxes(z,raw_frames,targets,project_root)
+        measured,rendered=compute_boxes(z,raw_frames,targets,project_root)
+        # Box/image consistency rule: when the step image is the rendered snapshot, the box MUST come from that same
+        # render (the recorded box may be from another scroll position/moment than the render); the recorded box and
+        # point are kept only when the image is a screencast frame, or when the render found no target element.
         for s in steps:
-            b=measured.get(str(s['_cid'])) if s['box'] is None else None
-            if b:
+            cid=str(s['_cid'])
+            if cid in rendered:
+                s['_webp']=rendered[cid]
+                t=next(t for t in targets if str(t['callId'])==cid); vp=raw_frames[t['frameId']][t['index']].get('viewport')
+                # the image covers the render's viewport (what guide_boxes.mjs used: snapshot viewport, else 1280x720)
+                s['viewport']={'w':vp['width'],'h':vp['height']} if isinstance(vp,dict) and vp.get('width') and vp.get('height') else {'w':1280,'h':720}
+            b=measured.get(cid)
+            if b and (s['box'] is None or cid in rendered):
                 s['box']=b
-                if s['point'] is None and s['action'] in _POINTER_ACTIONS: s['point']={'x':round(b['x']+b['w']/2,2),'y':round(b['y']+b['h']/2,2)}
+                if s['action'] in _POINTER_ACTIONS and (s['point'] is None or cid in rendered): s['point']={'x':round(b['x']+b['w']/2,2),'y':round(b['y']+b['h']/2,2)}
     out=[]; images={}
     for n,s in enumerate(steps,1):
         name=None
-        if s['ref']:
+        if s.get('_webp'):
+            name=f'{n:03d}.webp'; images[name]=s['_webp']
+        elif s['ref']:
             try:
                 info=z.getinfo(s['ref'])
                 if info.file_size<=GUIDE_MAX_IMAGE:

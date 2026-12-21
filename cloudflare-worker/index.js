@@ -4,7 +4,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const permitted = /^\/(?:s|api\/shared|video)\/[A-Za-z0-9_-]{43}$/.test(url.pathname)
-      || /^\/guide\/[A-Za-z0-9_-]{43}\/\d{3}\.jpg$/.test(url.pathname)
+      || /^\/guide\/[A-Za-z0-9_-]{43}\/\d{3}\.(?:jpg|webp)$/.test(url.pathname)
       || /^\/assets\/[A-Za-z0-9_.-]+$/.test(url.pathname);
     if ((request.method !== 'GET' && request.method !== 'HEAD') || !permitted) {
       return new Response('Not found', {status: 404});

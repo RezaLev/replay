@@ -330,6 +330,20 @@ class GuideTest(unittest.TestCase):
             collect.collect(report, d, 'T', root=root)
             self.assertEqual(sorted(p.name for p in (run / 'guide').iterdir()), ['001.jpg', '002.jpg', '003.jpg'])
 
+    def test_write_guide_accepts_webp_and_cleans_both_extensions(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d); (folder / 'guide').mkdir()
+            for n in ('001.jpg', '002.webp', '003.webp'): (folder / 'guide' / n).write_bytes(b'stale')
+            guide = {'v': 1, 'steps': [{'n': 1, 'image': '001.webp'}, {'n': 2, 'image': '002.jpg'}]}
+            collect.write_guide(folder, guide, {'001.webp': b'W', '002.jpg': b'J', 'evil.webp': b'x', '010.png': b'x'})
+            self.assertEqual(sorted(p.name for p in (folder / 'guide').iterdir()), ['001.webp', '002.jpg'])
+
+    def test_guide_payload_mixed_extensions_and_sizes(self):
+        guide = {'v': 1, 'steps': [{'n': 1, 'image': '001.webp'}, {'n': 2, 'image': '002.jpg'}, {'n': 3, 'image': '003.webp'}]}
+        out = collect.guide_payload(guide, {'001.webp': b'x' * (5 * 1024 * 1024), '002.jpg': b'x' * (2 * 1024 * 1024), '003.webp': b'y' * 1000})
+        self.assertEqual(sorted(out['images']), ['001.webp', '003.webp'])  # 002 over budget, later small image still fits
+        self.assertIsNone(out['steps'][1]['image'])
+
     def test_guide_payload_drops_images_over_budget(self):
         guide = {'v': 1, 'steps': [{'n': 1, 'image': '001.jpg'}, {'n': 2, 'image': '002.jpg'}]}
         big = b'x' * (4 * 1024 * 1024)
@@ -367,15 +381,18 @@ def make_modern_trace(path, with_box=False):
 
 class FakeNode:
     """Stands in for `node guide_boxes.mjs`: records the job and answers with canned boxes."""
-    def __init__(self, boxes=None, exc=None, stdout=None):
-        self.boxes, self.exc, self.stdout, self.calls, self.job = boxes, exc, stdout, 0, None
+    def __init__(self, boxes=None, exc=None, stdout=None, images=None):
+        self.boxes, self.exc, self.stdout, self.calls, self.job, self.images = boxes, exc, stdout, 0, None, images or {}
 
     def __call__(self, cmd, **kw):
         self.calls += 1; self.kw = kw; self.cmd = cmd
         if self.exc: raise self.exc
         self.job = json.loads(Path(cmd[2]).read_text(encoding='utf-8'))
         self.resource_files = sorted(p.name for p in Path(self.job['resourcesDir']).iterdir())
-        out = self.stdout if self.stdout is not None else json.dumps({'boxes': self.boxes})
+        paths = {}
+        for k, data in self.images.items():  # image bytes the "renderer" wrote into the job's imagesDir
+            p = Path(self.job['imagesDir']); p.mkdir(exist_ok=True); (p / f'{k}.webp').write_bytes(data); paths[k] = str(p / f'{k}.webp')
+        out = self.stdout if self.stdout is not None else json.dumps({'boxes': self.boxes, 'images': paths})
         return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr='')
 
 
@@ -406,11 +423,34 @@ class GuideBoxesTest(unittest.TestCase):
         self.assertEqual(fake.job['resources'][0]['url'], 'http://app.test/a.css')
         self.assertEqual(fake.kw['timeout'], trace_capture.GUIDE_BOX_TIMEOUT)
 
-    def test_recorded_boxes_are_kept_and_only_missing_ones_measured(self):
-        fake = FakeNode({'c2': {'x': 1, 'y': 1, 'w': 2, 'h': 2}})
+    def test_every_step_is_rendered_and_recorded_box_kept_for_screencast_fallback(self):
+        # c1 has a recorded box and no rendered image -> recorded box + screencast jpg; c2 rendered -> measured box + webp
+        webp = b'RIFF\x04\x00\x00\x00WEBPVP8 ab'
+        fake = FakeNode({'c1': {'x': 9, 'y': 9, 'w': 9, 'h': 9}, 'c2': {'x': 1, 'y': 1, 'w': 2, 'h': 2}}, images={'c2': webp})
         fill, click = self.run_guide(fake, with_box=True)
-        self.assertEqual(fill['box'], {'x': 1, 'y': 2, 'w': 3, 'h': 4})
-        self.assertEqual([t['callId'] for t in fake.job['targets']], ['c2'])
+        self.assertEqual([t['callId'] for t in fake.job['targets']], ['c1', 'c2'])
+        self.assertEqual(fill['box'], {'x': 1, 'y': 2, 'w': 3, 'h': 4})  # recorded box kept with the screencast image
+        self.assertEqual(fill['image'], '001.jpg')
+        self.assertEqual(click['image'], '002.webp'); self.assertEqual(click['box'], {'x': 1, 'y': 1, 'w': 2, 'h': 2})
+
+    def test_rendered_image_wins_and_uses_measured_box_over_recorded(self):
+        webp = b'RIFF\x04\x00\x00\x00WEBPVP8 ab'
+        fake = FakeNode({'c1': {'x': 9, 'y': 8, 'w': 7, 'h': 6}, 'c2': {'x': 1, 'y': 1, 'w': 2, 'h': 2}}, images={'c1': webp, 'c2': webp})
+        fill, click = self.run_guide(fake, with_box=True)
+        self.assertEqual(fill['image'], '001.webp'); self.assertEqual(fill['box'], {'x': 9, 'y': 8, 'w': 7, 'h': 6})  # not the recorded {1,2,3,4}
+        self.assertEqual(fill['viewport'], {'w': 1280, 'h': 720})
+        self.assertEqual(click['image'], '002.webp')
+
+    def test_render_without_target_box_keeps_recorded_box(self):
+        webp = b'RIFF\x04\x00\x00\x00WEBPVP8 ab'
+        fake = FakeNode({'c1': None, 'c2': None}, images={'c1': webp})
+        fill, click = self.run_guide(fake, with_box=True)
+        self.assertEqual(fill['image'], '001.webp'); self.assertEqual(fill['box'], {'x': 1, 'y': 2, 'w': 3, 'h': 4})
+
+    def test_invalid_rendered_images_fall_back_to_screencast(self):
+        fake = FakeNode({'c1': None}, images={'c1': b'not a webp', 'c2': b'RIFF\x04\x00\x00\x00WEBPVP8 ' + b'x' * (600 * 1024)})
+        steps = self.run_guide(fake)
+        self.assertEqual([s['image'] for s in steps], ['001.jpg', '002.jpg'])
 
     def test_failures_leave_boxes_null(self):
         for fake in (FakeNode(exc=subprocess.TimeoutExpired('node', 60)), FakeNode(exc=OSError('no node')),
@@ -424,6 +464,7 @@ class GuideBoxesTest(unittest.TestCase):
         fake = FakeNode({'c1': {'x': 1, 'y': 1, 'w': 1, 'h': 1}})
         steps = self.run_guide(fake, env={'REPLAY_GUIDE_BOXES': '0'})
         self.assertEqual(fake.calls, 0); self.assertEqual([s['box'] for s in steps], [None, None])
+        self.assertEqual([s['image'] for s in steps], ['001.jpg', '002.jpg'])  # everything stays screencast
 
     def test_no_node_means_unchanged_behaviour(self):
         fake = FakeNode({'c1': {'x': 1, 'y': 1, 'w': 1, 'h': 1}})

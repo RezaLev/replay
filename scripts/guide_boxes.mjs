@@ -11,7 +11,10 @@
 //     { resourcesDir, resources:[{url,method,status,mono,frameref,sha1,mime}],
 //       frames:{ frameId:[rawFrameSnapshot,...] },           // in trace order
 //       targets:[{ id, callId, frameId, index }] }                   // index into frames[frameId]
-//   stdout: {"boxes":{ id: {x,y,w,h} | null }}
+//     + optional imagesDir: when set, also writes a viewport screenshot of every rendered snapshot
+//       (deviceScaleFactor 2, WebP encoded inside Chromium) to <imagesDir>/<id>.webp
+//   stdout: {"boxes":{ id: {x,y,w,h} | null }, "images":{ id: "<imagesDir>/<id>.webp" }}
+//   The screenshot is the exact moment of the action, rendered in the same page as the box, so box and image are always aligned.
 // Best effort: always exits 0 with whatever was measured; diagnostics go to stderr.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -195,7 +198,33 @@ async function loadChromium(root) {
 }
 
 // ---------- main ----------
-async function measure(browser, job, target, resources) {
+const WEBP_QUALITIES = [0.75, 0.6, 0.45, 0.3];
+const MAX_IMAGE = 512 * 1024; // = GUIDE_MAX_IMAGE_BYTES in shared/guide.ts
+
+/** Encode a PNG as WebP inside Chromium (screenshots only support png/jpeg). Returns Buffer or null. */
+async function encodeWebp(encoder, png) {
+  const b64 = png.toString('base64');
+  for (const q of WEBP_QUALITIES) {
+    const out = await encoder.evaluate(async ({ b64, q }) => {
+      const bin = atob(b64); const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(bmp.width, bmp.height);
+      canvas.getContext('2d').drawImage(bmp, 0, 0);
+      const blob = await canvas.convertToBlob({ type: 'image/webp', quality: q });
+      const buf = new Uint8Array(await blob.arrayBuffer());
+      if (buf.length < 12 || String.fromCharCode(...buf.subarray(8, 12)) !== 'WEBP') return null; // browser fell back to PNG
+      let s = ''; for (let i = 0; i < buf.length; i += 0x8000) s += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      return btoa(s);
+    }, { b64, q });
+    if (!out) return null;
+    const buf = Buffer.from(out, 'base64');
+    if (buf.length <= MAX_IMAGE) return buf;
+  }
+  return null;
+}
+
+async function measure(browser, job, target, resources, encoder) {
   const snaps = job.frames[target.frameId];
   const snap = snaps?.[target.index];
   if (!snap) return null;
@@ -203,7 +232,7 @@ async function measure(browser, job, target, resources) {
   let pageUrl = 'http://replay.invalid/';
   try { const u = new URL(snap.frameUrl); if (u.protocol === 'http:' || u.protocol === 'https:') { u.hash = ''; pageUrl = u.toString(); } } catch {}
   const vp = snap.viewport || { width: 1280, height: 720 };
-  const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: 1, javaScriptEnabled: true, serviceWorkers: 'block' });
+  const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: encoder ? 2 : 1, javaScriptEnabled: true, serviceWorkers: 'block' });
   try {
     const page = await context.newPage();
     let served = false;
@@ -237,11 +266,22 @@ async function measure(browser, job, target, resources) {
     await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}' }).catch(() => {});
     await page.evaluate(() => document.fonts?.ready).catch(() => {});
     const measureFn = await page.evaluateHandle(`(${pageScript.toString()})()`);
-    if (process.env.GUIDE_BOXES_DEBUG_DIR) await page.screenshot({ path: path.join(process.env.GUIDE_BOXES_DEBUG_DIR, `${String(target.id).replace(/[^\w.-]/g, '_')}.png`) }).catch(() => {});
     const box = await measureFn.evaluate((fn, id) => fn(id), target.callId ?? '');
-    if (!box || !(box.w > 0 || box.h > 0)) return null;
+    const safeId = String(target.id).replace(/[^\w.-]/g, '_');
+    let image = null;
+    if (encoder || process.env.GUIDE_BOXES_DEBUG_DIR) {
+      // hide the text caret (blinks at a random phase); everything else is the frozen DOM as recorded
+      await page.addStyleTag({ content: '*{caret-color:transparent!important}' }).catch(() => {});
+      const png = await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide' }).catch(() => null);
+      if (png && process.env.GUIDE_BOXES_DEBUG_DIR) fs.writeFileSync(path.join(process.env.GUIDE_BOXES_DEBUG_DIR, `${safeId}.png`), png);
+      if (png && encoder) {
+        const webp = await encodeWebp(encoder, png).catch((e) => { process.stderr.write(`guide_boxes: ${target.id}: webp: ${String(e.message).split('\n')[0]}\n`); return null; });
+        if (webp) { image = path.join(job.imagesDir, `${safeId}.webp`); fs.writeFileSync(image, webp); }
+      }
+    }
     const r = (n) => Math.round(n * 100) / 100;
-    return { x: r(box.x), y: r(box.y), w: r(box.w), h: r(box.h) };
+    const ok = box && (box.w > 0 || box.h > 0);
+    return { box: ok ? { x: r(box.x), y: r(box.y), w: r(box.w), h: r(box.h) } : null, image };
   } finally {
     await context.close().catch(() => {});
   }
@@ -255,14 +295,25 @@ async function main() {
   const deadline = Date.now() + Number(opt('--deadline-ms', '50000'));
   const job = JSON.parse(fs.readFileSync(jobPath, 'utf8'));
   const resources = (job.resources || []).slice().sort((a, b) => (a.mono || 0) - (b.mono || 0));
-  const boxes = {};
-  let browser;
+  const boxes = {}, images = {};
+  let browser, encoderCtx, encoder = null;
   try {
     browser = await loadChromium(root);
+    if (job.imagesDir) {
+      try {
+        fs.mkdirSync(job.imagesDir, { recursive: true });
+        encoderCtx = await browser.newContext();
+        encoder = await encoderCtx.newPage(); // blank page used only as a canvas for WebP encoding
+      } catch (e) { process.stderr.write(`guide_boxes: webp encoder unavailable: ${e.message}\n`); encoder = null; }
+    }
     for (const t of job.targets) {
       if (Date.now() > deadline) { process.stderr.write('guide_boxes: deadline reached\n'); break; }
       boxes[t.id] = null;
-      try { boxes[t.id] = await measure(browser, job, t, resources); }
+      try {
+        const m = await measure(browser, job, t, resources, encoder);
+        boxes[t.id] = m.box;
+        if (m.image) images[t.id] = m.image;
+      }
       catch (e) { process.stderr.write(`guide_boxes: ${t.id}: ${String(e.message).split('\n')[0]}\n`); }
     }
   } catch (e) {
@@ -270,7 +321,7 @@ async function main() {
   } finally {
     await browser?.close().catch(() => {});
   }
-  process.stdout.write(JSON.stringify({ boxes }));
+  process.stdout.write(JSON.stringify({ boxes, images }));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

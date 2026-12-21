@@ -21,6 +21,7 @@ import {
   type InitUploadInput,
 } from './scripts/recordings.ts';
 import { exportReport, isFormat } from './shared/report/format.ts';
+import { guideImageType } from './shared/guide.ts';
 import { handleMcp } from './scripts/mcp.ts';
 import { errStatus, type ApiScope, type AuthCredential } from './scripts/types.ts';
 
@@ -367,7 +368,7 @@ function replayApi() {
             return;
           } catch {}
         }
-        const match = url.pathname.match(/^\/replay-files\/([a-f0-9]{16})\/([a-f0-9]{20})\/(run\.json|guide\.json|guide\/\d{3}\.jpg|video\.(?:webm|mp4))$/);
+        const match = url.pathname.match(/^\/replay-files\/([a-f0-9]{16})\/([a-f0-9]{20})\/(run\.json|guide\.json|guide\/\d{3}\.(?:jpg|webp)|video\.(?:webm|mp4))$/);
         if (!match) {
           if (url.pathname === '/login') req.url = '/login.html';
           return next();
@@ -377,9 +378,9 @@ function replayApi() {
         const file = path.join(root, ...match.slice(1));
         try {
           const st = await stat(file);
-          const type = file.endsWith('.json') ? 'application/json' : file.endsWith('.jpg') ? 'image/jpeg' : file.endsWith('.mp4') ? 'video/mp4' : 'video/webm';
+          const type = file.endsWith('.json') ? 'application/json' : file.startsWith('guide/') ? guideImageType(file) : file.endsWith('.mp4') ? 'video/mp4' : 'video/webm';
           res.setHeader('Content-Type', type);
-          if (type === 'image/jpeg') res.setHeader('Cache-Control', 'private, no-cache');
+          if (type.startsWith('image/')) res.setHeader('Cache-Control', 'private, no-cache');
           res.setHeader('Accept-Ranges', 'bytes');
           const range = req.headers.range;
           if (range && type.startsWith('video/')) {

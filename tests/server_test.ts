@@ -368,8 +368,14 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
           events: [{ waktu: '2026-12-18T00:00:00.000Z', langkah: 'Buka halaman' }],
           guide: {
             v: 1,
-            steps: [{ n: 1, text: 'Buka halaman', action: 'goto', waktu: '2026-12-18T00:00:00.000Z', url: null, pageTitle: null, image: '001.jpg', viewport: null, box: null, point: null }],
-            images: { '001.jpg': Buffer.from([0xff, 0xd8, 0xff, 0xdb, 0, 1]).toString('base64') },
+            steps: [{ n: 1, text: 'Buka halaman', action: 'goto', waktu: '2026-12-18T00:00:00.000Z', url: null, pageTitle: null, image: '001.jpg', viewport: null, box: null, point: null },
+              { n: 2, text: 'Klik', action: 'click', waktu: '2026-12-18T00:00:01.000Z', url: null, pageTitle: null, image: '002.webp', viewport: null, box: null, point: null },
+              { n: 3, text: 'Klik lagi', action: 'click', waktu: '2026-12-18T00:00:02.000Z', url: null, pageTitle: null, image: '003.webp', viewport: null, box: null, point: null }],
+            images: {
+              '001.jpg': Buffer.from([0xff, 0xd8, 0xff, 0xdb, 0, 1]).toString('base64'),
+              '002.webp': Buffer.concat([Buffer.from('RIFF'), Buffer.from([4, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.from([1, 2])]).toString('base64'),
+              '003.webp': Buffer.from([0xff, 0xd8, 0xff, 0xdb, 0, 1]).toString('base64'), // wrong magic for .webp
+            },
           },
         }),
       }),
@@ -416,6 +422,14 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
     assert.equal(shareGuideImg.status, 200);
     assert.equal(shareGuideImg.headers.get('Content-Type'), 'image/jpeg');
     assert.equal(shareGuideImg.headers.get('X-Frame-Options'), 'DENY');
+    assert.deepEqual(
+      (await (await handler(new Request(`https://replay.venturo.pro/api/shared/${token}`))).json() as { guide: { steps: { image: string | null }[] } }).guide.steps.map((x) => x.image),
+      ['001.jpg', '002.webp', null],
+    );
+    const shareWebp = await handler(new Request(`https://replay.venturo.pro/guide/${token}/002.webp`));
+    assert.equal(shareWebp.status, 200);
+    assert.equal(shareWebp.headers.get('Content-Type'), 'image/webp');
+    assert.equal((await handler(new Request(`https://replay.venturo.pro/guide/${token}/003.webp`))).status, 404);
     const guideOwner = await handler(
       new Request(`https://replay.venturo.pro/replay-files/${commitBody.projectId}/${commitBody.runId}/guide/001.jpg`, { headers: { Cookie: sessionCookie } }),
     );

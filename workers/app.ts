@@ -27,6 +27,7 @@ import {
   type ManageRunInput,
 } from './lib/storage.ts';
 import { exportReport, isFormat } from '../shared/report/format.ts';
+import { guideImageType } from '../shared/guide.ts';
 import { errStatus, jsonResponse, readBodyText, type ApiScope } from './lib/types.ts';
 
 interface ProjectActionBody {
@@ -253,7 +254,7 @@ export default {
       return handleMcpWorker(request, auth.cred, env, requestBaseUrl(request));
     }
 
-    const fileMatch = pathname.match(/^\/replay-files\/([a-f0-9]{16})\/([a-f0-9]{20})\/(run\.json|guide\.json|guide\/\d{3}\.jpg|video\.(?:webm|mp4))$/);
+    const fileMatch = pathname.match(/^\/replay-files\/([a-f0-9]{16})\/([a-f0-9]{20})\/(run\.json|guide\.json|guide\/\d{3}\.(?:jpg|webp)|video\.(?:webm|mp4))$/);
     if (fileMatch) {
       if (request.method !== 'GET' && request.method !== 'HEAD') {
         return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
@@ -267,7 +268,7 @@ export default {
         return jsonResponse({ error: e instanceof Error ? e.message : 'Akses ditolak.' }, errStatus(e) || 403);
       }
       if (filename.startsWith('guide/')) {
-        const res = await serveR2Object(request, env.BUCKET, guideKey(projectId, runId, filename.slice(6)), 'image/jpeg');
+        const res = await serveR2Object(request, env.BUCKET, guideKey(projectId, runId, filename.slice(6)), guideImageType(filename));
         if (res.ok) res.headers.set('Cache-Control', 'private, no-cache');
         return res;
       }

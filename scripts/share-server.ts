@@ -4,7 +4,7 @@ import { createReadStream } from 'node:fs';
 import { readFile, readdir, stat, appendFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { cleanGuide } from '../shared/guide.ts';
+import { cleanGuide, guideImageType } from '../shared/guide.ts';
 import type { ProjectMeta, RunRecord } from './types.ts';
 
 interface LookupHit {
@@ -141,7 +141,7 @@ http.createServer(async (req, res) => {
     }
     return;
   }
-  const guideImg = url.pathname.match(/^\/guide\/([A-Za-z0-9_-]{43})\/(\d{3}\.jpg)$/);
+  const guideImg = url.pathname.match(/^\/guide\/([A-Za-z0-9_-]{43})\/(\d{3}\.(?:jpg|webp))$/);
   if (guideImg) {
     const foundImg = await lookup(guideImg[1]);
     if (!foundImg) {
@@ -151,7 +151,7 @@ http.createServer(async (req, res) => {
     try {
       const file = path.join(root, foundImg.project, foundImg.run, 'guide', guideImg[2]);
       const info = await stat(file);
-      res.setHeader('Content-Type', 'image/jpeg');
+      res.setHeader('Content-Type', guideImageType(guideImg[2]));
       res.setHeader('Content-Length', info.size);
       if (req.method === 'HEAD') res.end();
       else createReadStream(file).pipe(res);

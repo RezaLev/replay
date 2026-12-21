@@ -187,7 +187,7 @@ const TOOLS = [
         videoStart: { type: ['string', 'null'] },
         approximate: { type: 'boolean', default: false },
         skema: { type: 'object', description: 'Skema terbaca: {langkah: string[], ekspektasi: string[], bukti: string|null}.' },
-        guide: { type: 'object', description: 'Panduan langkah: {v:1, steps:[...], images?:{"001.jpg": base64 JPEG}}.' },
+        guide: { type: 'object', description: 'Panduan langkah: {v:1, steps:[...], images?:{"001.webp"|"001.jpg": base64 WebP/JPEG}}.' },
       },
       required: ['uploadToken'],
       additionalProperties: false,

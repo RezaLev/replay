@@ -293,12 +293,15 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
                 steps: [
                   { n: 1, text: 'Klik tombol Masuk', action: 'click', waktu: '2026-12-18T00:00:00.000Z', url: 'https://app.test/login?token=abc', pageTitle: 'Login', image: '001.jpg', viewport: { w: 1280, h: 720 }, box: { x: 1, y: 2, w: 3, h: 4 }, point: { x: 2, y: 3 } },
                   { n: 2, text: 'Isi kolom email', action: 'fill', waktu: '2026-12-18T00:00:01.000Z', url: null, pageTitle: null, image: '002.jpg', viewport: null, box: null, point: null },
-                  { n: 3, text: 'Tanpa gambar', action: 'press', waktu: '', url: null, pageTitle: null, image: null, viewport: null, box: null, point: null },
+                  { n: 3, text: 'Gambar WebP', action: 'press', waktu: '', url: null, pageTitle: null, image: '003.webp', viewport: { w: 1280, h: 720 }, box: null, point: null },
+                  { n: 4, text: 'WebP palsu', action: 'press', waktu: '', url: null, pageTitle: null, image: '004.webp', viewport: null, box: null, point: null },
                 ],
                 images: {
                   '001.jpg': Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]).toString('base64'),
                   '002.jpg': Buffer.from('bukan jpeg sama sekali').toString('base64'),
                   '009.jpg': Buffer.from([0xff, 0xd8, 0xff, 0xe0, 9]).toString('base64'),
+                  '003.webp': Buffer.concat([Buffer.from('RIFF'), Buffer.from([4, 0, 0, 0]), Buffer.from('WEBPVP8 '), Buffer.from([1, 2, 3, 4])]).toString('base64'),
+                  '004.webp': Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).toString('base64'), // JPEG bytes under a .webp name
                 },
               },
               events: [
@@ -399,7 +402,7 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     );
     assert.equal(guideRes.status, 200);
     const stored = (await guideRes.json()) as { steps: { image: string | null }[]; images?: unknown };
-    assert.deepEqual(stored.steps.map((x) => x.image), ['001.jpg', null, null]);
+    assert.deepEqual(stored.steps.map((x) => x.image), ['001.jpg', null, '003.webp', null]);
     assert.equal(stored.images, undefined);
     const guideNoAuth = await appWorker.fetch(
       new Request(`https://app.example.workers.dev/replay-files/${initJson.projectId}/${initJson.runId}/guide.json`),
@@ -416,6 +419,21 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     assert.equal(guideImgRes.headers.get('content-type'), 'image/jpeg');
     assert.equal(guideImgRes.headers.get('cache-control'), 'private, no-cache');
     assert.equal((await guideImgRes.arrayBuffer()).byteLength, 8);
+    const webpRes = await appWorker.fetch(
+      new Request(`https://app.example.workers.dev/replay-files/${initJson.projectId}/${initJson.runId}/guide/003.webp`, {
+        headers: { Authorization: `Bearer ${readKey.key}` },
+      }),
+      env,
+    );
+    assert.equal(webpRes.status, 200);
+    assert.equal(webpRes.headers.get('content-type'), 'image/webp');
+    const webpBad = await appWorker.fetch(
+      new Request(`https://app.example.workers.dev/replay-files/${initJson.projectId}/${initJson.runId}/guide/004.webp`, {
+        headers: { Authorization: `Bearer ${readKey.key}` },
+      }),
+      env,
+    );
+    assert.equal(webpBad.status, 404);
     for (const name of ['002.jpg', '009.jpg']) {
       const missing = await appWorker.fetch(
         new Request(`https://app.example.workers.dev/replay-files/${initJson.projectId}/${initJson.runId}/guide/${name}`, {
@@ -434,12 +452,15 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     const shareGuide = (await (await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/api/shared/${token}`), env)).json()) as {
       guide: { steps: { text: string; url: string | null }[] } | null;
     };
-    assert.equal(shareGuide.guide?.steps.length, 3);
+    assert.equal(shareGuide.guide?.steps.length, 4);
     assert.ok(!shareGuide.guide!.steps[0].url!.includes('abc'));
     const shareImg = await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/guide/${token}/001.jpg`), env);
     assert.equal(shareImg.status, 200);
     assert.equal(shareImg.headers.get('content-type'), 'image/jpeg');
     assert.equal(shareImg.headers.get('x-content-type-options'), 'nosniff');
+    const shareWebp = await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/guide/${token}/003.webp`), env);
+    assert.equal(shareWebp.status, 200);
+    assert.equal(shareWebp.headers.get('content-type'), 'image/webp');
     const shareImgMissing = await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/guide/${token}/002.jpg`), env);
     assert.equal(shareImgMissing.status, 404);
     const shareImgBadToken = await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/guide/${'A'.repeat(43)}/001.jpg`), env);
@@ -507,6 +528,8 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     const gKey = (n: string) => `recordings/${initJson.projectId}/${initJson.runId}/${n}`;
     assert.ok(await env.BUCKET.head(gKey('guide.json')));
     assert.ok(await env.BUCKET.head(gKey('guide/001.jpg')));
+    assert.ok(await env.BUCKET.head(gKey('guide/003.webp')));
+    assert.equal(await env.BUCKET.head(gKey('guide/004.webp')), null);
     assert.equal(await env.BUCKET.head(gKey('guide/002.jpg')), null);
     assert.equal(await env.BUCKET.head(gKey('guide/009.jpg')), null);
     const delMcp = await appWorker.fetch(
@@ -525,6 +548,7 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     assert.equal(delMcp.status, 200);
     assert.equal(await env.BUCKET.head(gKey('guide.json')), null);
     assert.equal(await env.BUCKET.head(gKey('guide/001.jpg')), null);
+    assert.equal(await env.BUCKET.head(gKey('guide/003.webp')), null);
 
     // 8. agent-setup.txt injects Worker origin and UTF-8 charset header
     const promptRes = await appWorker.fetch(new Request('https://app.example.workers.dev/agent-setup.txt'), env);

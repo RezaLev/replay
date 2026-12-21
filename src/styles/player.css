@@ -79,7 +79,7 @@
 .rp-stage { min-width: 0; min-height: 0; background: var(--bg); padding: 24px; display: flex; flex-direction: column; overflow-y: auto; }
 .rp-stage-inner { flex: none; display: flex; flex-direction: column; gap: 12px; width: 100%; max-width: 1100px; margin: 0 auto; }
 .rp-stage-inner > :not(.rp-steps) { flex: none; }
-.rp-video { overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-xl); background: #000; box-shadow: var(--shadow-sm); }
+.rp-video { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-xl); background: #000; box-shadow: var(--shadow-sm); }
 .rp-video video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; max-height: max(360px, calc(100vh - 290px)); object-fit: contain; background: #000; outline: 0; }
 .rp-video-empty { min-height: 240px; justify-content: center; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 40px; background: var(--card); color: var(--muted-foreground); text-align: center; }
 .rp-video-empty strong { color: var(--text); font-size: 16px; font-weight: 600; }
@@ -183,7 +183,7 @@ select.rp-rate { width: auto; height: 28px; min-height: 0; padding: 0 6px; font-
 
 /* ======== Panduan langkah (Tango-style guide) ======== */
 .rp.rp-off { display: none; }
-.rp-viewbar { flex: none; padding: 0 24px 12px; display: flex; }
+.rp-viewbar { flex: none; padding: 0 24px 12px; display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 @media (max-width: 900px) { .rp-viewbar { padding: 0 12px 10px; } }
 
 .gd { flex: 1 1 auto; min-height: 0; display: grid; grid-template-columns: 300px minmax(0, 1fr); align-items: start; gap: 8px; overflow-y: auto; background: var(--bg); }
@@ -268,3 +268,21 @@ dialog.gd-lightbox::backdrop { background: rgb(24 16 48 / .6); }
   .gd-lb-text { order: 5; flex-basis: 100%; }
   .gd-lb-body { padding: 8px; }
 }
+
+/* step highlights over the video */
+.vh-layer { position: absolute; z-index: 1; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity .12s linear; }
+.vh-layer.on { opacity: 1; }
+.vh-chip {
+  position: absolute; max-width: 70%; display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 9px 4px 5px; border-radius: 999px;
+  background: rgb(24 16 48 / .82); color: #fff; font-size: 12px; line-height: 1.35; box-shadow: 0 2px 8px rgb(0 0 0 / .3);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.vh-chip b { flex: none; min-width: 18px; padding: 0 4px; border-radius: 999px; background: var(--primary); text-align: center; font-weight: 600; }
+.vh-toggle {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius-lg, 8px);
+  background: transparent; color: var(--muted-foreground); font: inherit; font-size: 13px; cursor: pointer;
+}
+.vh-toggle:hover { background: var(--muted); }
+.vh-toggle.on { color: var(--primary); }
+.vh-toggle svg { width: 16px; height: 16px; }
+@media (prefers-reduced-motion: reduce) { .vh-layer { transition: none; } }

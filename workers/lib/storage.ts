@@ -2,7 +2,7 @@ import type { D1Database, R2Bucket, WorkerEnv } from '../env.d.ts';
 import { presignR2PutUrl } from './sigv4.ts';
 import { buildReport, cleanSkema } from '../../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../../shared/report/types.ts';
-import { cleanGuide, decodeGuideImages, type GuideData, type GuideUpload } from '../../shared/guide.ts';
+import { cleanGuide, decodeGuideImages, guideImageType, type GuideData, type GuideUpload } from '../../shared/guide.ts';
 import {
   httpError,
   randomHex,
@@ -74,7 +74,7 @@ async function writeGuide(bucket: R2Bucket, projectId: string, runId: string, in
   const keep = new Set<string>([guideJsonKey(projectId, runId)]);
   for (const [name, bytes] of images) {
     const key = guideKey(projectId, runId, name);
-    await bucket.put(key, bytes, { httpMetadata: { contentType: 'image/jpeg' } });
+    await bucket.put(key, bytes, { httpMetadata: { contentType: guideImageType(name) } });
     keep.add(key);
   }
   await bucket.put(guideJsonKey(projectId, runId), JSON.stringify(guide), {
@@ -532,7 +532,7 @@ async function moveRunBetweenProjects(
   const oldGuideKeys = await guideObjectKeys(bucket, sourceProjectId, runId);
   for (const oldKey of oldGuideKeys) {
     const newKey = oldKey.replace(`recordings/${sourceProjectId}/`, `recordings/${destinationProjectId}/`);
-    await copyR2Object(bucket, oldKey, newKey, oldKey.endsWith('.json') ? 'application/json; charset=utf-8' : 'image/jpeg');
+    await copyR2Object(bucket, oldKey, newKey, oldKey.endsWith('.json') ? 'application/json; charset=utf-8' : guideImageType(oldKey));
   }
 
   await db.batch([
