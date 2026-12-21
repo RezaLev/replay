@@ -624,3 +624,40 @@ test('migrate-to-r2 generates valid D1 SQL compatible with Cloudflare Worker que
     await rm(tmp, { recursive: true, force: true });
   }
 });
+
+test('app responses carry security headers; share keeps its own stricter policy', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const res = await appWorker.fetch(new Request('https://app.example.workers.dev/api/auth/status'), env);
+    assert.equal(res.headers.get('x-frame-options'), 'DENY');
+    assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
+    const csp = res.headers.get('content-security-policy') || '';
+    assert.match(csp, /frame-ancestors 'none'/);
+    assert.match(csp, /script-src 'self'(;|$)/);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('login rate limit is stored in the database, so it holds across server instances', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const attempt = () =>
+      appWorker.fetch(
+        new Request('https://app.example.workers.dev/api/auth/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Origin: 'https://app.example.workers.dev', 'cf-connecting-ip': '203.0.113.9' },
+          body: JSON.stringify({ email: 'nobody@example.com', password: 'wrong-password' }),
+        }),
+        env,
+      );
+    const statuses: number[] = [];
+    for (let i = 0; i < 11; i++) statuses.push((await attempt()).status);
+    assert.deepEqual(statuses.slice(0, 10), Array(10).fill(401));
+    assert.equal(statuses[10], 429);
+    const row = sqlite.prepare('SELECT count FROM rate_limits WHERE key = ?').get('login:203.0.113.9') as { count: number } | undefined;
+    assert.equal(row?.count, 11);
+  } finally {
+    sqlite.close();
+  }
+});

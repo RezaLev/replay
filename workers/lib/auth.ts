@@ -64,7 +64,7 @@ export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const REGISTRATION_MODES = new Set<RegistrationMode>(['allowlist', 'open', 'closed']);
 
 const rateHits = new Map<string, { count: number; reset: number }>();
-export function rateLimited(bucketKey: string, maxPerMinute = 10): boolean {
+function rateLimitedInMemory(bucketKey: string, maxPerMinute: number): boolean {
   const now = Date.now();
   let hit = rateHits.get(bucketKey);
   if (!hit || now > hit.reset) {
@@ -74,6 +74,29 @@ export function rateLimited(bucketKey: string, maxPerMinute = 10): boolean {
   hit.count++;
   if (rateHits.size > 5000) rateHits.clear();
   return hit.count > maxPerMinute;
+}
+
+// Counted in the database so the limit holds when several server instances share the load
+// (an in-memory counter per instance multiplies the limit). One atomic upsert per attempt.
+// If the database is unavailable, fall back to the per-instance counter rather than locking everyone out.
+export async function rateLimited(db: D1Database, bucketKey: string, maxPerMinute = 10): Promise<boolean> {
+  const now = Date.now();
+  try {
+    const row = await db
+      .prepare(
+        `INSERT INTO rate_limits (key, count, reset_at) VALUES (?, 1, ?)
+         ON CONFLICT (key) DO UPDATE SET
+           count = CASE WHEN rate_limits.reset_at <= ? THEN 1 ELSE rate_limits.count + 1 END,
+           reset_at = CASE WHEN rate_limits.reset_at <= ? THEN excluded.reset_at ELSE rate_limits.reset_at END
+         RETURNING count`,
+      )
+      .bind(bucketKey, now + 60000, now, now)
+      .first<{ count: number }>();
+    if (Math.random() < 0.01) await db.prepare('DELETE FROM rate_limits WHERE reset_at < ?').bind(now - 3600000).run();
+    return Number(row?.count ?? 0) > maxPerMinute;
+  } catch {
+    return rateLimitedInMemory(bucketKey, maxPerMinute);
+  }
 }
 
 export function clientIp(request: Request): string {
@@ -725,7 +748,7 @@ export async function handleAuthRoutes(request: Request, url: URL, env: WorkerEn
   }
   if (p === '/api/auth/register' && request.method === 'POST') {
     if (!originOk(request)) return jsonResponse({ error: 'Asal permintaan tidak diizinkan.' }, 403);
-    if (rateLimited(`reg:${clientIp(request)}`, 15)) {
+    if (await rateLimited(env.DB, `reg:${clientIp(request)}`, 15)) {
       return jsonResponse({ error: 'Terlalu banyak percobaan. Coba lagi nanti.' }, 429);
     }
     const parsed = await parseJsonBody<{ email?: unknown; password?: unknown }>(request);
@@ -750,7 +773,7 @@ export async function handleAuthRoutes(request: Request, url: URL, env: WorkerEn
   }
   if (p === '/api/auth/resend-activation' && request.method === 'POST') {
     if (!originOk(request)) return jsonResponse({ error: 'Asal permintaan tidak diizinkan.' }, 403);
-    if (rateLimited(`resend:${clientIp(request)}`, 6)) {
+    if (await rateLimited(env.DB, `resend:${clientIp(request)}`, 6)) {
       return jsonResponse({ error: 'Terlalu banyak percobaan. Coba lagi nanti.' }, 429);
     }
     const parsed = await parseJsonBody<{ email?: unknown }>(request);
@@ -764,7 +787,7 @@ export async function handleAuthRoutes(request: Request, url: URL, env: WorkerEn
   }
   if (p === '/api/auth/forgot-password' && request.method === 'POST') {
     if (!originOk(request)) return jsonResponse({ error: 'Asal permintaan tidak diizinkan.' }, 403);
-    if (rateLimited(`forgot:${clientIp(request)}`, 6)) {
+    if (await rateLimited(env.DB, `forgot:${clientIp(request)}`, 6)) {
       return jsonResponse({ error: 'Terlalu banyak percobaan. Coba lagi nanti.' }, 429);
     }
     const parsed = await parseJsonBody<{ email?: unknown }>(request);
@@ -789,7 +812,7 @@ export async function handleAuthRoutes(request: Request, url: URL, env: WorkerEn
   }
   if (p === '/api/auth/login' && request.method === 'POST') {
     if (!originOk(request)) return jsonResponse({ error: 'Asal permintaan tidak diizinkan.' }, 403);
-    if (rateLimited(`login:${clientIp(request)}`, 10)) {
+    if (await rateLimited(env.DB, `login:${clientIp(request)}`, 10)) {
       return jsonResponse({ error: 'Terlalu banyak percobaan. Coba lagi nanti.' }, 429);
     }
     const parsed = await parseJsonBody<{ email?: unknown; password?: unknown }>(request);
