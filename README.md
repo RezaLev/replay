@@ -3,7 +3,7 @@
 Aplikasi web untuk memutar dan membagikan rekaman pengujian Playwright (video + timeline langkah + detail request network + console log), dilengkapi autentikasi in-app, API key ter-scope, endpoint **MCP HTTP**, serta dukungan deployment penuh gratis di **Cloudflare (Workers + D1 + R2)**.
 
 - **Panduan deploy gratis ke Cloudflare:** [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md)
-- **Prompt setup AI Agent (Skill, MCP, Script, CI):** [public/agent-setup.txt](public/agent-setup.txt) (GitHub: [agent-setup.txt](https://github.com/reza-venturo/test-replay/blob/main/public/agent-setup.txt) · Raw: [raw](https://raw.githubusercontent.com/reza-venturo/test-replay/main/public/agent-setup.txt))
+- **Prompt setup AI Agent (Skill, MCP, Script, CI):** [public/agent-setup.txt](public/agent-setup.txt) (GitHub: [agent-setup.txt](https://github.com/RezaLev/replay/blob/main/public/agent-setup.txt) · Raw: [raw](https://raw.githubusercontent.com/RezaLev/replay/main/public/agent-setup.txt))
 - **Starter Kit Bundle (`.zip`):** [public/replay-agent-kit.zip](public/replay-agent-kit.zip) (atau `<REPLAY_URL>/replay-agent-kit.zip`)
 - **Arsitektur & roadmap:** [docs/plan.md](docs/plan.md)
 
@@ -24,8 +24,8 @@ Aplikasi web untuk memutar dan membagikan rekaman pengujian Playwright (video + 
 ## Quick Start (Lokal)
 
 ```sh
-git clone https://github.com/reza-venturo/test-replay.git
-cd test-replay
+git clone https://github.com/RezaLev/replay.git
+cd replay
 npm install
 npm run dev
 ```
@@ -51,8 +51,8 @@ Cara termudah memasang Replay ke proyek lain (baik untuk AI coding agent maupun 
 
 1. Buat API key di **Profil & pengaturan → API keys**.
 2. Berikan tautan prompt ini ke AI agent Anda (bersama `REPLAY_URL` dan `REPLAY_API_KEY`) — agent akan otomatis mengunduh `replay-agent-kit.zip`, memasang MCP HTTP, menyalin skill & script capture Playwright, serta menyesuaikan `playwright.config`:
-   - **GitHub:** `https://github.com/reza-venturo/test-replay/blob/main/public/agent-setup.txt`
-   - **Raw:** `https://raw.githubusercontent.com/reza-venturo/test-replay/main/public/agent-setup.txt`
+   - **GitHub:** `https://github.com/RezaLev/replay/blob/main/public/agent-setup.txt`
+   - **Raw:** `https://raw.githubusercontent.com/RezaLev/replay/main/public/agent-setup.txt`
    - **Dari instance web Anda:** `<REPLAY_URL>/agent-setup.txt` & `<REPLAY_URL>/replay-agent-kit.zip` (juga tersedia di halaman **Pengaturan**).
 
 Isi paket `replay-agent-kit.zip`:

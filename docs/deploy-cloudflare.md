@@ -30,8 +30,8 @@ Pengguna publik    ──▶ replay-share.<subdomain>.workers.dev
 
 1. Clone repo dan install dependency:
    ```sh
-   git clone https://github.com/reza-venturo/test-replay.git
-   cd test-replay
+   git clone https://github.com/RezaLev/replay.git
+   cd replay
    npm install
    ```
 2. Login ke Cloudflare lewat Wrangler:
@@ -83,6 +83,12 @@ Pengguna publik    ──▶ replay-share.<subdomain>.workers.dev
    ```sh
    npx wrangler d1 execute replay-db --remote -c workers/wrangler.app.toml --file=workers/schema.sql
    ```
+   - **Upgrade database lama (sebelum multi-user):** jika D1 dibuat dengan skema lama (tabel `users` belum punya kolom `role`), jalankan migrasi ini **sebelum** `schema.sql`. User paling lama otomatis jadi admin dan pemilik semua project:
+     ```sh
+     npx wrangler d1 execute replay-db --remote -c workers/wrangler.app.toml --file=workers/migrate-multiuser.sql
+     npx wrangler d1 execute replay-db --remote -c workers/wrangler.app.toml --file=workers/schema.sql
+     ```
+     Gejala kalau terlewat: `/api/auth/status` membalas error 1101 atau 500.
 3. **(Opsional, jika sudah punya data lokal di `recordings/` & `data/auth.json`):**
    - Jika akun lokal lama masih memakai PBKDF2 210k iterasi, login ulang sekali di dev server lokal (`npm run dev`) agar hash otomatis diperbarui ke `100000` iterasi (batas Web Crypto Cloudflare Workers).
    - Jalankan preview migrasi lalu unggah objek ke R2 dan generate `workers/seed.sql`:
@@ -112,6 +118,19 @@ Pengguna publik    ──▶ replay-share.<subdomain>.workers.dev
    npx wrangler secret put R2_SECRET_ACCESS_KEY -c workers/wrangler.app.toml
    ```
 3. Cek kembali URL `replay-share` dari output deploy pertama cocok dengan `SHARE_PUBLIC_URL` di [workers/wrangler.app.toml](../workers/wrangler.app.toml). Jika berbeda, perbarui `SHARE_PUBLIC_URL` lalu jalankan ulang `npx wrangler deploy -c workers/wrangler.app.toml`.
+
+---
+
+## Deploy otomatis dari GitHub (Workers Builds)
+
+Kedua Worker bisa disambungkan ke repo GitHub lewat **Worker → Settings → Builds → Git repository**, dengan branch produksi `main`. Setiap push ke `main` lalu membangun dan men-deploy ulang Worker:
+
+| Worker | Build command | Deploy command |
+|---|---|---|
+| `replay-app` | `npm run build` | `npx wrangler deploy -c workers/wrangler.app.toml` |
+| `replay-share` | `npm run build` | `npx wrangler deploy -c workers/wrangler.share.toml` |
+
+Workers Builds **tidak** menjalankan migrasi D1. Kalau skema berubah, terapkan `schema.sql` (atau file migrasi) secara manual sebelum atau sesudah push.
 
 ---
 
