@@ -163,7 +163,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
           <span className="sb-logo-mark">▶</span><span className="sb-logo-label">{appName}</span>
         </button>
         {onToggleCollapsed && (
-          <button type="button" className="sb-menu-btn sb-toggle" onClick={() => { setTip(null); onToggleCollapsed(); }} aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'} aria-expanded={!collapsed} data-tip={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}>
+          <button type="button" className="sb-menu-btn sb-toggle" onClick={() => { setTip(null); setMenu(null); onToggleCollapsed(); }} aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'} aria-expanded={!collapsed} data-tip={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}>
             <Icon name="panel-left" size={16} />
           </button>
         )}

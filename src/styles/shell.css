@@ -1064,7 +1064,7 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
   .is-rail .sb-section,
   .is-rail .sb-divider, .is-rail .sb-link > span:not(.icon), .is-rail .sb-link > small,
   .is-rail .sb-folder-text, .is-rail .sb-folder .sb-count,
-  .is-rail .sb-folder-more, .is-rail .sb-parent-row, .is-rail .sb-me-text, .is-rail .sb-link > .sb-count { display: none; }
+  .is-rail .sb-folder-row .sb-folder-more, .is-rail .sb-parent-row, .is-rail .sb-me-text, .is-rail .sb-link > .sb-count { display: none; }
   .is-rail .sb-children { margin: 0; padding: 0; border: 0; }
   .is-rail .sb-toggle { width: 36px; height: 32px; }
   .is-rail .sb-scroll { margin: 8px -6px 0; padding: 0 6px; overflow-x: hidden; }
