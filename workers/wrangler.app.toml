@@ -21,8 +21,9 @@ R2_BUCKET_NAME = "replay-recordings"
 # Branding & email (lihat docs/deploy-cloudflare.md). Secret: RESEND_API_KEY, GOOGLE_CLIENT_SECRET.
 APP_NAME = "Replay"
 # APP_ORG = "Nama Organisasi"
-# MAIL_FROM = "Replay <noreply@domain-anda.com>"
-# GOOGLE_CLIENT_ID = "xxxx.apps.googleusercontent.com"
+MAIL_FROM = "Replay <noreply@zlv.my.id>"
+# Client ID OAuth bersifat publik; secret-nya lewat `wrangler secret put GOOGLE_CLIENT_SECRET`.
+GOOGLE_CLIENT_ID = "162080630532-b26q3gbr509a5135l34f3e4it9868g9f.apps.googleusercontent.com"
 # Simpan R2_ACCESS_KEY_ID & R2_SECRET_ACCESS_KEY lewat `wrangler secret put`:
 #   wrangler secret put R2_ACCESS_KEY_ID -c workers/wrangler.app.toml
 #   wrangler secret put R2_SECRET_ACCESS_KEY -c workers/wrangler.app.toml
