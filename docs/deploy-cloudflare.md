@@ -134,6 +134,42 @@ Workers Builds **tidak** menjalankan migrasi D1. Kalau skema berubah, terapkan `
 
 ---
 
+## Mode pendaftaran, email (Resend), login Google & branding
+
+Semua opsional. Tanpa konfigurasi ini aplikasi tetap jalan: login email + kata sandi, admin menambah pengguna dengan kata sandi awal.
+
+| Variabel | Jenis | Fungsi |
+| --- | --- | --- |
+| `APP_NAME` | var | Nama aplikasi di UI, judul tab, dan email (default `Replay`). |
+| `APP_ORG` | var | Nama organisasi di footer halaman login (kosong = tidak ditampilkan). |
+| `RESEND_API_KEY` | **secret** | API key [Resend](https://resend.com) untuk email aktivasi, reset kata sandi, dan undangan. |
+| `MAIL_FROM` | var | Pengirim, mis. `Replay <noreply@domain-anda.com>`. Domainnya harus terverifikasi di Resend. Default `onboarding@resend.dev` (hanya bisa mengirim ke email pemilik akun Resend). |
+| `GOOGLE_CLIENT_ID` | var | OAuth Client ID (Web application) dari Google Cloud Console. |
+| `GOOGLE_CLIENT_SECRET` | **secret** | Pasangan Client ID di atas. Tombol "Masuk dengan Google" muncul kalau keduanya terisi. |
+
+Var ditulis di `[vars]` [workers/wrangler.app.toml](../workers/wrangler.app.toml) (deploy menimpa var yang diisi lewat dashboard). Secret dipasang sekali dan tidak tersentuh deploy:
+
+```sh
+npx wrangler secret put RESEND_API_KEY -c workers/wrangler.app.toml
+npx wrangler secret put GOOGLE_CLIENT_SECRET -c workers/wrangler.app.toml
+```
+
+**Resend:** tambahkan domain di Resend → Domains, lalu salin record DNS (MX + TXT SPF untuk subdomain `send`, TXT DKIM `resend._domainkey`) ke DNS Cloudflare sebagai DNS only. Tunggu status *Verified*.
+
+**Google:** di Google Cloud Console → APIs & Services, buat OAuth consent screen (External, scope `openid` + `email`), lalu Credentials → Create OAuth client ID → Web application:
+- Authorized JavaScript origins: `https://<domain-anda>`
+- Authorized redirect URIs: `https://<domain-anda>/api/auth/google/callback`
+
+Redirect URI dibentuk dari `SHARE_PUBLIC_URL`, jadi keduanya harus memakai domain yang sama.
+
+**Mode pendaftaran** diatur admin di *Pengguna & akses*:
+- **Public:** halaman login menampilkan "Daftar" dan login Google bisa membuat akun baru. Kalau allowlist berisi entri, hanya email/domain yang cocok yang boleh mendaftar.
+- **Private:** tidak ada pendaftaran mandiri. Admin mengundang lewat email (pengguna menentukan kata sandi sendiri dari link, berlaku 7 hari) atau membuat akun dengan kata sandi awal. Login Google hanya untuk akun yang sudah ada atau sudah diundang.
+
+Pengguna pertama yang mendaftar di instance baru otomatis menjadi admin.
+
+---
+
 ## Tips Agar Tetap di Batas Gratis ($0/bulan)
 
 Cloudflare tidak memiliki *hard-stop billing* otomatis dari sisi dashboard, sehingga kombinasi pembatasan di aplikasi + aturan bucket sangat penting:

@@ -17,7 +17,7 @@ Jalankan perintah berikut untuk mengunduh paket skill, script Playwright/trace e
 
 ```sh
 curl -fsSL "<REPLAY_URL>/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip \
-  || curl -fsSL "https://raw.githubusercontent.com/venturo-id/replay/main/public/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip
+  || curl -fsSL "https://raw.githubusercontent.com/RezaLev/replay/main/public/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip
 rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit
 ```
 

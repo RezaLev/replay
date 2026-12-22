@@ -20,6 +20,8 @@
 
 /* ---------- forms ---------- */
 .adm-form { display: flex; flex-direction: column; gap: 16px; }
+.adm-add-seg { align-self: flex-start; }
+.adm-form > .adm-sub { margin: -6px 0 0; }
 .adm-field { display: flex; flex-direction: column; gap: 8px; }
 .adm-field > span { color: var(--foreground); font-size: 14px; font-weight: 500; line-height: 1; }
 select.ui-input { appearance: auto; }

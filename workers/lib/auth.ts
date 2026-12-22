@@ -1,4 +1,5 @@
 import type { D1Database, EmailSender, WorkerEnv } from '../env.d.ts';
+import { brandFromEnv } from './mailer.ts';
 import {
   bytesToHex,
   errStatus,
@@ -61,7 +62,10 @@ const RESET_TTL_MS = 60 * 60 * 1000;
 const KEY_SCOPES = new Set<ApiScope>(['read', 'write', 'share']);
 export const PBKDF2_ITERATIONS = 100000;
 export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-const REGISTRATION_MODES = new Set<RegistrationMode>(['allowlist', 'open', 'closed']);
+const INVITE_TTL_MS = 7 * 24 * 60 * 60 * 1000;
+const OAUTH_STATE_COOKIE = 'replay_oauth_state';
+
+export type AuthMailEnv = Pick<WorkerEnv, 'DB' | 'MAILER' | 'SHARE_PUBLIC_URL' | 'APP_NAME' | 'APP_ORG'>;
 
 const rateHits = new Map<string, { count: number; reset: number }>();
 function rateLimitedInMemory(bucketKey: string, maxPerMinute: number): boolean {
@@ -152,7 +156,7 @@ export function normalizeAllowlistPattern(raw: unknown): string {
   if (clean.startsWith('@')) {
     const domain = clean.slice(1);
     if (!/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(domain)) {
-      throw httpError(400, 'Format domain allowlist tidak valid (contoh: @venturo.id).');
+      throw httpError(400, 'Format domain allowlist tidak valid (contoh: @example.com).');
     }
     return `@${domain}`;
   }
@@ -265,7 +269,7 @@ export function resolvePublicBaseUrl(request: Request, env: Pick<WorkerEnv, 'SHA
 async function issueAuthToken(
   db: D1Database,
   userId: string,
-  purpose: 'activate' | 'reset_password',
+  purpose: 'activate' | 'reset_password' | 'invite',
   ttlMs: number,
 ): Promise<string> {
   const token = randomToken(32);
@@ -280,94 +284,131 @@ async function issueAuthToken(
   return token;
 }
 
-export async function sendActivationEmail(
-  env: Pick<WorkerEnv, 'DB' | 'MAILER' | 'SHARE_PUBLIC_URL'>,
-  request: Request,
-  userId: string,
-  email: string,
-): Promise<void> {
-  const mailer: EmailSender | undefined = env.MAILER;
-  if (!mailer) throw httpError(503, 'Layanan email SMTP belum dikonfigurasi oleh administrator.');
+function authEmailHtml(opts: { title: string; email: string; body: string; button: string; link: string; foot: string }): string {
+  const safeLink = escapeHtml(opts.link);
+  return `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;line-height:1.5;color:#1b1f3a">
+      <h2 style="margin:0 0 12px">${escapeHtml(opts.title)}</h2>
+      <p>Halo <strong>${escapeHtml(opts.email)}</strong>,</p>
+      <p>${escapeHtml(opts.body)}</p>
+      <p style="margin:20px 0"><a href="${safeLink}" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#4f46e5;color:#fff;text-decoration:none;font-weight:600">${escapeHtml(opts.button)}</a></p>
+      <p style="font-size:13px;color:#64748b">Atau salin tautan: <br><a href="${safeLink}">${safeLink}</a></p>
+      <p style="font-size:12px;color:#94a3b8">${escapeHtml(opts.foot)}</p>
+    </div>`;
+}
+
+function requireMailer(env: AuthMailEnv): EmailSender {
+  if (!env.MAILER) throw httpError(503, 'Layanan email belum dikonfigurasi oleh administrator.');
+  return env.MAILER;
+}
+
+export async function sendActivationEmail(env: AuthMailEnv, request: Request, userId: string, email: string): Promise<void> {
+  const mailer = requireMailer(env);
+  const app = brandFromEnv(env).name;
   const token = await issueAuthToken(env.DB, userId, 'activate', ACTIVATION_TTL_MS);
-  const baseUrl = resolvePublicBaseUrl(request, env);
-  const link = `${baseUrl}/login?mode=activate&token=${encodeURIComponent(token)}`;
-  const safeLink = escapeHtml(link);
-  const safeEmail = escapeHtml(email);
+  const link = `${resolvePublicBaseUrl(request, env)}/login?mode=activate&token=${encodeURIComponent(token)}`;
+  const body = `Klik tombol di bawah ini untuk mengaktifkan akun ${app} Anda (tautan berlaku 24 jam):`;
+  const foot = 'Jika Anda tidak merasa mendaftar, abaikan email ini.';
   await mailer.send({
     to: email,
-    subject: 'Aktivasi akun Replay Anda',
-    text: [
-      `Halo ${email},`,
-      '',
-      'Silakan buka tautan berikut untuk mengaktifkan akun Replay Anda (berlaku 24 jam):',
-      link,
-      '',
-      'Jika Anda tidak merasa mendaftar, abaikan email ini.',
-    ].join('\n'),
-    html: `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;line-height:1.5;color:#1b1f3a">
-      <h2 style="margin:0 0 12px">Aktivasi akun Replay</h2>
-      <p>Halo <strong>${safeEmail}</strong>,</p>
-      <p>Klik tombol di bawah ini untuk mengaktifkan akun Replay Anda (tautan berlaku 24 jam):</p>
-      <p style="margin:20px 0"><a href="${safeLink}" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#4f46e5;color:#fff;text-decoration:none;font-weight:600">Aktifkan Akun</a></p>
-      <p style="font-size:13px;color:#64748b">Atau salin tautan: <br><a href="${safeLink}">${safeLink}</a></p>
-      <p style="font-size:12px;color:#94a3b8">Jika Anda tidak merasa mendaftar, abaikan email ini.</p>
-    </div>`,
+    subject: `Aktivasi akun ${app} Anda`,
+    text: [`Halo ${email},`, '', body, link, '', foot].join('\n'),
+    html: authEmailHtml({ title: `Aktivasi akun ${app}`, email, body, button: 'Aktifkan Akun', link, foot }),
   });
 }
 
-async function sendPasswordResetEmail(
-  env: Pick<WorkerEnv, 'DB' | 'MAILER' | 'SHARE_PUBLIC_URL'>,
+async function sendPasswordResetEmail(env: AuthMailEnv, request: Request, userId: string, email: string): Promise<void> {
+  const mailer = requireMailer(env);
+  const app = brandFromEnv(env).name;
+  const token = await issueAuthToken(env.DB, userId, 'reset_password', RESET_TTL_MS);
+  const link = `${resolvePublicBaseUrl(request, env)}/login?mode=reset&token=${encodeURIComponent(token)}`;
+  const body = 'Klik tombol di bawah ini untuk membuat kata sandi baru (tautan berlaku 1 jam):';
+  const foot = 'Jika Anda tidak meminta atur ulang kata sandi, abaikan email ini.';
+  await mailer.send({
+    to: email,
+    subject: `Atur ulang kata sandi ${app}`,
+    text: [`Halo ${email},`, '', body, link, '', foot].join('\n'),
+    html: authEmailHtml({ title: `Atur ulang kata sandi ${app}`, email, body, button: 'Atur Ulang Kata Sandi', link, foot }),
+  });
+}
+
+export async function sendInviteEmail(
+  env: AuthMailEnv,
   request: Request,
   userId: string,
   email: string,
+  invitedBy: string,
 ): Promise<void> {
-  const mailer: EmailSender | undefined = env.MAILER;
-  if (!mailer) throw httpError(503, 'Layanan email SMTP belum dikonfigurasi oleh administrator.');
-  const token = await issueAuthToken(env.DB, userId, 'reset_password', RESET_TTL_MS);
-  const baseUrl = resolvePublicBaseUrl(request, env);
-  const link = `${baseUrl}/login?mode=reset&token=${encodeURIComponent(token)}`;
-  const safeLink = escapeHtml(link);
-  const safeEmail = escapeHtml(email);
+  const mailer = requireMailer(env);
+  const app = brandFromEnv(env).name;
+  const token = await issueAuthToken(env.DB, userId, 'invite', INVITE_TTL_MS);
+  const link = `${resolvePublicBaseUrl(request, env)}/login?mode=invite&token=${encodeURIComponent(token)}`;
+  const body = `${invitedBy} mengundang Anda ke ${app}. Klik tombol di bawah ini untuk membuat kata sandi dan mulai memakai akun Anda (tautan berlaku 7 hari):`;
+  const foot = 'Jika Anda tidak mengenal undangan ini, abaikan email ini.';
   await mailer.send({
     to: email,
-    subject: 'Atur ulang kata sandi Replay',
-    text: [
-      `Halo ${email},`,
-      '',
-      'Kami menerima permintaan untuk mengatur ulang kata sandi akun Replay Anda (berlaku 1 jam):',
-      link,
-      '',
-      'Jika Anda tidak meminta reset kata sandi, abaikan email ini.',
-    ].join('\n'),
-    html: `<div style="font-family:system-ui,-apple-system,sans-serif;max-width:520px;line-height:1.5;color:#1b1f3a">
-      <h2 style="margin:0 0 12px">Atur ulang kata sandi Replay</h2>
-      <p>Halo <strong>${safeEmail}</strong>,</p>
-      <p>Klik tombol di bawah ini untuk membuat kata sandi baru (tautan berlaku 1 jam):</p>
-      <p style="margin:20px 0"><a href="${safeLink}" style="display:inline-block;padding:10px 18px;border-radius:8px;background:#4f46e5;color:#fff;text-decoration:none;font-weight:600">Atur Ulang Kata Sandi</a></p>
-      <p style="font-size:13px;color:#64748b">Atau salin tautan: <br><a href="${safeLink}">${safeLink}</a></p>
-      <p style="font-size:12px;color:#94a3b8">Jika Anda tidak meminta atur ulang kata sandi, abaikan email ini.</p>
-    </div>`,
+    subject: `Undangan bergabung ke ${app}`,
+    text: [`Halo ${email},`, '', body, link, '', foot].join('\n'),
+    html: authEmailHtml({ title: `Undangan ke ${app}`, email, body, button: 'Terima Undangan', link, foot }),
   });
 }
 
+async function allowlistPatterns(db: D1Database): Promise<string[]> {
+  const { results } = await db.prepare('SELECT pattern FROM email_allowlist').all<{ pattern: string }>();
+  return results.map((r) => r.pattern);
+}
+
+/**
+ * Stored values from before public/private are mapped so behaviour does not change:
+ * "open" -> public, "closed" -> private, "allowlist" -> public while the allowlist has entries, else private.
+ */
 export async function getRegistrationMode(db: D1Database): Promise<RegistrationMode> {
   const row = await db.prepare("SELECT value FROM app_settings WHERE key = 'registration_mode'").first<{ value: string }>();
-  if (row && REGISTRATION_MODES.has(row.value as RegistrationMode)) {
-    return row.value as RegistrationMode;
-  }
-  return 'allowlist';
+  const raw = row?.value || 'allowlist';
+  if (raw === 'public' || raw === 'open') return 'public';
+  if (raw === 'private' || raw === 'closed') return 'private';
+  return (await allowlistPatterns(db)).length > 0 ? 'public' : 'private';
 }
 
-export async function authStatus(db: D1Database): Promise<{ setup: boolean; registrationMode: RegistrationMode }> {
-  const [row, mode] = await Promise.all([
-    db.prepare('SELECT COUNT(*) AS count FROM users').first<{ count: number }>(),
-    getRegistrationMode(db),
+export function googleEnabled(env: Pick<WorkerEnv, 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET'>): boolean {
+  return Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET);
+}
+
+export async function authStatus(env: Pick<WorkerEnv, 'DB' | 'MAILER' | 'APP_NAME' | 'APP_ORG' | 'GOOGLE_CLIENT_ID' | 'GOOGLE_CLIENT_SECRET'>): Promise<{
+  setup: boolean;
+  registrationMode: RegistrationMode;
+  allowlistActive: boolean;
+  google: boolean;
+  email: boolean;
+  brand: { name: string; org: string | null };
+}> {
+  const [row, mode, patterns] = await Promise.all([
+    env.DB.prepare('SELECT COUNT(*) AS count FROM users').first<{ count: number }>(),
+    getRegistrationMode(env.DB),
+    allowlistPatterns(env.DB),
   ]);
-  return { setup: Number(row?.count || 0) === 0, registrationMode: mode };
+  return {
+    setup: Number(row?.count || 0) === 0,
+    registrationMode: mode,
+    allowlistActive: mode === 'public' && patterns.length > 0,
+    google: googleEnabled(env),
+    email: Boolean(env.MAILER),
+    brand: brandFromEnv(env),
+  };
+}
+
+/** Throws unless a new account for this email may be created by self sign-up (password or Google). */
+async function assertSelfSignupAllowed(db: D1Database, cleanEmail: string): Promise<void> {
+  if ((await getRegistrationMode(db)) === 'private') {
+    throw httpError(403, 'Pendaftaran hanya lewat undangan administrator.');
+  }
+  const patterns = await allowlistPatterns(db);
+  if (patterns.length > 0 && !patterns.some((p) => emailMatchesPattern(cleanEmail, p))) {
+    throw httpError(403, 'Email ini tidak terdaftar dalam izin pendaftaran. Hubungi administrator.');
+  }
 }
 
 export async function registerUser(
-  env: Pick<WorkerEnv, 'DB' | 'MAILER' | 'SHARE_PUBLIC_URL'>,
+  env: AuthMailEnv,
   request: Request,
   email: unknown,
   password: unknown,
@@ -396,17 +437,7 @@ export async function registerUser(
     return { user: { id, email: cleanEmail, role: 'admin', status: 'active' }, requiresActivation: false };
   }
 
-  const mode = await getRegistrationMode(db);
-  if (mode === 'closed') {
-    throw httpError(403, 'Pendaftaran baru sedang ditutup oleh administrator.');
-  }
-  if (mode === 'allowlist') {
-    const { results: rules } = await db.prepare('SELECT pattern FROM email_allowlist').all<{ pattern: string }>();
-    const allowed = rules.some((r) => emailMatchesPattern(cleanEmail, r.pattern));
-    if (!allowed) {
-      throw httpError(403, 'Email ini tidak terdaftar dalam izin pendaftaran. Hubungi administrator.');
-    }
-  }
+  await assertSelfSignupAllowed(db, cleanEmail);
 
   const existing = await db
     .prepare('SELECT id, email, role, status FROM users WHERE email = ?')
@@ -487,7 +518,7 @@ export async function activateUserByToken(db: D1Database, token: unknown): Promi
 }
 
 export async function resendActivationEmail(
-  env: Pick<WorkerEnv, 'DB' | 'MAILER' | 'SHARE_PUBLIC_URL'>,
+  env: AuthMailEnv,
   request: Request,
   email: unknown,
 ): Promise<void> {
@@ -499,7 +530,7 @@ export async function resendActivationEmail(
 }
 
 export async function requestPasswordReset(
-  env: Pick<WorkerEnv, 'DB' | 'MAILER' | 'SHARE_PUBLIC_URL'>,
+  env: AuthMailEnv,
   request: Request,
   email: unknown,
 ): Promise<void> {
@@ -574,15 +605,205 @@ export async function loginUser(db: D1Database, email: unknown, password: unknow
     throw httpError(403, 'Akun belum diaktivasi. Periksa email Anda atau kirim ulang tautan aktivasi.');
   }
 
+  return { token: await createSession(db, user.id), user: toPublicUser(user) };
+}
+
+async function createSession(db: D1Database, userId: string): Promise<string> {
   const sessionToken = randomToken(32);
   const now = Date.now();
   await db.batch([
     db.prepare('DELETE FROM sessions WHERE expires_at <= ?').bind(now),
     db
       .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
-      .bind(await sha256Hex(sessionToken), user.id, now + SESSION_TTL_MS),
+      .bind(await sha256Hex(sessionToken), userId, now + SESSION_TTL_MS),
   ]);
-  return { token: sessionToken, user: toPublicUser(user) };
+  return sessionToken;
+}
+
+/** An invited user sets a password; the invite email proves the address, so the account becomes active and signed in. */
+export async function acceptInvite(db: D1Database, token: unknown, newPassword: unknown): Promise<{ token: string; user: PublicUser }> {
+  const rawToken = String(token || '').trim();
+  if (!rawToken || rawToken.length > 200) throw httpError(400, 'Tautan undangan tidak valid.');
+  const validPass = validatePasswordInput(newPassword);
+  const hash = await sha256Hex(rawToken);
+  const row = await db
+    .prepare(
+      `SELECT t.user_id, t.expires_at, t.used_at, u.id, u.email, u.role, u.status
+       FROM auth_tokens t JOIN users u ON u.id = t.user_id
+       WHERE t.token_hash = ? AND t.purpose = 'invite'`,
+    )
+    .bind(hash)
+    .first<{ user_id: string; expires_at: number; used_at: string | null; id: string; email: string; role: string; status: string }>();
+  if (!row || row.used_at || Number(row.expires_at) <= Date.now()) {
+    throw httpError(400, 'Tautan undangan tidak valid atau sudah kedaluwarsa. Minta administrator mengirim ulang undangan.');
+  }
+  if (normalizeStatus(row.status) === 'blocked') throw httpError(403, 'Akun Anda diblokir oleh administrator.');
+  const salt = randomHex(16);
+  const passwordHash = await hashPassword(validPass, salt, PBKDF2_ITERATIONS);
+  const nowIso = new Date().toISOString();
+  await db.batch([
+    db
+      .prepare(
+        "UPDATE users SET salt = ?, password_hash = ?, iterations = ?, status = 'active', email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?",
+      )
+      .bind(salt, passwordHash, PBKDF2_ITERATIONS, nowIso, row.user_id),
+    db.prepare('UPDATE auth_tokens SET used_at = ? WHERE token_hash = ?').bind(nowIso, hash),
+  ]);
+  return { token: await createSession(db, row.user_id), user: toPublicUser({ ...row, status: 'active' }) };
+}
+
+/** Inserts a user who can only get in through the invite link or Google: the stored password is random and never shown. */
+export async function insertInvitedUser(db: D1Database, email: string, role: UserRole): Promise<string> {
+  const id = randomToken(32);
+  const salt = randomHex(16);
+  const passwordHash = await hashPassword(randomToken(32), salt, PBKDF2_ITERATIONS);
+  await db
+    .prepare(
+      `INSERT INTO users (id, email, salt, password_hash, iterations, role, status, email_verified_at, blocked_at, blocked_reason, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, 'pending', NULL, NULL, NULL, ?)`,
+    )
+    .bind(id, email, salt, passwordHash, PBKDF2_ITERATIONS, role, new Date().toISOString())
+    .run();
+  return id;
+}
+
+// ---- Sign in with Google (OAuth 2.0 authorization code flow) ----
+
+interface GoogleProfile {
+  email: string;
+  emailVerified: boolean;
+}
+
+export function googleRedirectUri(request: Request, env: Pick<WorkerEnv, 'SHARE_PUBLIC_URL'>): string {
+  return `${resolvePublicBaseUrl(request, env)}/api/auth/google/callback`;
+}
+
+function oauthStateCookie(request: Request, value: string, maxAge: number): string {
+  const isHttps = new URL(request.url).protocol === 'https:' || request.headers.get('x-forwarded-proto') === 'https';
+  return `${OAUTH_STATE_COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/api/auth/google; Max-Age=${maxAge}${isHttps ? '; Secure' : ''}`;
+}
+
+export function googleStart(request: Request, env: WorkerEnv): Response {
+  if (!googleEnabled(env)) return jsonResponse({ error: 'Login Google belum dikonfigurasi.' }, 404);
+  const state = randomToken(24);
+  const params = new URLSearchParams({
+    client_id: env.GOOGLE_CLIENT_ID!,
+    redirect_uri: googleRedirectUri(request, env),
+    response_type: 'code',
+    scope: 'openid email',
+    state,
+    prompt: 'select_account',
+  });
+  return new Response(null, {
+    status: 302,
+    headers: {
+      Location: `https://accounts.google.com/o/oauth2/v2/auth?${params}`,
+      'Set-Cookie': oauthStateCookie(request, state, 600),
+      'Cache-Control': 'no-store',
+    },
+  });
+}
+
+async function fetchGoogleProfile(request: Request, env: WorkerEnv, code: string, fetchImpl: typeof fetch): Promise<GoogleProfile> {
+  const tokenRes = await fetchImpl('https://oauth2.googleapis.com/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      code,
+      client_id: env.GOOGLE_CLIENT_ID!,
+      client_secret: env.GOOGLE_CLIENT_SECRET!,
+      redirect_uri: googleRedirectUri(request, env),
+      grant_type: 'authorization_code',
+    }),
+  });
+  const tokenJson = (await tokenRes.json().catch(() => ({}))) as { access_token?: string };
+  if (!tokenRes.ok || !tokenJson.access_token) throw httpError(401, 'Login Google gagal. Coba lagi.');
+  // Fetched from Google over TLS with the fresh access token, so the claims need no separate signature check.
+  const infoRes = await fetchImpl('https://openidconnect.googleapis.com/v1/userinfo', {
+    headers: { Authorization: `Bearer ${tokenJson.access_token}` },
+  });
+  const info = (await infoRes.json().catch(() => ({}))) as { email?: string; email_verified?: boolean };
+  if (!infoRes.ok || !info.email) throw httpError(401, 'Login Google gagal. Coba lagi.');
+  return { email: String(info.email).trim().toLowerCase(), emailVerified: info.email_verified === true };
+}
+
+/** Finds or creates the account for a verified Google email and returns a session token. */
+export async function loginWithGoogleProfile(db: D1Database, profile: GoogleProfile): Promise<string> {
+  if (!profile.emailVerified || !EMAIL_RE.test(profile.email)) {
+    throw httpError(403, 'Email akun Google ini belum terverifikasi.');
+  }
+  const user = await dbUserByEmail(db, profile.email);
+  const nowIso = new Date().toISOString();
+  if (user) {
+    const st = normalizeStatus(user.status);
+    if (st === 'blocked') {
+      throw httpError(403, user.blocked_reason ? `Akun Anda diblokir: ${user.blocked_reason}` : 'Akun Anda diblokir oleh administrator.');
+    }
+    // Google has verified the address, which is what activation or an invite would have proven.
+    if (st === 'pending') {
+      await db
+        .prepare("UPDATE users SET status = 'active', email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ?")
+        .bind(nowIso, user.id)
+        .run();
+      await db.prepare("UPDATE auth_tokens SET used_at = ? WHERE user_id = ? AND purpose IN ('activate', 'invite') AND used_at IS NULL").bind(nowIso, user.id).run();
+    }
+    return createSession(db, user.id);
+  }
+
+  const countRow = await db.prepare('SELECT COUNT(*) AS count FROM users').first<{ count: number }>();
+  const isFirstUser = Number(countRow?.count || 0) === 0;
+  if (!isFirstUser) await assertSelfSignupAllowed(db, profile.email);
+  const id = randomToken(32);
+  const salt = randomHex(16);
+  const passwordHash = await hashPassword(randomToken(32), salt, PBKDF2_ITERATIONS);
+  const stmts = [
+    db
+      .prepare(
+        `INSERT INTO users (id, email, salt, password_hash, iterations, role, status, email_verified_at, blocked_at, blocked_reason, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'active', ?, NULL, NULL, ?)`,
+      )
+      .bind(id, profile.email, salt, passwordHash, PBKDF2_ITERATIONS, isFirstUser ? 'admin' : 'user', nowIso, nowIso),
+  ];
+  if (isFirstUser) stmts.push(db.prepare('UPDATE projects SET owner_user_id = ? WHERE owner_user_id IS NULL').bind(id));
+  await db.batch(stmts);
+  return createSession(db, id);
+}
+
+export async function googleCallback(request: Request, url: URL, env: WorkerEnv, fetchImpl: typeof fetch = fetch): Promise<Response> {
+  const fail = (message: string) =>
+    new Response(null, {
+      status: 302,
+      headers: [
+        ['Location', `/login?error=${encodeURIComponent(message)}`],
+        ['Set-Cookie', oauthStateCookie(request, '', 0)],
+        ['Cache-Control', 'no-store'],
+      ],
+    });
+  if (!googleEnabled(env)) return fail('Login Google belum dikonfigurasi.');
+  const state = url.searchParams.get('state') || '';
+  const expected = getCookie(request, OAUTH_STATE_COOKIE) || '';
+  if (!state || !expected || state.length !== expected.length || !timingSafeEqualHex(await sha256Hex(state), await sha256Hex(expected))) {
+    return fail('Sesi login Google kedaluwarsa. Coba lagi.');
+  }
+  if (url.searchParams.get('error')) return fail('Login Google dibatalkan.');
+  const code = url.searchParams.get('code');
+  if (!code) return fail('Login Google gagal. Coba lagi.');
+  if (await rateLimited(env.DB, `google:${clientIp(request)}`, 20)) return fail('Terlalu banyak percobaan. Coba lagi nanti.');
+  try {
+    const profile = await fetchGoogleProfile(request, env, code, fetchImpl);
+    const session = await loginWithGoogleProfile(env.DB, profile);
+    return new Response(null, {
+      status: 302,
+      headers: [
+        ['Location', '/'],
+        ['Set-Cookie', buildSessionCookie(request, session, 2592000)],
+        ['Set-Cookie', oauthStateCookie(request, '', 0)],
+        ['Cache-Control', 'no-store'],
+      ],
+    });
+  } catch (e) {
+    return fail(e instanceof Error ? e.message : 'Login Google gagal.');
+  }
 }
 
 export async function sessionUser(db: D1Database, sessionToken: string | null): Promise<PublicUser | null> {
@@ -756,7 +977,27 @@ export async function handleAuthRoutes(request: Request, url: URL, env: WorkerEn
   const { DB: db } = env;
   const p = url.pathname;
   if (p === '/api/auth/status' && request.method === 'GET') {
-    return jsonResponse(await authStatus(db));
+    return jsonResponse(await authStatus(env));
+  }
+  if (p === '/api/auth/google/start' && request.method === 'GET') {
+    return googleStart(request, env);
+  }
+  if (p === '/api/auth/google/callback' && request.method === 'GET') {
+    return googleCallback(request, url, env);
+  }
+  if (p === '/api/auth/accept-invite' && request.method === 'POST') {
+    if (!originOk(request)) return jsonResponse({ error: 'Asal permintaan tidak diizinkan.' }, 403);
+    if (await rateLimited(env.DB, `invite:${clientIp(request)}`, 10)) {
+      return jsonResponse({ error: 'Terlalu banyak percobaan. Coba lagi nanti.' }, 429);
+    }
+    const parsed = await parseJsonBody<{ token?: unknown; password?: unknown }>(request);
+    if (!parsed.ok) return parsed.response;
+    try {
+      const r = await acceptInvite(db, parsed.data.token, parsed.data.password);
+      return jsonResponse({ user: r.user }, 200, { 'Set-Cookie': buildSessionCookie(request, r.token, 2592000) });
+    } catch (e) {
+      return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal menerima undangan.' }, errStatus(e) || 400);
+    }
   }
   if (p === '/api/auth/me' && request.method === 'GET') {
     const user = await sessionUser(db, getCookie(request, SESSION_COOKIE));

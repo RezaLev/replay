@@ -27,6 +27,7 @@ import {
 } from './RecordingManage.tsx';
 import { parseRoute, routePath, type AppRoute } from './routes.ts';
 import { playerHeading } from './utils.tsx';
+import { useBrandName } from './brand.ts';
 import type { AuthUser, FolderModalTarget, Project, ReplayEvent, RunSummary } from './types';
 
 interface ActiveRecording extends PlayerProps {
@@ -209,19 +210,20 @@ function App() {
     });
   }, [projects, route, recording]);
 
+  const appName = useBrandName();
   useEffect(() => {
-    if (route.view === 'settings') document.title = 'Replay — Profil & pengaturan';
-    else if (route.view === 'admin') document.title = 'Replay — Manajemen pengguna';
-    else if (route.view === 'guide') document.title = 'Replay — Panduan';
-    else if (route.view === 'demo') document.title = 'Replay — Contoh rekaman';
-    else if (route.view === 'player') document.title = recording ? `Replay — ${recording.title}` : 'Replay — Rekaman';
+    if (route.view === 'settings') document.title = `${appName} — Profil & pengaturan`;
+    else if (route.view === 'admin') document.title = `${appName} — Manajemen pengguna`;
+    else if (route.view === 'guide') document.title = `${appName} — Panduan`;
+    else if (route.view === 'demo') document.title = `${appName} — Contoh rekaman`;
+    else if (route.view === 'player') document.title = recording ? `${appName} — ${recording.title}` : `${appName} — Rekaman`;
     else if (route.folderId) {
       const p = projects.find(x => x.id === route.folderId);
-      document.title = p ? `Replay — ${p.name}` : 'Replay — Folder';
-    } else if (route.tab === 'archive') document.title = 'Replay — Arsip';
-    else if (route.tab === 'trash') document.title = 'Replay — Tempat sampah';
-    else document.title = 'Replay — Semua rekaman';
-  }, [route, projects, recording]);
+      document.title = p ? `${appName} — ${p.name}` : `${appName} — Folder`;
+    } else if (route.tab === 'archive') document.title = `${appName} — Arsip`;
+    else if (route.tab === 'trash') document.title = `${appName} — Tempat sampah`;
+    else document.title = `${appName} — Semua rekaman`;
+  }, [route, projects, recording, appName]);
 
   const openRun = (project: Project, run: RunSummary) => {
     navigate({ view: 'player', projectId: project.id, runId: run.id });

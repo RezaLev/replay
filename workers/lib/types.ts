@@ -1,7 +1,8 @@
 export type ApiScope = 'read' | 'write' | 'share';
 export type UserRole = 'admin' | 'user';
 export type UserStatus = 'pending' | 'active' | 'blocked';
-export type RegistrationMode = 'allowlist' | 'open' | 'closed';
+/** public: anyone may sign up (limited to the allowlist when it has entries). private: accounts only via admin invite. */
+export type RegistrationMode = 'public' | 'private';
 
 export interface PublicUser {
   id: string;

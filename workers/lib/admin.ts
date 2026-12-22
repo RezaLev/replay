@@ -4,6 +4,7 @@ import {
   clientIp,
   getRegistrationMode,
   hashPassword,
+  insertInvitedUser,
   normalizeAllowlistPattern,
   normalizeRole,
   normalizeStatus,
@@ -12,6 +13,7 @@ import {
   rateLimitHealth,
   requireAdmin,
   sendActivationEmail,
+  sendInviteEmail,
   validatePasswordInput,
   type UserRow,
 } from './auth.ts';
@@ -47,7 +49,7 @@ export interface AllowlistItem {
   createdAt: string;
 }
 
-const VALID_MODES = new Set<RegistrationMode>(['allowlist', 'open', 'closed']);
+const VALID_MODES = new Set<RegistrationMode>(['public', 'private']);
 
 async function parseJson<T>(request: Request): Promise<{ ok: true; data: T } | { ok: false; response: Response }> {
   const raw = await readBodyText(request, 16384);
@@ -95,15 +97,40 @@ export async function listAdminUsers(env: Pick<WorkerEnv, 'DB'>): Promise<{ user
 export async function createAdminUser(
   env: WorkerEnv,
   request: Request,
-  input: { email?: unknown; password?: unknown; role?: unknown; requireActivation?: unknown },
+  input: { email?: unknown; password?: unknown; role?: unknown; requireActivation?: unknown; invite?: unknown },
+  invitedBy = 'Administrator',
 ): Promise<AdminUserItem> {
   const email = cleanEmailInput(input.email);
   const role: UserRole = input.role === 'admin' ? 'admin' : 'user';
-  const password = validatePasswordInput(input.password);
-  const requireActivation = Boolean(input.requireActivation);
 
   const existing = await env.DB.prepare('SELECT id FROM users WHERE email = ?').bind(email).first<{ id: string }>();
   if (existing) throw httpError(409, 'Email sudah terdaftar.');
+
+  if (input.invite === true) {
+    // The invitee chooses their own password from the email link (or signs in with Google).
+    const id = await insertInvitedUser(env.DB, email, role);
+    try {
+      await sendInviteEmail(env, request, id, email, invitedBy);
+    } catch (err) {
+      await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(id).run().catch(() => undefined);
+      throw err;
+    }
+    const row = await env.DB.prepare('SELECT created_at FROM users WHERE id = ?').bind(id).first<{ created_at: string }>();
+    return {
+      id,
+      email,
+      role,
+      status: 'pending',
+      emailVerifiedAt: null,
+      blockedAt: null,
+      blockedReason: null,
+      createdAt: row?.created_at || new Date().toISOString(),
+      projectCount: 0,
+    };
+  }
+
+  const password = validatePasswordInput(input.password);
+  const requireActivation = Boolean(input.requireActivation);
 
   const id = randomToken(32);
   const salt = randomHex(16);
@@ -267,15 +294,30 @@ export async function handleAdminRoutes(request: Request, url: URL, env: WorkerE
       return jsonResponse(await listAdminUsers(env));
     }
     if (request.method === 'POST') {
-      const parsed = await parseJson<{ email?: unknown; password?: unknown; role?: unknown; requireActivation?: unknown }>(request);
+      const parsed = await parseJson<{ email?: unknown; password?: unknown; role?: unknown; requireActivation?: unknown; invite?: unknown }>(request);
       if (!parsed.ok) return parsed.response;
       try {
-        return jsonResponse({ ok: true, user: await createAdminUser(env, request, parsed.data) });
+        return jsonResponse({ ok: true, user: await createAdminUser(env, request, parsed.data, auth.cred.user.email) });
       } catch (e) {
         return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal membuat pengguna.' }, errStatus(e) || 400);
       }
     }
     return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
+  }
+
+  const inviteMatch = p.match(/^\/api\/admin\/users\/([^/]+)\/invite$/);
+  if (inviteMatch && request.method === 'POST') {
+    try {
+      const target = await env.DB.prepare('SELECT id, email, status FROM users WHERE id = ?')
+        .bind(decodeURIComponent(inviteMatch[1]))
+        .first<{ id: string; email: string; status: string }>();
+      if (!target) throw httpError(404, 'Pengguna tidak ditemukan.');
+      if (normalizeStatus(target.status) !== 'pending') throw httpError(400, 'Undangan hanya untuk akun yang belum aktif.');
+      await sendInviteEmail(env, request, target.id, target.email, auth.cred.user.email);
+      return jsonResponse({ ok: true });
+    } catch (e) {
+      return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal mengirim undangan.' }, errStatus(e) || 400);
+    }
   }
 
   const userMatch = p.match(/^\/api\/admin\/users\/([^/]+)$/);

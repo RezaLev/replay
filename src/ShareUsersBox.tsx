@@ -88,7 +88,7 @@ export default function ShareUsersBox({ projectId, runId, onNotify }: ShareUsers
           className="ui-input"
           type="email"
           value={email}
-          placeholder="Email pengguna (mis. qa@venturo.id)"
+          placeholder="Email pengguna (mis. qa@example.com)"
           aria-label="Email penerima akses private"
           onChange={(e) => setEmail(e.target.value)}
           onKeyDown={(e) => {

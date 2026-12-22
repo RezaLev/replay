@@ -95,6 +95,15 @@ export interface WorkerEnv {
   R2_ACCESS_KEY_ID?: string;
   R2_SECRET_ACCESS_KEY?: string;
   R2_MAX_BYTES?: string;
+  /** Branding shown in the UI and emails. APP_NAME defaults to "Replay"; APP_ORG (owner shown in the footer) is optional. */
+  APP_NAME?: string;
+  APP_ORG?: string;
+  /** Email via Resend's HTTP API (works on Workers and Node). MAIL_FROM e.g. "Replay <noreply@example.com>". */
+  RESEND_API_KEY?: string;
+  MAIL_FROM?: string;
+  /** "Sign in with Google" is shown only when both are set. Redirect URI: <public URL>/api/auth/google/callback */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
 }
 
 export interface ExecutionContext {

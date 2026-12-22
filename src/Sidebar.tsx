@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
 import type { AuthUser, Project } from './types';
+import { useBrandName } from './brand.ts';
 
 interface SidebarProps {
   projects?: Project[];
@@ -51,6 +52,7 @@ function LogoutDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm
 }
 
 export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
+  const appName = useBrandName();
   const [menu, setMenu] = useState<FolderMenuState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [confirmLogout, setConfirmLogout] = useState(false);
@@ -144,7 +146,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
         <Icon name={drawerOpen ? 'close' : 'menu'} size={18} />
       </button>
       <button type="button" className="sb-logo" onClick={() => { close(); onShowAll?.(); }} aria-label="Ke semua rekaman">
-        <span className="sb-logo-mark">▶</span><span>Replay</span>
+        <span className="sb-logo-mark">▶</span><span>{appName}</span>
       </button>
     </div>
     {drawerOpen && <div className="sidebar-backdrop" onClick={close} aria-hidden="true" />}
@@ -157,8 +159,8 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
       onBlur={() => setTip(null)}
     >
       <div className="sb-head">
-        <button type="button" className="sb-logo" onClick={() => { close(); onShowAll?.(); }} aria-label="Ke semua rekaman" data-tip="Replay">
-          <span className="sb-logo-mark">▶</span><span className="sb-logo-label">Replay</span>
+        <button type="button" className="sb-logo" onClick={() => { close(); onShowAll?.(); }} aria-label="Ke semua rekaman" data-tip={appName}>
+          <span className="sb-logo-mark">▶</span><span className="sb-logo-label">{appName}</span>
         </button>
         {onToggleCollapsed && (
           <button type="button" className="sb-menu-btn sb-toggle" onClick={() => { setTip(null); onToggleCollapsed(); }} aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'} aria-expanded={!collapsed} data-tip={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}>

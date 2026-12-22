@@ -3,6 +3,7 @@ import { handleAdminRoutes } from './lib/admin.ts';
 import { handleAuthRoutes, originOk, requireAuth } from './lib/auth.ts';
 import { handleMcpWorker } from './lib/mcp.ts';
 import shareWorker, { SHARE_ROUTE_RE } from './share.ts';
+import { withMailerFromEnv } from './lib/mailer.ts';
 import { serveR2Object } from './lib/media.ts';
 import {
   addUserShare,
@@ -76,7 +77,7 @@ export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     // Public share pages live on the same domain as the app (same as the Node server); they keep their own stricter headers.
     if (SHARE_ROUTE_RE.test(new URL(request.url).pathname)) return shareWorker.fetch(request, env);
-    return withAppSecurityHeaders(await handleApp(request, env));
+    return withAppSecurityHeaders(await handleApp(request, withMailerFromEnv(env)));
   },
 };
 

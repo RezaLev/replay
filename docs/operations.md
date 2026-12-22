@@ -65,7 +65,8 @@ Prosedur ini sudah diuji di stack lokal: jumlah baris di database hasil restore 
 
 ## 5. Checklist konfigurasi
 
-- `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`, dan `MAIL_FROM` terisi. Tanpa SMTP, pendaftaran dan lupa kata sandi gagal dengan pesan "Layanan email SMTP belum dikonfigurasi". Uji dengan mendaftarkan alamat yang inbox-nya bisa Anda buka, lalu cek juga folder spam. Agar tidak masuk spam, domain `MAIL_FROM` perlu SPF/DKIM yang mengizinkan server SMTP tersebut.
-- `SHARE_PUBLIC_URL` diisi dengan URL publik (mis. `https://replay.venturo.pro`), supaya tautan di email dan link share benar.
-- Mode pendaftaran (Pengguna & akses → Pendaftaran) diatur ke `allowlist`, dan allowlist hanya berisi domain atau alamat yang memang boleh mendaftar.
+- Email: isi `RESEND_API_KEY` (atau `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS`) dan `MAIL_FROM`. Tanpa email, aktivasi, lupa kata sandi, dan undangan tidak tersedia; admin tetap bisa membuat pengguna dengan kata sandi awal. Domain `MAIL_FROM` perlu SPF/DKIM yang mengizinkan pengirimnya, supaya tidak masuk spam.
+- `SHARE_PUBLIC_URL` diisi dengan URL publik (mis. `https://replay.example.com`), supaya tautan di email, link share, dan redirect Google benar.
+- Opsional: `APP_NAME` / `APP_ORG` untuk branding, `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` untuk login Google. Detailnya di [deploy-cloudflare.md](deploy-cloudflare.md#mode-pendaftaran-email-resend-login-google--branding).
+- Mode pendaftaran (Pengguna & akses → Pendaftaran): **Private** kalau akun hanya lewat undangan admin, atau **Public** (sebaiknya dengan allowlist domain) kalau siapa pun boleh mendaftar.
 - Skema database dibuat atau diperbarui otomatis saat aplikasi start (`CREATE TABLE IF NOT EXISTS`), jadi tidak ada langkah migrasi manual.

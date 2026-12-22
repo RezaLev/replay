@@ -67,7 +67,7 @@ function GuidePrint({ guide, notes, meta, images }: { guide: GuideData; notes: G
         <div className="gdp-meta">
           <div><small>Folder</small><span>{meta.project || '—'}</span></div>
           <div><small>Direkam</small><span>{recorded || '—'}</span></div>
-          <div><small>Versi terbaru</small>{meta.sourceUrl ? <a href={meta.sourceUrl}>Buka di Replay</a> : <span>—</span>}</div>
+          <div><small>Versi terbaru</small>{meta.sourceUrl ? <a href={meta.sourceUrl}>Buka rekaman</a> : <span>—</span>}</div>
         </div>
       </section>
       <header className="gdp-running">{meta.title}</header>

@@ -194,7 +194,7 @@ test('PostgresD1Adapter binds queries and wraps batch in a transaction', async (
 test('presignR2PutUrl supports custom R2_ENDPOINT and region', async () => {
   const url = await presignR2PutUrl(
     {
-      endpoint: 'https://storage.venturo.internal/s3',
+      endpoint: 'https://storage.example.internal/s3',
       region: 'us-east-1',
       bucketName: 'replay-staging',
       accessKeyId: 'AKIA123',
@@ -205,7 +205,7 @@ test('presignR2PutUrl supports custom R2_ENDPOINT and region', async () => {
     new Date('2026-12-18T00:00:00.000Z'),
   );
   const parsed = new URL(url);
-  assert.equal(parsed.origin, 'https://storage.venturo.internal');
+  assert.equal(parsed.origin, 'https://storage.example.internal');
   assert.equal(parsed.pathname, '/s3/replay-staging/projects/abc/video.webm');
   assert.equal(parsed.searchParams.get('X-Amz-Credential'), 'AKIA123/20261218/us-east-1/s3/aws4_request');
   assert.equal(parsed.searchParams.get('X-Amz-Expires'), '300');
@@ -221,28 +221,28 @@ test('toWebRequest preserves https origin from cf-visitor or matching SHARE_PUBL
 
   const withCfVisitor = toWebRequest(
     mockPost({
-      host: 'replay.venturo.pro',
+      host: 'replay.example.com',
       'x-forwarded-proto': 'http',
       'cf-visitor': '{"scheme":"https"}',
     }),
   );
-  assert.equal(withCfVisitor.url, 'https://replay.venturo.pro/api/auth/register');
+  assert.equal(withCfVisitor.url, 'https://replay.example.com/api/auth/register');
 
   const withPublicUrl = toWebRequest(
     mockPost({
-      host: 'replay.venturo.pro',
+      host: 'replay.example.com',
       'x-forwarded-proto': 'http',
     }),
-    'https://replay.venturo.pro',
+    'https://replay.example.com',
   );
-  assert.equal(withPublicUrl.url, 'https://replay.venturo.pro/api/auth/register');
+  assert.equal(withPublicUrl.url, 'https://replay.example.com/api/auth/register');
 
   const localHttp = toWebRequest(
     mockPost({
       host: 'localhost:13000',
       'x-forwarded-proto': 'http',
     }),
-    'https://replay.venturo.pro',
+    'https://replay.example.com',
   );
   assert.equal(localHttp.url, 'http://localhost:13000/api/auth/register');
 });
@@ -267,11 +267,11 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
       env: {
         DB: db,
         BUCKET: bucket,
-        SHARE_PUBLIC_URL: 'https://replay.venturo.pro',
+        SHARE_PUBLIC_URL: 'https://replay.example.com',
       },
     });
 
-    const health = await handler(new Request('https://replay.venturo.pro/healthz'));
+    const health = await handler(new Request('https://replay.example.com/healthz'));
     assert.equal(health.status, 200);
     assert.deepEqual(await health.json(), { ok: true });
 
@@ -281,45 +281,45 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
       url: '/agent-setup.txt',
       headers: {
         host: 'internal-pod:3000',
-        'x-forwarded-host': 'replay.venturo.pro',
+        'x-forwarded-host': 'replay.example.com',
         'x-forwarded-proto': 'https',
       },
     } as unknown as IncomingMessage;
     const forwardedReq = toWebRequest(fakeIncoming);
-    assert.equal(forwardedReq.url, 'https://replay.venturo.pro/agent-setup.txt');
+    assert.equal(forwardedReq.url, 'https://replay.example.com/agent-setup.txt');
     const setupRes = await handler(forwardedReq);
     assert.equal(setupRes.status, 200);
-    assert.equal(await setupRes.text(), 'MCP=https://replay.venturo.pro/mcp');
+    assert.equal(await setupRes.text(), 'MCP=https://replay.example.com/mcp');
 
     // Clean /login URL & /login.html redirect
-    const loginClean = await handler(new Request('https://replay.venturo.pro/login'));
+    const loginClean = await handler(new Request('https://replay.example.com/login'));
     assert.equal(loginClean.status, 200);
     assert.match(await loginClean.text(), /id="login"/);
 
-    const loginLegacy = await handler(new Request('https://replay.venturo.pro/login.html'));
+    const loginLegacy = await handler(new Request('https://replay.example.com/login.html'));
     assert.equal(loginLegacy.status, 302);
     assert.equal(loginLegacy.headers.get('Location'), '/login');
 
     // SPA route fallback
-    const guideRes = await handler(new Request('https://replay.venturo.pro/panduan'));
+    const guideRes = await handler(new Request('https://replay.example.com/panduan'));
     assert.equal(guideRes.status, 200);
     assert.match(await guideRes.text(), /id="root"/);
 
     // Register & login over https origin
     const reg = await handler(
-      new Request('https://replay.venturo.pro/api/auth/register', {
+      new Request('https://replay.example.com/api/auth/register', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Origin: 'https://replay.venturo.pro' },
-        body: JSON.stringify({ email: 'reza@venturo.id', password: 'password123' }),
+        headers: { 'Content-Type': 'application/json', Origin: 'https://replay.example.com' },
+        body: JSON.stringify({ email: 'reza@example.com', password: 'password123' }),
       }),
     );
     assert.equal(reg.status, 200);
 
     const login = await handler(
-      new Request('https://replay.venturo.pro/api/auth/login', {
+      new Request('https://replay.example.com/api/auth/login', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', Origin: 'https://replay.venturo.pro' },
-        body: JSON.stringify({ email: 'reza@venturo.id', password: 'password123' }),
+        headers: { 'Content-Type': 'application/json', Origin: 'https://replay.example.com' },
+        body: JSON.stringify({ email: 'reza@example.com', password: 'password123' }),
       }),
     );
     assert.equal(login.status, 200);
@@ -327,13 +327,13 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
     assert.match(cookieHeader, /Secure/);
     const sessionCookie = cookieHeader.split(';')[0];
 
-    // Upload a run & create a public share on the same domain (replay.venturo.pro)
+    // Upload a run & create a public share on the same domain (replay.example.com)
     const init = await handler(
-      new Request('https://replay.venturo.pro/api/replay/upload/init', {
+      new Request('https://replay.example.com/api/replay/upload/init', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Origin: 'https://replay.venturo.pro',
+          Origin: 'https://replay.example.com',
           Cookie: sessionCookie,
         },
         body: JSON.stringify({
@@ -356,11 +356,11 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
     assert.equal(putVideo.status, 200);
 
     const commit = await handler(
-      new Request('https://replay.venturo.pro/api/replay/upload/commit', {
+      new Request('https://replay.example.com/api/replay/upload/commit', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Origin: 'https://replay.venturo.pro',
+          Origin: 'https://replay.example.com',
           Cookie: sessionCookie,
         },
         body: JSON.stringify({
@@ -384,11 +384,11 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
     const commitBody = (await commit.json()) as { projectId: string; runId: string };
 
     const shareCreate = await handler(
-      new Request('https://replay.venturo.pro/api/replay/recordings/action', {
+      new Request('https://replay.example.com/api/replay/recordings/action', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Origin: 'https://replay.venturo.pro',
+          Origin: 'https://replay.example.com',
           Cookie: sessionCookie,
         },
         body: JSON.stringify({
@@ -401,46 +401,46 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
     );
     assert.equal(shareCreate.status, 200);
     const { link } = (await shareCreate.json()) as { link: string };
-    assert.ok(link.startsWith('https://replay.venturo.pro/s/'));
+    assert.ok(link.startsWith('https://replay.example.com/s/'));
     const token = link.split('/').pop()!;
 
     // Single-domain share page & video range streaming
-    const shareHtml = await handler(new Request(`https://replay.venturo.pro/s/${token}`));
+    const shareHtml = await handler(new Request(`https://replay.example.com/s/${token}`));
     assert.equal(shareHtml.status, 200);
     assert.equal(shareHtml.headers.get('X-Frame-Options'), 'DENY');
     assert.match(await shareHtml.text(), /id="share"/);
 
-    const shareApi = await handler(new Request(`https://replay.venturo.pro/api/shared/${token}`));
+    const shareApi = await handler(new Request(`https://replay.example.com/api/shared/${token}`));
     assert.equal(shareApi.status, 200);
     assert.equal(((await shareApi.json()) as { title: string }).title, 'Uji staging');
 
-    const shareGuide = (await (await handler(new Request(`https://replay.venturo.pro/api/shared/${token}`))).json()) as {
+    const shareGuide = (await (await handler(new Request(`https://replay.example.com/api/shared/${token}`))).json()) as {
       guide: { steps: { image: string | null }[] } | null;
     };
     assert.equal(shareGuide.guide?.steps[0].image, '001.jpg');
-    const shareGuideImg = await handler(new Request(`https://replay.venturo.pro/guide/${token}/001.jpg`));
+    const shareGuideImg = await handler(new Request(`https://replay.example.com/guide/${token}/001.jpg`));
     assert.equal(shareGuideImg.status, 200);
     assert.equal(shareGuideImg.headers.get('Content-Type'), 'image/jpeg');
     assert.equal(shareGuideImg.headers.get('X-Frame-Options'), 'DENY');
     assert.deepEqual(
-      (await (await handler(new Request(`https://replay.venturo.pro/api/shared/${token}`))).json() as { guide: { steps: { image: string | null }[] } }).guide.steps.map((x) => x.image),
+      (await (await handler(new Request(`https://replay.example.com/api/shared/${token}`))).json() as { guide: { steps: { image: string | null }[] } }).guide.steps.map((x) => x.image),
       ['001.jpg', '002.webp', null],
     );
-    const shareWebp = await handler(new Request(`https://replay.venturo.pro/guide/${token}/002.webp`));
+    const shareWebp = await handler(new Request(`https://replay.example.com/guide/${token}/002.webp`));
     assert.equal(shareWebp.status, 200);
     assert.equal(shareWebp.headers.get('Content-Type'), 'image/webp');
-    assert.equal((await handler(new Request(`https://replay.venturo.pro/guide/${token}/003.webp`))).status, 404);
+    assert.equal((await handler(new Request(`https://replay.example.com/guide/${token}/003.webp`))).status, 404);
     const guideOwner = await handler(
-      new Request(`https://replay.venturo.pro/replay-files/${commitBody.projectId}/${commitBody.runId}/guide/001.jpg`, { headers: { Cookie: sessionCookie } }),
+      new Request(`https://replay.example.com/replay-files/${commitBody.projectId}/${commitBody.runId}/guide/001.jpg`, { headers: { Cookie: sessionCookie } }),
     );
     assert.equal(guideOwner.status, 200);
     const guideAnon = await handler(
-      new Request(`https://replay.venturo.pro/replay-files/${commitBody.projectId}/${commitBody.runId}/guide.json`),
+      new Request(`https://replay.example.com/replay-files/${commitBody.projectId}/${commitBody.runId}/guide.json`),
     );
     assert.equal(guideAnon.status, 401);
 
     const shareVideo = await handler(
-      new Request(`https://replay.venturo.pro/video/${token}`, { headers: { Range: 'bytes=0-3' } }),
+      new Request(`https://replay.example.com/video/${token}`, { headers: { Range: 'bytes=0-3' } }),
     );
     assert.equal(shareVideo.status, 206);
     assert.equal(shareVideo.headers.get('Content-Range'), 'bytes 0-3/8');
@@ -492,7 +492,7 @@ test('Multi-user RBAC, allowlist, email activation, forgot password, ownership i
       env: {
         DB: db,
         BUCKET: bucket,
-        SHARE_PUBLIC_URL: 'https://replay.venturo.pro',
+        SHARE_PUBLIC_URL: 'https://replay.example.com',
         MAILER: {
           async send(msg) {
             outbox.push(msg);
@@ -503,10 +503,10 @@ test('Multi-user RBAC, allowlist, email activation, forgot password, ownership i
 
     const jsonReq = (urlPath: string, method: string, body?: unknown, headers: Record<string, string> = {}) =>
       handler(
-        new Request(`https://replay.venturo.pro${urlPath}`, {
+        new Request(`https://replay.example.com${urlPath}`, {
           method,
           headers: {
-            Origin: 'https://replay.venturo.pro',
+            Origin: 'https://replay.example.com',
             ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
             ...headers,
           },
@@ -516,7 +516,7 @@ test('Multi-user RBAC, allowlist, email activation, forgot password, ownership i
 
     // 1. First user registers as active admin immediately without email activation
     const regAdmin = await jsonReq('/api/auth/register', 'POST', {
-      email: 'admin@venturo.id',
+      email: 'admin@example.com',
       password: 'adminpassword1',
     });
     assert.equal(regAdmin.status, 200);
@@ -530,7 +530,7 @@ test('Multi-user RBAC, allowlist, email activation, forgot password, ownership i
     assert.equal(outbox.length, 0);
 
     const loginAdmin = await jsonReq('/api/auth/login', 'POST', {
-      email: 'admin@venturo.id',
+      email: 'admin@example.com',
       password: 'adminpassword1',
     });
     assert.equal(loginAdmin.status, 200);
@@ -538,23 +538,23 @@ test('Multi-user RBAC, allowlist, email activation, forgot password, ownership i
 
     // 2. Self-register rejected before allowlist rule exists
     const blockedReg = await jsonReq('/api/auth/register', 'POST', {
-      email: 'qa@venturo.id',
+      email: 'qa@example.com',
       password: 'userpassword1',
     });
     assert.equal(blockedReg.status, 403);
 
-    // Admin adds @venturo.id allowlist rule
+    // Admin adds @example.com allowlist rule
     const addAllow = await jsonReq(
       '/api/admin/allowlist',
       'POST',
-      { pattern: '@venturo.id', note: 'Internal' },
+      { pattern: '@example.com', note: 'Internal' },
       { Cookie: adminCookie },
     );
     assert.equal(addAllow.status, 200);
 
     // 3. User B registers -> pending activation + activation email sent
     const regB = await jsonReq('/api/auth/register', 'POST', {
-      email: 'qa@venturo.id',
+      email: 'qa@example.com',
       password: 'userpassword1',
     });
     assert.equal(regB.status, 200);
@@ -570,7 +570,7 @@ test('Multi-user RBAC, allowlist, email activation, forgot password, ownership i
 
     // Login fails while pending
     const loginPending = await jsonReq('/api/auth/login', 'POST', {
-      email: 'qa@venturo.id',
+      email: 'qa@example.com',
       password: 'userpassword1',
     });
     assert.equal(loginPending.status, 403);
@@ -582,14 +582,14 @@ test('Multi-user RBAC, allowlist, email activation, forgot password, ownership i
     assert.equal(actReuse.status, 400);
 
     const loginB1 = await jsonReq('/api/auth/login', 'POST', {
-      email: 'qa@venturo.id',
+      email: 'qa@example.com',
       password: 'userpassword1',
     });
     assert.equal(loginB1.status, 200);
     const bCookieOld = (loginB1.headers.get('set-cookie') || '').split(';')[0];
 
     // 4. Forgot password & reset password revokes existing session
-    const forgotRes = await jsonReq('/api/auth/forgot-password', 'POST', { email: 'qa@venturo.id' });
+    const forgotRes = await jsonReq('/api/auth/forgot-password', 'POST', { email: 'qa@example.com' });
     assert.equal(forgotRes.status, 200);
     assert.equal(outbox.length, 2);
     const resetMatch = outbox[1].text.match(/token=([^\s]+)/);
@@ -606,7 +606,7 @@ test('Multi-user RBAC, allowlist, email activation, forgot password, ownership i
     assert.equal(meOld.status, 401);
 
     const loginB2 = await jsonReq('/api/auth/login', 'POST', {
-      email: 'qa@venturo.id',
+      email: 'qa@example.com',
       password: 'userpassword2',
     });
     assert.equal(loginB2.status, 200);
@@ -619,13 +619,13 @@ test('Multi-user RBAC, allowlist, email activation, forgot password, ownership i
     const createC = await jsonReq(
       '/api/admin/users',
       'POST',
-      { email: 'dev@venturo.id', password: 'devpassword1', role: 'user', requireActivation: false },
+      { email: 'dev@example.com', password: 'devpassword1', role: 'user', requireActivation: false },
       { Cookie: adminCookie },
     );
     assert.equal(createC.status, 200);
     const userCId = ((await createC.json()) as { user: { id: string } }).user.id;
     const loginC = await jsonReq('/api/auth/login', 'POST', {
-      email: 'dev@venturo.id',
+      email: 'dev@example.com',
       password: 'devpassword1',
     });
     const cCookie = (loginC.headers.get('set-cookie') || '').split(';')[0];
@@ -699,7 +699,7 @@ test('Multi-user RBAC, allowlist, email activation, forgot password, ownership i
     const shareRes = await jsonReq(
       '/api/replay/shares',
       'POST',
-      { projectId: runB.projectId, runId: runB.runId, email: 'dev@venturo.id' },
+      { projectId: runB.projectId, runId: runB.runId, email: 'dev@example.com' },
       { Cookie: bCookie },
     );
     assert.equal(shareRes.status, 200);

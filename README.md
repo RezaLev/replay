@@ -93,6 +93,8 @@ Ikuti langkah lengkap serta tips menjaga penggunaan tetap gratis (Budget Alert `
 
 👉 **[docs/deploy-cloudflare.md](docs/deploy-cloudflare.md)**
 
+Nama aplikasi, email (Resend/SMTP), login Google, dan mode pendaftaran Public/Private diatur lewat environment variable; lihat [bagian konfigurasinya](docs/deploy-cloudflare.md#mode-pendaftaran-email-resend-login-google--branding).
+
 ---
 
 ## Keamanan & Penyaringan Data

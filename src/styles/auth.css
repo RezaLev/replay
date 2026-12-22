@@ -110,6 +110,9 @@
 .auth-msgs .ui-callout { margin: 0; line-height: 1.45; }
 .auth-form .spinner { margin: 0 auto; }
 .auth-links { display: flex; justify-content: center; }
+.auth-or { display: flex; align-items: center; gap: 12px; color: var(--muted-foreground); font-size: 12px; margin-top: 4px; }
+.auth-or::before, .auth-or::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+.auth-google { gap: 10px; text-decoration: none; margin-top: 0; }
 .auth-link-btn {
   border: 0;
   border-radius: var(--radius-sm);

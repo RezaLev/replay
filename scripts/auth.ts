@@ -88,9 +88,17 @@ async function hashPassword(password: string, salt: string, iterations = ITERATI
   return (await pbkdf2(String(password), salt, iterations, 32, 'sha256')).toString('hex');
 }
 
-export async function authStatus(): Promise<{ setup: boolean }> {
+// The local dev backend is single-user: only the first account can sign up.
+export async function authStatus() {
   const db = await load();
-  return { setup: db.users.length === 0 };
+  return {
+    setup: db.users.length === 0,
+    registrationMode: 'private' as const,
+    allowlistActive: false,
+    google: false,
+    email: false,
+    brand: { name: (process.env.APP_NAME || '').trim() || 'Replay', org: (process.env.APP_ORG || '').trim() || null },
+  };
 }
 
 export async function register(email: unknown, password: unknown): Promise<PublicUser> {

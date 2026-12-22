@@ -5,6 +5,7 @@ import UiDialog from './UiDialog.tsx';
 import PasswordInput from './PasswordInput.tsx';
 import { PageTitle } from './TopBar.tsx';
 import type { AuthUser, RegistrationMode, UserRole, UserStatus } from './types';
+import { useAuthConfig } from './brand.ts';
 
 interface AdminUser {
   id: string;
@@ -36,21 +37,17 @@ const STATUS_LABELS: Record<UserStatus, string> = {
   blocked: 'Diblokir',
 };
 
-const MODE_ICONS: Record<RegistrationMode, IconName> = { allowlist: 'list-checks', open: 'globe', closed: 'lock' };
+const MODE_ICONS: Record<RegistrationMode, IconName> = { public: 'globe', private: 'lock' };
 const TAB_ICONS: Record<AdminTab, IconName> = { active: 'users', pending: 'hourglass', blocked: 'ban', registration: 'shield-check' };
 
 const MODE_LABELS: Record<RegistrationMode, { title: string; desc: string }> = {
-  allowlist: {
-    title: 'Berdasarkan Allowlist',
-    desc: 'Hanya email atau domain yang terdaftar di allowlist di bawah yang boleh register.',
+  public: {
+    title: 'Public',
+    desc: 'Tombol Daftar tampil di halaman login. Kalau allowlist di bawah berisi, hanya email yang cocok yang boleh daftar.',
   },
-  open: {
-    title: 'Terbuka',
-    desc: 'Semua email valid boleh register dan tetap wajib verifikasi email aktivasi.',
-  },
-  closed: {
-    title: 'Ditutup',
-    desc: 'Pendaftaran mandiri ditutup. Hanya admin yang bisa menambahkan pengguna.',
+  private: {
+    title: 'Private',
+    desc: 'Tombol Daftar disembunyikan. Akun hanya dibuat oleh admin, lewat undangan email atau langsung.',
   },
 };
 
@@ -59,7 +56,9 @@ type AdminTab = 'active' | 'pending' | 'blocked' | 'registration';
 export default function Admin({ user, onNotify }: AdminProps) {
   const [users, setUsers] = useState<AdminUser[] | null>(null);
   const [allowlist, setAllowlist] = useState<AllowlistEntry[] | null>(null);
-  const [regMode, setRegMode] = useState<RegistrationMode>('allowlist');
+  const [regMode, setRegMode] = useState<RegistrationMode>('private');
+  const authConfig = useAuthConfig();
+  const [addMethod, setAddMethod] = useState<'invite' | 'password'>('invite');
   const [search, setSearch] = useState('');
   const [error, setError] = useState('');
 
@@ -95,7 +94,7 @@ export default function Admin({ user, onNotify }: AdminProps) {
       if (!ar.ok) throw Error(ad.error || 'Gagal memuat allowlist.');
       setUsers(Array.isArray(ud.users) ? ud.users : []);
       setAllowlist(Array.isArray(ad.items) ? ad.items : []);
-      setRegMode(ad.registrationMode || ud.registrationMode || 'allowlist');
+      setRegMode(ad.registrationMode === 'public' || ud.registrationMode === 'public' ? 'public' : 'private');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memuat data admin.');
     }
@@ -192,7 +191,11 @@ export default function Admin({ user, onNotify }: AdminProps) {
       const res = await fetch('/api/admin/users', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email: newEmail, password: newPassword, role: newRole, requireActivation }),
+        body: JSON.stringify(
+          addMethod === 'invite' && authConfig.email
+            ? { email: newEmail, role: newRole, invite: true }
+            : { email: newEmail, password: newPassword, role: newRole, requireActivation },
+        ),
       });
       const data = await res.json().catch(() => ({}));
       if (res.status === 503) {
@@ -203,7 +206,13 @@ export default function Admin({ user, onNotify }: AdminProps) {
       setNewEmail('');
       setNewPassword('');
       setNewRole('user');
-      onNotify?.(requireActivation ? 'Pengguna ditambahkan dan email aktivasi dikirim.' : 'Pengguna aktif ditambahkan.');
+      onNotify?.(
+        addMethod === 'invite' && authConfig.email
+          ? `Undangan dikirim ke ${newEmail}.`
+          : requireActivation
+            ? 'Pengguna ditambahkan dan email aktivasi dikirim.'
+            : 'Pengguna aktif ditambahkan.',
+      );
       setAddOpen(false);
       await refresh();
     } catch (err) {
@@ -232,6 +241,21 @@ export default function Admin({ user, onNotify }: AdminProps) {
       await refresh();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Gagal memperbarui pengguna.');
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function resendInvite(target: AdminUser) {
+    setBusyId(target.id);
+    setError('');
+    try {
+      const res = await fetch(`/api/admin/users/${encodeURIComponent(target.id)}/invite`, { method: 'POST' });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw Error(data.error || 'Gagal mengirim undangan.');
+      onNotify?.(`Undangan dikirim ulang ke ${target.email}.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Gagal mengirim undangan.');
     } finally {
       setBusyId(null);
     }
@@ -347,6 +371,7 @@ export default function Admin({ user, onNotify }: AdminProps) {
   function openAdd() {
     setCreateError('');
     setNoEmail(false);
+    setAddMethod(authConfig.email ? 'invite' : 'password');
     setAddOpen(true);
   }
 
@@ -616,13 +641,13 @@ export default function Admin({ user, onNotify }: AdminProps) {
 
           <div>
             <h2 className="adm-h2">Allowlist</h2>
-            <p className="adm-sub">Email atau domain yang boleh mendaftar saat mode allowlist aktif.</p>
+            <p className="adm-sub">Berlaku di mode Public. Kalau kosong, semua email boleh mendaftar; kalau berisi, hanya email atau domain di bawah ini.</p>
             <form className="adm-allow-form" onSubmit={addAllowlist}>
               <input
                 className="ui-input"
                 value={pattern}
                 required
-                placeholder="Email atau domain (mis. @venturo.id atau user@gmail.com)"
+                placeholder="Email atau domain (mis. @example.com atau user@gmail.com)"
                 aria-label="Pola email atau domain allowlist"
                 onChange={(e) => setPattern(e.target.value)}
               />
@@ -690,6 +715,11 @@ export default function Admin({ user, onNotify }: AdminProps) {
                 >
                   {u.role === 'admin' ? 'Jadikan User' : 'Jadikan Admin'}
                 </button>
+                {u.status === 'pending' && authConfig.email && (
+                  <button type="button" role="menuitem" onClick={run(() => resendInvite(u))}>
+                    Kirim ulang undangan
+                  </button>
+                )}
                 {u.status === 'pending' && (
                   <button type="button" role="menuitem" onClick={run(() => patchUser(u, { status: 'active' }, `Akun ${u.email} diaktifkan.`))}>
                     Aktifkan manual
@@ -760,31 +790,50 @@ export default function Admin({ user, onNotify }: AdminProps) {
             </button>
           </div>
           <div className="ui-dialog-body adm-form">
-            <p className="adm-sub">Buat akun baru secara langsung atau kirim tautan aktivasi ke email pengguna.</p>
+            <div className="ui-seg adm-add-seg" role="tablist" aria-label="Cara menambah pengguna">
+              <button type="button" role="tab" aria-selected={addMethod === 'invite'} onClick={() => setAddMethod('invite')}>
+                Undang lewat email
+              </button>
+              <button type="button" role="tab" aria-selected={addMethod === 'password'} onClick={() => setAddMethod('password')}>
+                Buat dengan kata sandi
+              </button>
+            </div>
+            <p className="adm-sub">
+              {addMethod === 'invite'
+                ? 'Pengguna menerima email undangan, lalu membuat kata sandi sendiri atau masuk dengan Google.'
+                : 'Anda menentukan kata sandi awal dan memberikannya ke pengguna.'}
+            </p>
+            {addMethod === 'invite' && !authConfig.email && (
+              <div className="ui-callout ui-callout-warn" role="alert">
+                Email belum dikonfigurasi di server (RESEND_API_KEY atau SMTP), jadi undangan tidak bisa dikirim. Gunakan “Buat dengan kata sandi”.
+              </div>
+            )}
             <label className="adm-field">
               <span>Email</span>
               <input
                 className="ui-input"
                 type="email"
                 required
-                placeholder="nama@venturo.id"
+                placeholder="nama@example.com"
                 value={newEmail}
                 onChange={(e) => setNewEmail(e.target.value)}
               />
             </label>
-            <label className="adm-field">
-              <span>Kata sandi awal</span>
-              <PasswordInput
-                className="ui-input"
-                required
-                minLength={8}
-                maxLength={200}
-                autoComplete="new-password"
-                placeholder="Minimal 8 karakter"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-              />
-            </label>
+            {addMethod === 'password' && (
+              <label className="adm-field">
+                <span>Kata sandi awal</span>
+                <PasswordInput
+                  className="ui-input"
+                  required
+                  minLength={8}
+                  maxLength={200}
+                  autoComplete="new-password"
+                  placeholder="Minimal 8 karakter"
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                />
+              </label>
+            )}
             <label className="adm-field">
               <span>Role</span>
               <select className="ui-input" value={newRole} onChange={(e) => setNewRole(e.target.value as UserRole)}>
@@ -792,10 +841,12 @@ export default function Admin({ user, onNotify }: AdminProps) {
                 <option value="admin">Admin</option>
               </select>
             </label>
-            <label className="adm-check">
-              <input type="checkbox" checked={requireActivation} onChange={(e) => setRequireActivation(e.target.checked)} />
-              <span>Kirim email aktivasi (status pending sampai diklik)</span>
-            </label>
+            {addMethod === 'password' && authConfig.email && (
+              <label className="adm-check">
+                <input type="checkbox" checked={requireActivation} onChange={(e) => setRequireActivation(e.target.checked)} />
+                <span>Kirim email aktivasi (status pending sampai diklik)</span>
+              </label>
+            )}
             {noEmail && (
               <div className="ui-callout ui-callout-warn" role="alert">
                 Email belum dikonfigurasi di server, jadi email aktivasi tidak bisa dikirim. Matikan opsi “Kirim email aktivasi” untuk
@@ -819,8 +870,8 @@ export default function Admin({ user, onNotify }: AdminProps) {
             <button type="button" className="ui-btn" onClick={() => setAddOpen(false)}>
               Batal
             </button>
-            <button className="ui-btn ui-btn-primary" disabled={creating}>
-              {creating ? 'Menyimpan…' : 'Tambah pengguna'}
+            <button className="ui-btn ui-btn-primary" disabled={creating || (addMethod === 'invite' && !authConfig.email)}>
+              {creating ? 'Menyimpan…' : addMethod === 'invite' ? 'Kirim undangan' : 'Tambah pengguna'}
             </button>
           </div>
         </form>

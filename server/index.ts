@@ -2,7 +2,8 @@ import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createNodeAppHandler, createNodeHttpListener } from './app.ts';
-import { createSmtpMailerFromEnv } from './email.ts';
+import { createSmtpMailerFromEnv, readSmtpConfigFromEnv } from './email.ts';
+import { createResendMailer } from '../workers/lib/mailer.ts';
 import { createPostgresD1Adapter, createPostgresPoolFromEnv, ensurePostgresSchema } from './postgres.ts';
 import { createS3R2Bucket, readS3ConfigFromEnv } from './s3.ts';
 
@@ -17,7 +18,12 @@ async function main() {
 
   const s3Config = readS3ConfigFromEnv(process.env);
   const bucket = createS3R2Bucket(s3Config);
-  const mailer = createSmtpMailerFromEnv(process.env);
+  // RESEND_API_KEY wins over SMTP_* when both are set.
+  const mailer = process.env.RESEND_API_KEY
+    ? createResendMailer(process.env.RESEND_API_KEY, (process.env.MAIL_FROM || '').trim() || `${process.env.APP_NAME || 'Replay'} <onboarding@resend.dev>`)
+    : readSmtpConfigFromEnv(process.env)
+      ? createSmtpMailerFromEnv(process.env)
+      : undefined; // no mailer: the UI hides email-only actions
   const db = createPostgresD1Adapter(pool);
 
   const handler = createNodeAppHandler({
@@ -33,6 +39,10 @@ async function main() {
       R2_ACCESS_KEY_ID: s3Config.accessKeyId,
       R2_SECRET_ACCESS_KEY: s3Config.secretAccessKey,
       R2_MAX_BYTES: process.env.R2_MAX_BYTES,
+      APP_NAME: process.env.APP_NAME,
+      APP_ORG: process.env.APP_ORG,
+      GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
+      GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
     },
   });
 

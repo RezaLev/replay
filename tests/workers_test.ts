@@ -180,7 +180,14 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
   try {
     // 1. Register & login
     const status0 = await appWorker.fetch(new Request('https://app.example.workers.dev/api/auth/status'), env);
-    assert.deepEqual(await status0.json(), { setup: true, registrationMode: 'allowlist' });
+    assert.deepEqual(await status0.json(), {
+      setup: true,
+      registrationMode: 'private',
+      allowlistActive: false,
+      google: false,
+      email: false,
+      brand: { name: 'Replay', org: null },
+    });
 
     const reg = await appWorker.fetch(
       new Request('https://app.example.workers.dev/api/auth/register', {
@@ -741,4 +748,173 @@ test('login rate limit is stored in the database, so it holds across server inst
   } finally {
     sqlite.close();
   }
+});
+
+test('registration modes (public/private + allowlist), admin invites, Google sign-in and branding', async () => {
+  const mails: { to: string; subject: string; text: string }[] = [];
+  const { sqlite, env } = await setupEnv({
+    APP_NAME: 'Acme QA',
+    APP_ORG: 'Acme Inc',
+    GOOGLE_CLIENT_ID: 'gid',
+    GOOGLE_CLIENT_SECRET: 'gsecret',
+    SHARE_PUBLIC_URL: 'https://app.example.workers.dev',
+    MAILER: { async send(m) { mails.push(m); } },
+  });
+  const base = 'https://app.example.workers.dev';
+  const call = (path: string, init: RequestInit = {}, cookie = '') =>
+    appWorker.fetch(
+      new Request(`${base}${path}`, {
+        ...init,
+        headers: { 'Content-Type': 'application/json', Origin: base, ...(cookie ? { Cookie: cookie } : {}), ...(init.headers || {}) },
+      }),
+      env,
+    );
+  const post = (path: string, body: unknown, cookie = '') => call(path, { method: 'POST', body: JSON.stringify(body) }, cookie);
+  const linkToken = (text: string) => decodeURIComponent(/token=([^\s&]+)/.exec(text)![1]);
+  const realFetch = globalThis.fetch;
+  try {
+    assert.equal((await post('/api/auth/register', { email: 'admin@acme.test', password: 'password123' })).status, 200);
+    const adminCookie = ((await post('/api/auth/login', { email: 'admin@acme.test', password: 'password123' })).headers.get('set-cookie') || '').split(';')[0];
+    const setMode = (registrationMode: string) => call('/api/admin/settings', { method: 'PATCH', body: JSON.stringify({ registrationMode }) }, adminCookie);
+
+    // Fresh instance with an empty allowlist: private, branding from env.
+    const st = (await (await call('/api/auth/status')).json()) as Record<string, unknown>;
+    assert.deepEqual(st, {
+      setup: false,
+      registrationMode: 'private',
+      allowlistActive: false,
+      google: true,
+      email: true,
+      brand: { name: 'Acme QA', org: 'Acme Inc' },
+    });
+    const denied = await post('/api/auth/register', { email: 'x@else.test', password: 'password123' });
+    assert.equal(denied.status, 403);
+    assert.match(((await denied.json()) as { error: string }).error, /undangan/);
+
+    // Public without allowlist: anyone may sign up; emails carry the brand.
+    assert.equal((await setMode('public')).status, 200);
+    assert.equal((await setMode('allowlist')).status, 400);
+    assert.equal((await post('/api/auth/register', { email: 'x@else.test', password: 'password123' })).status, 200);
+    assert.equal(mails.at(-1)!.subject, 'Aktivasi akun Acme QA Anda');
+
+    // Public with allowlist entries: only matching emails.
+    assert.equal((await post('/api/admin/allowlist', { pattern: '@team.test' }, adminCookie)).status, 200);
+    assert.equal(((await (await call('/api/auth/status')).json()) as { allowlistActive: boolean }).allowlistActive, true);
+    assert.equal((await post('/api/auth/register', { email: 'y@else.test', password: 'password123' })).status, 403);
+    assert.equal((await post('/api/auth/register', { email: 'ok@team.test', password: 'password123' })).status, 200);
+
+    // Private + invite: the invitee sets a password from the link and is signed in.
+    assert.equal((await setMode('private')).status, 200);
+    const inv = await post('/api/admin/users', { email: 'invitee@else.test', role: 'user', invite: true }, adminCookie);
+    assert.equal(inv.status, 200);
+    const invited = ((await inv.json()) as { user: { id: string; status: string } }).user;
+    assert.equal(invited.status, 'pending');
+    assert.equal(mails.at(-1)!.subject, 'Undangan bergabung ke Acme QA');
+    assert.match(mails.at(-1)!.text, /admin@acme\.test mengundang Anda/);
+    assert.match(mails.at(-1)!.text, /https:\/\/app\.example\.workers\.dev\/login\?mode=invite&token=/);
+    // Resending issues a new link; the old one stops working.
+    const firstToken = linkToken(mails.at(-1)!.text);
+    assert.equal((await post(`/api/admin/users/${invited.id}/invite`, {}, adminCookie)).status, 200);
+    const inviteToken = linkToken(mails.at(-1)!.text);
+    assert.equal((await post('/api/auth/accept-invite', { token: firstToken, password: 'newpass123' })).status, 400);
+    assert.equal((await post('/api/auth/accept-invite', { token: inviteToken, password: 'short' })).status, 400);
+    const accepted = await post('/api/auth/accept-invite', { token: inviteToken, password: 'newpass123' });
+    assert.equal(accepted.status, 200);
+    const inviteeCookie = (accepted.headers.get('set-cookie') || '').split(';')[0];
+    assert.equal(((await (await call('/api/auth/me', {}, inviteeCookie)).json()) as { user: { email: string } }).user.email, 'invitee@else.test');
+    assert.equal((await post('/api/auth/accept-invite', { token: inviteToken, password: 'newpass123' })).status, 400);
+    assert.equal((await post(`/api/admin/users/${invited.id}/invite`, {}, adminCookie)).status, 400);
+
+    // Google sign-in.
+    const start = await call('/api/auth/google/start');
+    assert.equal(start.status, 302);
+    const loc = new URL(start.headers.get('location')!);
+    assert.equal(loc.origin + loc.pathname, 'https://accounts.google.com/o/oauth2/v2/auth');
+    assert.equal(loc.searchParams.get('client_id'), 'gid');
+    assert.equal(loc.searchParams.get('redirect_uri'), `${base}/api/auth/google/callback`);
+    const state = loc.searchParams.get('state')!;
+    const stateCookie = (start.headers.get('set-cookie') || '').split(';')[0];
+    let profile = { email: 'gina@else.test', email_verified: true };
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const u = String(input instanceof Request ? input.url : input);
+      if (u === 'https://oauth2.googleapis.com/token') return new Response(JSON.stringify({ access_token: 'at' }), { status: 200 });
+      if (u === 'https://openidconnect.googleapis.com/v1/userinfo') return new Response(JSON.stringify(profile), { status: 200 });
+      return new Response('unexpected', { status: 500 });
+    }) as typeof fetch;
+    const callback = (s = state, cookie = stateCookie) => call(`/api/auth/google/callback?code=c&state=${s}`, {}, cookie);
+    const errorOf = (res: Response) => new URL(res.headers.get('location')!, base).searchParams.get('error');
+
+    assert.match(errorOf(await callback('wrong')) || '', /kedaluwarsa/);
+    // Private and not invited.
+    assert.match(errorOf(await callback()) || '', /undangan/);
+    // Invited (pending) user: Google proves the address and activates the account.
+    const gInv = (await (await post('/api/admin/users', { email: 'gina@else.test', invite: true }, adminCookie)).json()) as { user: { id: string } };
+    const gOk = await callback();
+    assert.equal(gOk.status, 302);
+    assert.equal(gOk.headers.get('location'), '/');
+    const gCookie = gOk.headers.getSetCookie().find((c) => c.startsWith('replay_session='))!.split(';')[0];
+    assert.equal(((await (await call('/api/auth/me', {}, gCookie)).json()) as { user: { id: string; status: string } }).user.id, gInv.user.id);
+    // Unverified Google email is refused; public mode creates new accounts (still subject to the allowlist).
+    profile = { email: 'new@team.test', email_verified: false };
+    assert.match(errorOf(await callback()) || '', /terverifikasi/);
+    await setMode('public');
+    profile = { email: 'new@else.test', email_verified: true };
+    assert.match(errorOf(await callback()) || '', /izin pendaftaran/);
+    profile = { email: 'new@team.test', email_verified: true };
+    assert.equal((await callback()).headers.get('location'), '/');
+    const row = sqlite.prepare("SELECT role, status, email_verified_at FROM users WHERE email = 'new@team.test'").get() as { role: string; status: string; email_verified_at: string | null };
+    assert.equal(row.role, 'user');
+    assert.equal(row.status, 'active');
+    assert.ok(row.email_verified_at);
+
+    // Without Google credentials the routes are off.
+    const off = await appWorker.fetch(new Request(`${base}/api/auth/google/start`), { ...env, GOOGLE_CLIENT_ID: undefined });
+    assert.equal(off.status, 404);
+  } finally {
+    globalThis.fetch = realFetch;
+    sqlite.close();
+  }
+});
+
+test('legacy registration_mode values keep their behaviour', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const { getRegistrationMode } = await import('../workers/lib/auth.ts');
+    const set = (v: string) => sqlite.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('registration_mode', ?, 'x') ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(v);
+    set('open');
+    assert.equal(await getRegistrationMode(env.DB), 'public');
+    set('closed');
+    assert.equal(await getRegistrationMode(env.DB), 'private');
+    set('allowlist');
+    assert.equal(await getRegistrationMode(env.DB), 'private');
+    sqlite.prepare("INSERT INTO email_allowlist (id, pattern, note, created_by, created_at) VALUES ('a', '@team.test', '', NULL, 'x')").run();
+    assert.equal(await getRegistrationMode(env.DB), 'public');
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('Resend mailer posts to the Resend API and surfaces failures', async () => {
+  const { createResendMailer, withMailerFromEnv } = await import('../workers/lib/mailer.ts');
+  const calls: { url: string; init: RequestInit }[] = [];
+  let status = 200;
+  const mailer = createResendMailer('re_key', 'Acme <noreply@acme.test>', (async (url: string, init: RequestInit) => {
+    calls.push({ url, init });
+    return new Response('{"id":"1"}', { status });
+  }) as unknown as typeof fetch);
+  await mailer.send({ to: 'a@b.test', subject: 'S', text: 'T', html: '<p>T</p>' });
+  assert.equal(calls[0].url, 'https://api.resend.com/emails');
+  assert.equal((calls[0].init.headers as Record<string, string>).Authorization, 'Bearer re_key');
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), { from: 'Acme <noreply@acme.test>', to: ['a@b.test'], subject: 'S', text: 'T', html: '<p>T</p>' });
+  status = 422;
+  const origError = console.error;
+  console.error = () => undefined;
+  try {
+    await assert.rejects(() => mailer.send({ to: 'a@b.test', subject: 'S', text: 'T', html: 'T' }), /Email gagal dikirim/);
+  } finally {
+    console.error = origError;
+  }
+  const { env } = await setupEnv({ RESEND_API_KEY: 're_x' });
+  assert.ok(withMailerFromEnv(env).MAILER);
+  assert.equal(withMailerFromEnv({ ...env, RESEND_API_KEY: undefined }).MAILER, undefined);
 });
