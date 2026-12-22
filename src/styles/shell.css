@@ -1062,7 +1062,7 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
   .is-rail .sb-logo { flex: none; width: 36px; height: 36px; padding: 2px; justify-content: center; }
   .is-rail .sb-logo-label,
   .is-rail .sb-section,
-  .is-rail .sb-divider, .is-rail .sb-link > span, .is-rail .sb-link > small,
+  .is-rail .sb-divider, .is-rail .sb-link > span:not(.icon), .is-rail .sb-link > small,
   .is-rail .sb-folder-text, .is-rail .sb-folder .sb-count,
   .is-rail .sb-folder-more, .is-rail .sb-parent-row, .is-rail .sb-me-text, .is-rail .sb-link > .sb-count { display: none; }
   .is-rail .sb-children { margin: 0; padding: 0; border: 0; }
