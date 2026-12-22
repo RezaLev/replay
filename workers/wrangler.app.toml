@@ -10,11 +10,12 @@ directory = "../dist"
 binding = "ASSETS"
 html_handling = "auto-trailing-slash"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/mcp", "/replay-files/*", "/agent-setup.txt"]
+run_worker_first = ["/api/*", "/mcp", "/replay-files/*", "/agent-setup.txt", "/s/*", "/video/*", "/guide/*"]
 
 [vars]
-# URL Worker publik (replay-share) untuk menghasilkan tautan berbagi (/s/<token>).
-SHARE_PUBLIC_URL = "https://replay-share.spark-mcp-bridge.workers.dev"
+# URL publik untuk tautan berbagi (/s/<token>) dan tautan di email (aktivasi, reset password).
+# replay-app melayani route share sendiri, jadi cukup domain aplikasi.
+SHARE_PUBLIC_URL = "https://replay.zlv.my.id"
 R2_ACCOUNT_ID = "c2e8b285ad8a1e5dd42c047568e85bc4"
 R2_BUCKET_NAME = "replay-recordings"
 # Simpan R2_ACCESS_KEY_ID & R2_SECRET_ACCESS_KEY lewat `wrangler secret put`:

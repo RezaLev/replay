@@ -65,7 +65,7 @@ Pengguna publik    ──▶ replay-share.<subdomain>.workers.dev
 
 1. Buka [workers/wrangler.app.toml](../workers/wrangler.app.toml) dan isi:
    - `database_id` sesuai hasil Langkah 2.
-   - `SHARE_PUBLIC_URL` dengan URL Worker share Anda (mis. `https://replay-share.<subdomain-workers-anda>.workers.dev`).
+   - `SHARE_PUBLIC_URL` dengan URL publik aplikasi (mis. `https://replay-app.<subdomain-workers-anda>.workers.dev` atau custom domain Anda). `replay-app` melayani halaman share (`/s/…`) sendiri, dan URL ini juga dipakai untuk link aktivasi/reset password di email.
    - `R2_ACCOUNT_ID` (Account ID 32 karakter Cloudflare Anda) dan `R2_BUCKET_NAME = "replay-recordings"`.
 2. Buka [workers/wrangler.share.toml](../workers/wrangler.share.toml) dan isi `database_id` yang sama.
 
@@ -117,7 +117,7 @@ Pengguna publik    ──▶ replay-share.<subdomain>.workers.dev
    npx wrangler secret put R2_ACCESS_KEY_ID -c workers/wrangler.app.toml
    npx wrangler secret put R2_SECRET_ACCESS_KEY -c workers/wrangler.app.toml
    ```
-3. Cek kembali URL `replay-share` dari output deploy pertama cocok dengan `SHARE_PUBLIC_URL` di [workers/wrangler.app.toml](../workers/wrangler.app.toml). Jika berbeda, perbarui `SHARE_PUBLIC_URL` lalu jalankan ulang `npx wrangler deploy -c workers/wrangler.app.toml`.
+3. Pastikan `SHARE_PUBLIC_URL` di [workers/wrangler.app.toml](../workers/wrangler.app.toml) sama dengan URL `replay-app`. Worker `replay-share` terpisah bersifat opsional: hanya perlu kalau link share lama yang memakai domainnya masih harus jalan.
 
 ---
 

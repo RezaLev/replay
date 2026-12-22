@@ -13,6 +13,9 @@ const SECURITY_HEADERS: Record<string, string> = {
     "default-src 'self'; script-src 'self'; style-src 'self'; media-src 'self'; img-src 'self' data:; base-uri 'none'; frame-ancestors 'none'",
 };
 
+/** Public share routes. replay-app and the Node server hand these to this worker so one domain serves everything. */
+export const SHARE_ROUTE_RE = /^\/(?:(?:s|api\/shared|video)\/[A-Za-z0-9_-]{43}|guide\/[A-Za-z0-9_-]{43}\/\d{3}\.(?:jpg|webp))$/;
+
 const hits = new Map<string, { count: number; reset: number }>();
 function limited(ip: string, limit: number): boolean {
   const now = Date.now();
@@ -70,7 +73,10 @@ export default {
     const kind = match[1];
     if (kind === 's') {
       if (!env.ASSETS) return new Response('Asset tidak tersedia', { status: 500, headers: SECURITY_HEADERS });
-      const htmlRes = await env.ASSETS.fetch(new Request(new URL('/share.html', request.url), { method: request.method }));
+      let htmlRes = await env.ASSETS.fetch(new Request(new URL('/share.html', request.url), { method: request.method }));
+      // Asset configs with html_handling "auto-trailing-slash" (replay-app) redirect /share.html to /share.
+      const moved = htmlRes.status >= 300 && htmlRes.status < 400 ? htmlRes.headers.get('Location') : null;
+      if (moved) htmlRes = await env.ASSETS.fetch(new Request(new URL(moved, request.url), { method: request.method }));
       const headers = new Headers(htmlRes.headers);
       for (const [k, v] of Object.entries(SECURITY_HEADERS)) headers.set(k, v);
       headers.set('Content-Type', 'text/html; charset=utf-8');

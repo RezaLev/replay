@@ -395,6 +395,32 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     assert.equal(shareVid.status, 206);
     assert.equal(await shareVid.text(), '0123');
 
+    // replay-app serves the same share routes itself (one domain), keeping the share headers.
+    const appShareHtml = await appWorker.fetch(new Request(`https://app.example.workers.dev/s/${token}`), env);
+    assert.equal(appShareHtml.status, 200);
+    assert.match(await appShareHtml.text(), /id="share"/);
+    assert.equal(appShareHtml.headers.get('referrer-policy'), 'no-referrer');
+    const appShareApi = await appWorker.fetch(new Request(`https://app.example.workers.dev/api/shared/${token}`), env);
+    assert.equal(appShareApi.status, 200);
+    const appShareVid = await appWorker.fetch(
+      new Request(`https://app.example.workers.dev/video/${token}`, { headers: { Range: 'bytes=0-3' } }),
+      env,
+    );
+    assert.equal(appShareVid.status, 206);
+    // Asset config with html_handling "auto-trailing-slash" redirects /share.html → /share; the share page follows it.
+    const redirectingAssets: Fetcher = {
+      async fetch(input: Request | string | URL) {
+        const req = input instanceof Request ? input : new Request(input);
+        const p = new URL(req.url).pathname;
+        if (p === '/share.html') return new Response(null, { status: 307, headers: { Location: '/share' } });
+        if (p === '/share') return new Response('<!doctype html><div id="share"></div>', { status: 200, headers: { 'Content-Type': 'text/html' } });
+        return new Response('nope', { status: 404 });
+      },
+    };
+    const redirected = await appWorker.fetch(new Request(`https://app.example.workers.dev/s/${token}`), { ...env, ASSETS: redirectingAssets });
+    assert.equal(redirected.status, 200);
+    assert.match(await redirected.text(), /id="share"/);
+
     // 5b. Guide: stored guide.json + only valid, referenced JPEGs; share exposes guide
     const guideRes = await appWorker.fetch(
       new Request(`https://app.example.workers.dev/replay-files/${initJson.projectId}/${initJson.runId}/guide.json`, {

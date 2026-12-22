@@ -3,7 +3,7 @@ import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { Readable } from 'node:stream';
 import appWorker from '../workers/app.ts';
-import shareWorker from '../workers/share.ts';
+import shareWorker, { SHARE_ROUTE_RE } from '../workers/share.ts';
 import type { Fetcher, WorkerEnv } from '../workers/env.d.ts';
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -25,7 +25,6 @@ const CONTENT_TYPES: Record<string, string> = {
   '.zip': 'application/zip',
 };
 
-const SHARE_ROUTE_RE = /^\/(?:(?:s|api\/shared|video)\/[A-Za-z0-9_-]{43}|guide\/[A-Za-z0-9_-]{43}\/\d{3}\.(?:jpg|webp))$/;
 
 export function createStaticAssetFetcher(distDir: string): Fetcher {
   const root = path.resolve(distDir);
