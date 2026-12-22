@@ -2,6 +2,8 @@ name = "replay-app"
 main = "app.ts"
 compatibility_date = "2026-12-16"
 workers_dev = true
+# Custom domain (zone zlv.my.id ada di akun Cloudflare yang sama). Wrangler membuat/mempertahankannya saat deploy.
+routes = [{ pattern = "replay.zlv.my.id", custom_domain = true }]
 
 [assets]
 directory = "../dist"
