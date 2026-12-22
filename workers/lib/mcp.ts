@@ -379,7 +379,10 @@ async function handleMessage(msg: unknown, cred: AuthCredential, env: WorkerEnv,
       if (!name || !TOOLS.some((t) => t.name === name)) return rpcErr(id, -32602, `Tool tidak dikenal: ${name}`);
       try {
         const result = await callTool(name, args || {}, cred, env, baseUrl);
-        return ok(id, { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result });
+        const content = [{ type: 'text', text: JSON.stringify(result) }];
+        // MCP requires structuredContent to be a JSON object; list results (arrays) are sent as text only.
+        const isObject = result !== null && typeof result === 'object' && !Array.isArray(result);
+        return ok(id, isObject ? { content, structuredContent: result } : { content });
       } catch (e) {
         return ok(id, { content: [{ type: 'text', text: e instanceof Error ? e.message : 'Gagal.' }], isError: true });
       }

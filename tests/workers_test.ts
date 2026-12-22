@@ -273,6 +273,20 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
       env,
     );
     const initJson = JSON.parse(((await initMcp.json()) as { result: { content: { text: string }[] } }).result.content[0].text);
+
+    // structuredContent must be a JSON object (MCP spec); list results are text-only.
+    const listMcp = await appWorker.fetch(
+      new Request('https://app.example.workers.dev/mcp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rwKey.key}` },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 9, method: 'tools/call', params: { name: 'list_projects', arguments: {} } }),
+      }),
+      env,
+    );
+    const listResult = ((await listMcp.json()) as { result: { content: { text: string }[]; structuredContent?: unknown } }).result;
+    assert.ok(Array.isArray(JSON.parse(listResult.content[0].text)));
+    assert.equal(listResult.structuredContent, undefined);
+    assert.equal(typeof initJson, 'object');
     assert.ok(initJson.uploadUrl.startsWith('https://app.example.workers.dev/api/replay/upload/'));
 
     const payload = new TextEncoder().encode('0123456789WEBM');
