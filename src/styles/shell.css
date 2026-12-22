@@ -535,6 +535,7 @@ dialog .dialog-foot {
   min-width: 0;
   height: 100vh;
   margin: 0;
+  position: relative; /* contain absolute .sr-only children, else they stretch the document */
   overflow: auto;
   display: flex;
   flex-direction: column;
