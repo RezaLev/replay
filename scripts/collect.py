@@ -107,6 +107,30 @@ def write_guide(folder, guide, images):
 
 USER_AGENT = 'replay-collect/1.0'
 
+def kit_version(path=None):
+    """Version of the installed kit (skills/replay/VERSION next to scripts/), None when run from the repo."""
+    path = Path(path) if path else Path(__file__).resolve().parents[1] / 'VERSION'
+    try: return path.read_text(encoding='utf-8').strip()[:64] or None
+    except OSError: return None
+
+_KIT_WARNED = set()
+
+def warn_old_kit(server_version, base_url, local=None, out=None):
+    """Print (once per server version) an Indonesian notice when the server ships a newer kit than this one.
+    Only informative: never raises, never stops the upload. Returns True when a notice was printed."""
+    local = kit_version() if local is None else local
+    if not isinstance(server_version, str) or not server_version.strip() or not local or server_version.strip() == local: return False
+    if server_version in _KIT_WARNED: return False
+    _KIT_WARNED.add(server_version)
+    base = base_url.rstrip('/')
+    print(f'Replay: kit agen Anda sudah usang (versi {local}, server {server_version.strip()[:64]}). '
+          f'Perbarui agar panduan & unggahan memakai versi terbaru:\n'
+          f'  curl -fsSL "{base}/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip && rm -rf /tmp/replay-agent-kit '
+          f'&& unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit\n'
+          f'  lalu salin ulang /tmp/replay-agent-kit/skills/replay/ ke folder skill agen (lihat {base}/agent-setup.txt).',
+          file=out or sys.stderr)
+    return True
+
 def new_batch_id(env=os.environ):
     """Batch id: in GitHub Actions the workflow run (+attempt), so every collect() call in one run (matrix
     shards, several specs) lands in one batch; elsewhere a fresh uuid per collect() call."""
@@ -137,6 +161,8 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
     req = urllib.request.Request(f'{base}/api/replay/upload/init', data=init_body, headers=headers, method='POST')
     with urllib.request.urlopen(req, timeout=30) as resp:
         init_res = json.loads(resp.read().decode())
+    try: warn_old_kit(init_res.get('kitVersion'), base)
+    except Exception: pass  # the notice is a courtesy; it must never break an upload
     if video_path and init_res.get('uploadUrl'):
         put_headers = {'Content-Type': init_res.get('contentType') or ('video/mp4' if ext == 'mp4' else 'video/webm'), 'User-Agent': USER_AGENT}
         put_req = urllib.request.Request(init_res['uploadUrl'], data=video_path.read_bytes(), headers=put_headers, method='PUT')

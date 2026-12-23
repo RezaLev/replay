@@ -48,7 +48,7 @@ test('finder: opsi Log membuka riwayat pengujian dari tab Skema dan menu ⋯ rek
   });
 
   await test.step('Tab Rekaman → menu ⋯ kartu B → Log → "Dites 1 kali"', async () => {
-    await page.getByRole('tab', { name: /^Rekaman/ }).click();
+    await page.getByRole('tab', { name: 'Rekaman', exact: true }).click();
     await page.getByRole('button', { name: `Kelola rekaman ${titleB}`, exact: true }).click();
     await page.getByRole('menuitem', { name: `Log pengujian ${titleB}`, exact: true }).click();
     await expect(dialog).toBeVisible();
@@ -84,7 +84,7 @@ test('finder: pengguna dengan akses baca juga bisa membuka Log (tanpa menu ⋯)'
   await test.step('Login sebagai user baru dan buka tab Rekaman folder yang dibagikan', async () => {
     await login(page, viewer.email, viewer.password);
     await page.goto(`/folders/${rec.projectId}`);
-    await page.getByRole('tab', { name: /Rekaman/ }).click();
+    await page.getByRole('tab', { name: 'Rekaman', exact: true }).click();
   });
 
   await test.step('Tombol Log tersedia walau tanpa menu ⋯ dan membuka riwayat', async () => {

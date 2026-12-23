@@ -17,6 +17,7 @@ import {
   type GuideUpload,
 } from '../../shared/guide.ts';
 import { normalizeRunStatus } from '../../shared/status.ts';
+import { KIT_VERSION } from '../../shared/kitVersion.ts';
 import { HISTORY_LIMIT, toAttempt, type RunHistory } from '../../shared/history.ts';
 import { INVALID_BATCH_MESSAGE, parseBatch } from '../../shared/batch.ts';
 import { assertShareInviteAllowed, cleanEmailInput, insertInvitedUser, rateLimited, sendInviteEmail, type AuthMailEnv } from './auth.ts';
@@ -1271,6 +1272,8 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
     expiresAt: new Date(expiresAt).toISOString(),
     projectId,
     runId,
+    // Version of the agent kit this server ships (collect.py / agents warn when theirs is older).
+    kitVersion: KIT_VERSION,
   };
 }
 

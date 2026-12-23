@@ -52,6 +52,18 @@ python3 "<skill-dir>/scripts/collect.py" /path/ke/report.json /path/ke/repo "Jud
 
 `collect.py` mengunggah gambar Panduan lewat URL presigned (`guideUploadUrls`) lalu mencetak `Replay: terunggah -> <url>`. Setelah itu tetap lakukan verifikasi di bagian 3.
 
+### Versi kit & cara memperbarui
+File `<skill-dir>/VERSION` berisi versi kit ini (hash isi kit). Server mengembalikan versi kit terbarunya sebagai `kitVersion` di respons `upload/init` dan di hasil MCP `request_upload` (juga `GET <REPLAY_URL>/api/replay/kit-version`, tanpa login). Bila berbeda, `collect.py` mencetak `Replay: kit agen Anda sudah usang …` beserta perintah unduh; unggahan tetap jalan. Agent yang mengunggah lewat MCP membandingkan `kitVersion` dengan isi `VERSION` sendiri. Bila usang, beri tahu pengguna lalu (dengan persetujuannya) perbarui kit:
+
+```sh
+curl -fsSL "$REPLAY_URL/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip
+rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit
+rm -rf "<skill-dir>" && cp -R /tmp/replay-agent-kit/skills/replay "<skill-dir>"   # <skill-dir> = folder skill ini
+rm -rf /tmp/replay-agent-kit /tmp/replay-agent-kit.zip
+```
+
+Salin seluruh folder `skills/replay/` (termasuk `VERSION`), jangan hanya satu script: script-script itu saling bergantung.
+
 ### Punya MCP tapi tidak punya `REPLAY_API_KEY`?
 Script butuh API key, MCP tidak memberikannya. Pilihan, urut dari yang terbaik:
 1. Minta pengguna membuat API key (**Profil & pengaturan → API keys**, scope `read,write`) dan menaruhnya di environment, lalu jalankan jalur default.

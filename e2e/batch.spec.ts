@@ -25,7 +25,7 @@ test('batch: rekaman dikelompokkan per pemanggilan tes di tab Batch folder', asy
   const rows = page.getByTestId('batch-row');
 
   await test.step('Buka tab Batch: 3 grup, terbaru di atas, "Tanpa batch" terakhir', async () => {
-    const tab = page.getByRole('tab', { name: /^Batch/ });
+    const tab = page.getByRole('tab', { name: 'Batch', exact: true });
     await expect(tab).toHaveText(/Batch\s*2/);
     await tab.click();
     await expect(tab).toHaveAttribute('aria-selected', 'true');

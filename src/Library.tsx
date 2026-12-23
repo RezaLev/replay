@@ -324,9 +324,9 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
         <PageTitle title={pageTitle} subtitle={pageSub} actions={actions} badge={readOnlyFolder ? <span className="ui-badge ui-badge-muted ui-badge-nodot">Baca-saja</span> : undefined} />
         {selected && tab === 'recordings' && (
           <div className="ui-tabs lib-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={folderView === 'rekaman'} onClick={() => setFolderView('rekaman')}>Rekaman <span className="ui-count">{selected.runs.filter(r => !r.archivedAt).length}</span></button>
+            <button type="button" role="tab" aria-selected={folderView === 'rekaman'} onClick={() => setFolderView('rekaman')}>Rekaman <span className="ui-count" aria-hidden="true">{selected.runs.filter(r => !r.archivedAt).length}</span></button>
             <button type="button" role="tab" aria-selected={folderView === 'skema'} onClick={() => setFolderView('skema')}>Skema</button>
-            <button type="button" role="tab" aria-selected={folderView === 'batch'} onClick={() => setFolderView('batch')}>Batch <span className="ui-count">{batches.filter(b => b.batchId).length}</span></button>
+            <button type="button" role="tab" aria-selected={folderView === 'batch'} onClick={() => setFolderView('batch')}>Batch <span className="ui-count" aria-hidden="true">{batches.filter(b => b.batchId).length}</span></button>
           </div>
         )}
         {skemaView && selected ? <Report project={selected} onOpen={onOpen} onLog={run => openLog(selected, run)} /> : batchView && selected ? <Batches project={selected} batches={batches} onOpen={onOpen} /> : <>

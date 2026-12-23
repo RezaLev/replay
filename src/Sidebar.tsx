@@ -76,13 +76,13 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
           type="button"
           title={collapsed ? undefined : hint}
           data-tip={hint}
-          aria-label={`${p.name} ${p.runs.length}`}
+          aria-label={p.name}
           className={`sb-folder${selected?.id === p.id ? ' active' : ''}${sub ? ' has-sub' : ''}`}
           onClick={() => { setDrawerOpen(false); onSelect?.(p); }}
         >
           <span className="sb-dot" aria-hidden="true" style={{ '--dot': folderColor(p.id) } as React.CSSProperties}>{(p.name.trim()[0] || '?').toUpperCase()}</span>
           <span className="sb-folder-text"><span>{p.name}</span>{sub && <small>{sub}</small>}</span>
-          <small className="sb-count">{p.runs.length}</small>
+          <small className="sb-count" aria-hidden="true">{p.runs.length}</small>
         </button>
         {hasMenu && (
           <button
@@ -172,8 +172,8 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
       <hr className="sb-divider" />
       <div className="sb-scroll" onScroll={() => menu && setMenu(null)}>
         <nav className="sb-nav" aria-label="Navigasi utama">
-          <button type="button" aria-label={`Semua rekaman ${totalRuns}`} data-tip="Semua rekaman" className={`sb-link${(homeActive ?? (!selected && !settingsActive && !adminActive && !guideActive)) ? ' active' : ''}`} onClick={() => { close(); onShowAll?.(); }}>
-            <Icon name="library" size={15} /><span>Semua rekaman</span><small className="sb-count">{totalRuns}</small>
+          <button type="button" aria-label="Semua rekaman" data-tip="Semua rekaman" className={`sb-link${(homeActive ?? (!selected && !settingsActive && !adminActive && !guideActive)) ? ' active' : ''}`} onClick={() => { close(); onShowAll?.(); }}>
+            <Icon name="library" size={15} /><span>Semua rekaman</span><small className="sb-count" aria-hidden="true">{totalRuns}</small>
           </button>
         </nav>
         <div className="sb-parent-row">

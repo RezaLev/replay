@@ -35,7 +35,7 @@ async function openShareDialog(page: Page, projectName: string): Promise<void> {
   // Sidebar bisa render ulang saat data folder selesai dimuat dan menutup menu: ulangi sampai dialog terbuka.
   await expect(async () => {
     if (!(await item.isVisible())) {
-      await page.getByRole('button', { name: `${projectName} 1`, exact: true }).hover();
+      await page.getByRole('button', { name: projectName, exact: true }).hover();
       await page.getByRole('button', { name: `Kelola folder ${projectName}` }).click({ timeout: 2000 });
     }
     await item.click({ timeout: 2000 });
@@ -104,9 +104,9 @@ test('undangan: pemilik folder membagikan ke email baru → email registrasi →
 
     await test.step('Folder yang dibagikan ada di sidebar "Dibagikan ke saya" dan rekamannya bisa dibuka', async () => {
       await expect(page.getByText('Dibagikan ke saya')).toBeVisible();
-      await page.getByRole('button', { name: `${projectName} 1`, exact: true }).click();
+      await page.getByRole('button', { name: projectName, exact: true }).click();
       await expect(page).toHaveURL(new RegExp(`/folders/${rec.projectId}$`));
-      await page.getByRole('tab', { name: /^Rekaman/ }).click();
+      await page.getByRole('tab', { name: 'Rekaman', exact: true }).click();
       await page.getByText(title).first().click();
       await expect(page).toHaveURL(new RegExp(`/recordings/${rec.projectId}/${rec.runId}$`));
       await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();

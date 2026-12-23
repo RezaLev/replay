@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash } from 'node:crypto';
 import { buildReport, cleanSkema } from '../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../shared/report/types.ts';
+import { KIT_VERSION } from '../shared/kitVersion.ts';
 import {
   GUIDE_IMAGE_RE,
   GUIDE_MAX_IMAGE_BYTES,
@@ -658,6 +659,7 @@ export async function initUpload(input: InitUploadInput) {
     expiresAt: new Date(expiresAt).toISOString(),
     projectId,
     runId,
+    kitVersion: KIT_VERSION,
   };
 }
 

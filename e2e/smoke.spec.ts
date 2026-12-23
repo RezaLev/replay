@@ -19,7 +19,7 @@ test('smoke: login admin, library, unggah rekaman, tampilan folder', async ({ pa
 
   await test.step('Buka folder di sidebar', async () => {
     await page.reload();
-    await page.getByRole('button', { name: new RegExp(`^${projectName} 1$`) }).click();
+    await page.getByRole('button', { name: projectName, exact: true }).click();
     await expect(page).toHaveURL(new RegExp(`/folders/${rec.projectId}$`));
     await expect(page.getByRole('heading', { name: projectName })).toBeVisible();
   });
@@ -30,7 +30,7 @@ test('smoke: login admin, library, unggah rekaman, tampilan folder', async ({ pa
   });
 
   await test.step('Pindah ke tab Rekaman dan lihat rekaman yang diunggah', async () => {
-    const rekaman = page.getByRole('tab', { name: /^Rekaman/ });
+    const rekaman = page.getByRole('tab', { name: 'Rekaman', exact: true });
     await expect(rekaman).toHaveText(/Rekaman\s*1/);
     await rekaman.click();
     await expect(rekaman).toHaveAttribute('aria-selected', 'true');

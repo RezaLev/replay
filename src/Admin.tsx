@@ -404,7 +404,7 @@ export default function Admin({ user, onNotify }: AdminProps) {
           >
             <Icon name={TAB_ICONS[t.key]} size={16} />
             {t.label}
-            {t.count !== undefined && <span className="ui-count">{users ? t.count : '–'}</span>}
+            {t.count !== undefined && <span className="ui-count" aria-hidden="true">{users ? t.count : '–'}</span>}
           </button>
         ))}
       </div>

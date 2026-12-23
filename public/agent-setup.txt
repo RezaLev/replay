@@ -23,7 +23,7 @@ rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/repl
 
 Isi zip:
 - `README.md`
-- `skills/replay/SKILL.md`
+- `skills/replay/SKILL.md`, `skills/replay/VERSION` (versi kit)
 - `skills/replay/scripts/run_playwright_replay.mjs`, `collect.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`
 - `mcp/mcp-config.example.json`
 - `ci/github-actions-replay.yml`
@@ -64,6 +64,9 @@ Periksa apakah proyek ini memiliki `playwright.config.ts` / `.js` / `.mjs`:
 - Untuk mengunggah rekaman, jalur default adalah `run_playwright_replay.mjs` / `collect.py` (butuh `REPLAY_URL` + `REPLAY_API_KEY`): otomatis mengisi Timeline, skema, **Panduan** bergambar, waktu mulai, durasi, folder, dan batch. Unggah manual lewat MCP (`request_upload` → PUT video + gambar ke `guideUploads`/`guideUploadUrls` dengan `Content-Type` persis seperti `contentType` yang dikembalikan → `commit_recording`) hanya bila tidak ada trace/script, dengan semua field wajib di `SKILL.md` bagian 2 (`startedAt`, `duration`, `projectPath` yang sama per repo, `batchId`, `guideImages`, `skema`, `guide`, ...). Bila agent hanya punya MCP tanpa API key: minta API key ke pengguna, atau jalankan `collect.py` lokal (ia mencetak `Replay: disimpan -> <folder>` per rekaman) dan unggah file hasilnya lewat MCP (`SKILL.md` 2c).
 - Jika proyek juga memakai AI rule (`AGENTS.md`, `CLAUDE.md`, atau `.cursor/rules/`) dan pengguna setuju, tambahkan isi `/tmp/replay-agent-kit/rules/AGENTS-replay-snippet.md` agar agent otomatis memakai `get_failure_summary` saat tes gagal.
 - Jika pengguna ingin upload otomatis dari GitHub Actions (tanpa AI agent), bantu pasang workflow dari `/tmp/replay-agent-kit/ci/github-actions-replay.yml` dan ingatkan untuk mengisi GitHub Secrets `REPLAY_URL` & `REPLAY_API_KEY`. Panduan lengkap integrasi CI/CD (GitHub Actions, GitLab CI, troubleshooting) ada di `docs/playwright-cicd.md` pada repo dan ringkasnya di halaman `/panduan` pada web Replay.
+
+## Memperbarui kit
+Kit yang terpasang punya versi di `<skill-dir>/VERSION`; server menyebut versi terbarunya sebagai `kitVersion` (respons `upload/init`, hasil MCP `request_upload`, dan `GET <REPLAY_URL>/api/replay/kit-version`). Saat versinya berbeda, `collect.py` mencetak peringatan `Replay: kit agen Anda sudah usang …` (unggahan tetap berjalan). Untuk memperbarui, ulangi Langkah 2 lalu ganti seluruh folder skill dengan `/tmp/replay-agent-kit/skills/replay/` (termasuk `VERSION`). Di CI yang mengunduh kit setiap job, kit selalu terbaru.
 
 ## Langkah 5 — Verifikasi & Laporkan
 1. Panggil MCP tool `list_projects` dan `get_storage_stats` untuk memastikan autentikasi + koneksi ke `<REPLAY_URL>/mcp` berhasil.

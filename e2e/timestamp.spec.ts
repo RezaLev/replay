@@ -20,7 +20,7 @@ test('timestamp running: waktu mulai tampil di Library dan header Player (WIB)',
   await test.step('Login lalu buka tab Rekaman di folder', async () => {
     await login(page);
     await page.goto(`/folders/${today.projectId}`);
-    await page.getByRole('tab', { name: /^Rekaman/ }).click();
+    await page.getByRole('tab', { name: 'Rekaman', exact: true }).click();
   });
 
   const card = (title: string) => page.locator('.lib-card').filter({ has: page.getByRole('button', { name: `Buka rekaman ${title}` }) });

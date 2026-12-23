@@ -23,6 +23,7 @@ import {
   type InitUploadInput,
 } from './scripts/recordings.ts';
 import { exportReport, isFormat } from './shared/report/format.ts';
+import { KIT_VERSION } from './shared/kitVersion.ts';
 import { guideImageType } from './shared/guide.ts';
 import { handleMcp } from './scripts/mcp.ts';
 import { errStatus, type ApiScope, type AuthCredential } from './scripts/types.ts';
@@ -327,6 +328,10 @@ function replayApi() {
           if (!cred) return;
           replyJson(res, 200, await storageStats());
           return;
+        }
+        if (url.pathname === '/api/replay/kit-version') {
+          if (req.method !== 'GET') return replyJson(res, 405, { error: 'Metode tidak didukung.' });
+          return replyJson(res, 200, { kitVersion: KIT_VERSION, download: `${requestBaseUrl(req)}/replay-agent-kit.zip` });
         }
         if (url.pathname === '/api/replay/upload/init') {
           if (req.method !== 'POST') return replyJson(res, 405, { error: 'Metode tidak didukung.' });

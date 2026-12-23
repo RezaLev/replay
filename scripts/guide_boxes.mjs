@@ -14,7 +14,9 @@
 //       target.hover: pointer action -> the mouse is moved onto the target before the screenshot (:hover styles)
 //     + optional imagesDir: when set, also writes a viewport screenshot of every rendered snapshot
 //       (deviceScaleFactor 2, WebP encoded inside Chromium) to <imagesDir>/<id>.webp; a near-uniform (blank) render is skipped
-//   stdout: {"boxes":{ id: {x,y,w,h} | null }, "images":{ id: "<imagesDir>/<id>.webp" }}
+//   stdout: {"boxes":{ id: {x,y,w,h} | null }, "images":{ id: "<imagesDir>/<id>.webp" }, "prints":{ id: "<base64>" }}
+//   prints: 64x36 grayscale thumbnail (row-major bytes) of each written image, so the caller can spot two steps whose
+//   pictures are (nearly) the same (e.g. a navigation followed by an action on the unchanged page).
 //   The screenshot is the exact moment of the action, rendered in the same page as the box, so box and image are always aligned.
 // Best effort: always exits 0 with whatever was measured; diagnostics go to stderr.
 import fs from 'node:fs';
@@ -144,12 +146,43 @@ function pageScript() {
   prepare(document);
   for (const e of scrollTop) e.scrollTop = +e.getAttribute('__playwright_scroll_top_');
   for (const e of scrollLeft) e.scrollLeft = +e.getAttribute('__playwright_scroll_left_');
-  return (callId) => {
-    const t = targets.find((x) => x.v === '') || targets.find((x) => x.v === callId) || targets[0];
+  const pick = (callId) => targets.find((x) => x.v === '') || targets.find((x) => x.v === callId) || targets[0];
+  const measure = (callId) => {
+    const t = pick(callId);
     if (!t) return null;
     const r = t.el.getBoundingClientRect();
     return { x: r.left, y: r.top, w: r.width, h: r.height };
   };
+  // Playwright scrolls the target into view before acting, and when an element is "not stable" (e.g. a form still
+  // running its entry animation) its retries force other scroll alignments, scrolling a page that a person would
+  // never scroll. The snapshot records that scroll, so the render would show e.g. a login form pushed to the top.
+  // Undo a recorded scroll of a container of the target whenever the target is still fully visible without it:
+  // the picture then shows the page as a person sees it (and the box is measured in that same layout).
+  const unscroll = (callId) => {
+    const t = pick(callId);
+    if (!t) return false;
+    const root = document.scrollingElement || document.documentElement;
+    const scrollers = [...new Set([...scrollTop, ...scrollLeft])].filter((e) => e.contains(t.el) && (e.scrollTop || e.scrollLeft));
+    scrollers.sort((a, b) => (a.contains(b) ? -1 : b.contains(a) ? 1 : 0)); // outermost first
+    const vw = window.innerWidth, vh = window.innerHeight;
+    const inside = (r, c) => r.width > 0 && r.height > 0 && r.top >= c.top - 0.5 && r.left >= c.left - 0.5 && r.bottom <= c.bottom + 0.5 && r.right <= c.right + 0.5;
+    let changed = false;
+    for (const e of scrollers) {
+      const prev = [e.scrollTop, e.scrollLeft];
+      e.scrollTop = 0; e.scrollLeft = 0;
+      const r = t.el.getBoundingClientRect();
+      const view = { top: 0, left: 0, bottom: vh, right: vw };
+      let ok = inside(r, view);
+      if (ok && e !== root && e !== document.body) {
+        const c = e.getBoundingClientRect();
+        ok = inside(r, { top: Math.max(0, c.top), left: Math.max(0, c.left), bottom: Math.min(vh, c.top + e.clientHeight), right: Math.min(vw, c.left + e.clientWidth) });
+      }
+      if (ok) changed = true;
+      else { e.scrollTop = prev[0]; e.scrollLeft = prev[1]; }
+    }
+    return changed;
+  };
+  return { measure, unscroll };
 }
 
 // ---------- resource lookup (port of SnapshotRenderer.resourceByUrl) ----------
@@ -217,6 +250,24 @@ export async function isBlankPng(encoder, png) {
   }, png.toString('base64'));
 }
 
+export const PRINT_W = 64, PRINT_H = 36;
+
+/** 64x36 grayscale thumbnail of a PNG (Uint8 luma, row-major), base64: a cheap visual fingerprint. */
+export async function pngPrint(encoder, png) {
+  return encoder.evaluate(async ({ b64, w, h }) => {
+    const bin = atob(b64); const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const canvas = new OffscreenCanvas(w, h); const ctx = canvas.getContext('2d');
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    let s = '';
+    for (let i = 0; i < d.length; i += 4) s += String.fromCharCode(Math.round(0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]));
+    return btoa(s);
+  }, { b64: png.toString('base64'), w: PRINT_W, h: PRINT_H });
+}
+
 /** Encode a PNG as WebP inside Chromium (screenshots only support png/jpeg). Returns Buffer or null. */
 async function encodeWebp(encoder, png) {
   const b64 = png.toString('base64');
@@ -240,6 +291,23 @@ async function encodeWebp(encoder, png) {
   return null;
 }
 
+/**
+ * Browser context for rendering one snapshot: the same viewport (snapshot's, else the recorded context's) and the same
+ * layout-affecting emulation (mobile/touch, colour scheme, reduced motion, forced colours) as the page that was recorded,
+ * so media queries, vh units and centring resolve as they did there. Screenshots use deviceScaleFactor 2 for sharpness
+ * (layout is in CSS pixels, so the scale does not move anything).
+ */
+export function renderContextOptions(snap, target, screenshots) {
+  const ctx = (target && typeof target.context === 'object' && target.context) || {};
+  const okVp = (v) => v && Number.isFinite(v.width) && Number.isFinite(v.height) && v.width > 0 && v.height > 0;
+  const vp = okVp(snap?.viewport) ? snap.viewport : okVp(ctx.viewport) ? ctx.viewport : { width: 1280, height: 720 };
+  const opts = { viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: screenshots ? 2 : 1, javaScriptEnabled: true, serviceWorkers: 'block' };
+  if (typeof ctx.isMobile === 'boolean') opts.isMobile = ctx.isMobile;
+  if (typeof ctx.hasTouch === 'boolean') opts.hasTouch = ctx.hasTouch;
+  for (const k of ['colorScheme', 'reducedMotion', 'forcedColors']) if (typeof ctx[k] === 'string') opts[k] = ctx[k];
+  return opts;
+}
+
 async function measure(browser, job, target, resources, encoder) {
   const snaps = job.frames[target.frameId];
   const snap = snaps?.[target.index];
@@ -247,8 +315,7 @@ async function measure(browser, job, target, resources, encoder) {
   const html = renderSnapshotHtml(snaps, target.index);
   let pageUrl = 'http://replay.invalid/';
   try { const u = new URL(snap.frameUrl); if (u.protocol === 'http:' || u.protocol === 'https:') { u.hash = ''; pageUrl = u.toString(); } } catch {}
-  const vp = snap.viewport || { width: 1280, height: 720 };
-  const context = await browser.newContext({ viewport: { width: vp.width, height: vp.height }, deviceScaleFactor: encoder ? 2 : 1, javaScriptEnabled: true, serviceWorkers: 'block' });
+  const context = await browser.newContext(renderContextOptions(snap, target, !!encoder));
   try {
     const page = await context.newPage();
     let served = false;
@@ -281,19 +348,29 @@ async function measure(browser, job, target, resources, encoder) {
     // snapshots are frozen DOM: animations would restart from their first keyframe, so measure the natural end state
     await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}' }).catch(() => {});
     await page.evaluate(() => document.fonts?.ready).catch(() => {});
-    const measureFn = await page.evaluateHandle(`(${pageScript.toString()})()`);
+    const api = await page.evaluateHandle(`(${pageScript.toString()})()`);
+    const measureNow = () => api.evaluate((a, id) => a.measure(id), target.callId ?? '');
+    // a scroll the automation made but a person would not need is undone (see unscroll in pageScript)
+    const unscrolled = await api.evaluate((a, id) => a.unscroll(id), target.callId ?? '').catch(() => false);
     // pointer actions: put the mouse where it was (recorded point) / on the target so :hover-only controls
     // (row menus, toolbars; often display:none until hovered) show as they did, then measure the revealed target
     const hoverAt = (x, y) => page.mouse.move(x, y).catch(() => {});
-    if (target.hover && Number.isFinite(target.point?.x) && Number.isFinite(target.point?.y)) await hoverAt(target.point.x, target.point.y);
-    let box = await measureFn.evaluate((fn, id) => fn(id), target.callId ?? '');
+    // (after an unscroll the recorded point no longer matches: the target is visible, so hover its centre below)
+    if (target.hover && !unscrolled && Number.isFinite(target.point?.x) && Number.isFinite(target.point?.y)) await hoverAt(target.point.x, target.point.y);
+    let box = await measureNow();
     if (target.hover && box && (box.w > 0 || box.h > 0)) {
       await hoverAt(box.x + box.w / 2, box.y + box.h / 2);
-      box = (await measureFn.evaluate((fn, id) => fn(id), target.callId ?? '')) || box;
+      box = (await measureNow()) || box;
+      // a hover-only control is measurable only now: retry the unscroll, keeping the pointer on the target
+      if (!unscrolled && (await api.evaluate((a, id) => a.unscroll(id), target.callId ?? '').catch(() => false))) {
+        box = (await measureNow()) || box;
+        await hoverAt(box.x + box.w / 2, box.y + box.h / 2);
+        box = (await measureNow()) || box;
+      }
     }
     const ok = box && (box.w > 0 || box.h > 0);
     const safeId = String(target.id).replace(/[^\w.-]/g, '_');
-    let image = null;
+    let image = null, print = null;
     if (encoder || process.env.GUIDE_BOXES_DEBUG_DIR) {
       // hide the text caret (blinks at a random phase); everything else is the frozen DOM as recorded
       await page.addStyleTag({ content: '*{caret-color:transparent!important}' }).catch(() => {});
@@ -303,11 +380,14 @@ async function measure(browser, job, target, resources, encoder) {
         process.stderr.write(`guide_boxes: ${target.id}: blank render skipped\n`);
       } else if (png && encoder) {
         const webp = await encodeWebp(encoder, png).catch((e) => { process.stderr.write(`guide_boxes: ${target.id}: webp: ${String(e.message).split('\n')[0]}\n`); return null; });
-        if (webp) { image = path.join(job.imagesDir, `${safeId}.webp`); fs.writeFileSync(image, webp); }
+        if (webp) {
+          image = path.join(job.imagesDir, `${safeId}.webp`); fs.writeFileSync(image, webp);
+          print = await pngPrint(encoder, png).catch(() => null);
+        }
       }
     }
     const r = (n) => Math.round(n * 100) / 100;
-    return { box: ok ? { x: r(box.x), y: r(box.y), w: r(box.w), h: r(box.h) } : null, image };
+    return { box: ok ? { x: r(box.x), y: r(box.y), w: r(box.w), h: r(box.h) } : null, image, print };
   } finally {
     await context.close().catch(() => {});
   }
@@ -321,7 +401,7 @@ async function main() {
   const deadline = Date.now() + Number(opt('--deadline-ms', '50000'));
   const job = JSON.parse(fs.readFileSync(jobPath, 'utf8'));
   const resources = (job.resources || []).slice().sort((a, b) => (a.mono || 0) - (b.mono || 0));
-  const boxes = {}, images = {};
+  const boxes = {}, images = {}, prints = {};
   let browser, encoderCtx, encoder = null;
   try {
     browser = await loadChromium(root);
@@ -339,6 +419,7 @@ async function main() {
         const m = await measure(browser, job, t, resources, encoder);
         boxes[t.id] = m.box;
         if (m.image) images[t.id] = m.image;
+        if (m.image && m.print) prints[t.id] = m.print;
       }
       catch (e) { process.stderr.write(`guide_boxes: ${t.id}: ${String(e.message).split('\n')[0]}\n`); }
     }
@@ -347,7 +428,7 @@ async function main() {
   } finally {
     await browser?.close().catch(() => {});
   }
-  process.stdout.write(JSON.stringify({ boxes, images }));
+  process.stdout.write(JSON.stringify({ boxes, images, prints }));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

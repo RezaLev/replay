@@ -1883,3 +1883,52 @@ test('sweepExpiredUploads: deletes orphaned objects of expired sessions, keeps l
     sqlite.close();
   }
 });
+
+test('kit version: public GET /api/replay/kit-version, kitVersion in upload/init (HTTP + MCP), equal to the kit VERSION', async () => {
+  const { KIT_VERSION } = await import('../shared/kitVersion.ts');
+  assert.match(KIT_VERSION, /^[0-9a-f]{12}$/);
+  const { sqlite, env } = await setupEnv();
+  try {
+    const base = 'https://app.example.workers.dev';
+    const pub = await appWorker.fetch(new Request(`${base}/api/replay/kit-version`), env);
+    assert.equal(pub.status, 200);
+    assert.deepEqual(await pub.json(), { kitVersion: KIT_VERSION, download: `${base}/replay-agent-kit.zip` });
+    assert.equal((await appWorker.fetch(new Request(`${base}/api/replay/kit-version`, { method: 'POST' }), env)).status, 405);
+
+    sqlite
+      .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('u-k', 'k@example.com', 'x', 'x', 'user', 'active', ?)")
+      .run(new Date().toISOString());
+    sqlite
+      .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+      .run(createHash('sha256').update('tok-k').digest('hex'), 'u-k', Date.now() + 3600_000);
+    const keyRes = await appWorker.fetch(
+      new Request(`${base}/api/auth/keys`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: 'replay_session=tok-k' },
+        body: JSON.stringify({ name: 'ci', scopes: ['read', 'write'] }),
+      }),
+      env,
+    );
+    const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${((await keyRes.json()) as { key: string }).key}` };
+    const folder = { projectName: 'web', projectPath: '/work/web', hasVideo: false, title: 'kit' };
+    const init = await appWorker.fetch(new Request(`${base}/api/replay/upload/init`, { method: 'POST', headers: auth, body: JSON.stringify(folder) }), env);
+    assert.equal(init.status, 200);
+    assert.equal(((await init.json()) as { kitVersion: string }).kitVersion, KIT_VERSION);
+    const mcp = await appWorker.fetch(
+      new Request(`${base}/mcp`, {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'request_upload', arguments: folder } }),
+      }),
+      env,
+    );
+    const text = ((await mcp.json()) as { result: { content: { text: string }[] } }).result.content[0].text;
+    assert.equal((JSON.parse(text) as { kitVersion: string }).kitVersion, KIT_VERSION);
+  } finally {
+    sqlite.close();
+  }
+  // the zip served at /replay-agent-kit.zip carries the same version (scripts/build_kit.py writes both)
+  const { unzipSync } = await import('fflate');
+  const zip = unzipSync(new Uint8Array(await readFile(path.join(rootDir, 'public', 'replay-agent-kit.zip'))));
+  assert.equal(new TextDecoder().decode(zip['skills/replay/VERSION']).trim(), KIT_VERSION);
+});

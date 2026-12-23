@@ -34,6 +34,7 @@ import {
 } from './lib/storage.ts';
 import { exportReport, isFormat } from '../shared/report/format.ts';
 import { guideImageType } from '../shared/guide.ts';
+import { KIT_VERSION } from '../shared/kitVersion.ts';
 import { errStatus, jsonResponse, readBodyText, type ApiScope } from './lib/types.ts';
 
 interface ProjectActionBody {
@@ -103,6 +104,12 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
 
   const adminHandled = await handleAdminRoutes(request, url, env);
   if (adminHandled !== null) return adminHandled;
+
+  if (pathname === '/api/replay/kit-version') {
+    // Public: lets an agent check whether its copy of replay-agent-kit.zip is current (skills/replay/VERSION).
+    if (request.method !== 'GET') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
+    return jsonResponse({ kitVersion: KIT_VERSION, download: `${requestBaseUrl(request)}/replay-agent-kit.zip` });
+  }
 
   if (pathname === '/api/replay/recordings/action') {
     if (request.method !== 'POST') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);

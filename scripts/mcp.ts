@@ -165,7 +165,7 @@ const TOOLS = [
   {
     name: 'request_upload',
     description:
-      'Langkah 1/3 unggah manual (pakai collect.py bila ada Playwright report: hasilnya lebih lengkap). Kembalikan uploadToken, uploadUrl + contentType (video) dan guideUploads {nama: {url, contentType}} (gambar Panduan; guideUploadUrls = URL yang sama), berlaku 10 menit. ' +
+      'Langkah 1/3 unggah manual (pakai collect.py bila ada Playwright report: hasilnya lebih lengkap). Kembalikan uploadToken, uploadUrl + contentType (video) dan guideUploads {nama: {url, contentType}} (gambar Panduan; guideUploadUrls = URL yang sama), berlaku 10 menit, serta kitVersion (versi kit agen terbaru: bila berbeda dari isi skills/replay/VERSION, beri tahu pengguna untuk memperbarui kit). ' +
       'Isi selalu: title, status, startedAt (ISO), duration (ms), projectName + projectPath (path repo yang SAMA untuk tiap rekaman repo itu — folder diturunkan dari path; tanpa path rekaman masuk folder lain), reportTitle, batchId + batchLabel (satu per pemanggilan tes), hasVideo/videoExt, guideImages (nama file gambar Panduan); sebaiknya juga videoBytes dan guideImageBytes (ukuran file persis). ' +
       'Langkah 2: PUT video ke uploadUrl dan tiap gambar ke guideUploads[nama].url dengan header Content-Type PERSIS sama dengan contentType yang dikembalikan (URL ditandatangani dengan Content-Type; tipe lain → 403), body = file utuh berukuran persis seperti yang dikirim di videoBytes/guideImageBytes (ukuran lain → 403), tanpa header Authorization. Wajib API key scope write.',
     inputSchema: {

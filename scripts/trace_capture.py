@@ -1,5 +1,5 @@
 """Extract bounded, redacted evidence from a Playwright trace without exporting the trace."""
-import json, os, re, shutil, subprocess, tempfile, zipfile
+import base64, json, os, re, shutil, subprocess, tempfile, zipfile
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, quote
 from pathlib import Path
@@ -365,11 +365,12 @@ def _network_resources(z):
                         'frameref':s.get('_frameref'),'sha1':sha,'mime':mime,'size':content.get('size') or 0})
     return out
 
-def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEOUT):
+def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEOUT, prints=None):
     """Render DOM snapshots in headless Chromium (scripts/guide_boxes.mjs): measure each target box and
     screenshot the render (2x WebP, <= GUIDE_MAX_IMAGE).
     frames: frameId -> [raw frame-snapshot dicts]; targets: [{'id','callId','frameId','index'}].
-    Returns ({id: {'x','y','w','h'}}, {id: webp bytes}) — only for rendered targets. Any failure -> ({},{}) (never raises)."""
+    Returns ({id: {'x','y','w','h'}}, {id: webp bytes}) — only for rendered targets. Any failure -> ({},{}) (never raises).
+    `prints` (dict, optional) receives {id: 64x36 grayscale thumbnail bytes} of the rendered images (see _same_picture)."""
     node=shutil.which('node'); script=Path(__file__).with_name('guide_boxes.mjs')
     if not targets or not node or not script.is_file() or not _boxes_enabled(): return {},{}
     try:
@@ -413,9 +414,37 @@ def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEO
                     data=fp.read_bytes()
                 except (OSError,ValueError,TypeError): continue
                 if data[:4]==b'RIFF' and data[8:12]==b'WEBP': imgs[k]=data
+            if prints is not None:
+                for k,b64 in (parsed.get('prints') or {}).items():
+                    try: raw=base64.b64decode(b64) if isinstance(b64,str) else b''
+                    except ValueError: continue
+                    if k in imgs and len(raw)==PRINT_PIXELS: prints[k]=raw
         return out,imgs
     except (OSError,ValueError,KeyError,TypeError,AttributeError,subprocess.SubprocessError,zipfile.BadZipFile):
         return {},{}
+
+PRINT_PIXELS = 64*36  # guide_boxes.mjs PRINT_W x PRINT_H grayscale thumbnail
+# Two thumbnails show "the same picture" when at most this share of their pixels differ by more than PRINT_DELTA
+# (a hover-revealed button or a blinking caret changes a few pixels; a dialog, a new page or typed text far more).
+PRINT_DELTA = 24
+PRINT_MAX_CHANGED = 0.02
+
+def _same_picture(a, b):
+    """True when two guide_boxes.mjs thumbnails are (nearly) identical images."""
+    if not a or not b or len(a)!=len(b): return False
+    changed=sum(1 for x,y in zip(a,b) if abs(x-y)>PRINT_DELTA)
+    return changed <= len(a)*PRINT_MAX_CHANGED
+
+PRINT_FLAT = 0.98  # share of pixels in the background colour above which a picture shows (almost) nothing
+
+def _flat_picture(a):
+    """True when a thumbnail is one background colour except a few pixels: a page still loading (blank + spinner)."""
+    if not a: return False
+    counts=[0]*256
+    for x in a: counts[x]+=1
+    bg=max(range(256),key=counts.__getitem__)
+    near=sum(counts[max(0,bg-8):bg+9])
+    return near >= len(a)*PRINT_FLAT
 
 # A screencast JPEG this small (bytes per pixel) is a near-uniform frame: the page had not painted yet.
 GUIDE_BLANK_BPP = 0.008
@@ -429,6 +458,43 @@ def _blank_frame(z, f):
     w,h=(f[2] or 1280),(f[3] or 720)
     return size < w*h*GUIDE_BLANK_BPP
 
+# context options that change how a page lays out / paints; guide_boxes.mjs renders snapshots with the same ones
+_RENDER_OPTS=('viewport','isMobile','hasTouch','colorScheme','reducedMotion','forcedColors')
+
+def _render_context(opts):
+    """Subset of a trace's context-options the snapshot render must reproduce (viewport, mobile/touch, colour scheme...)."""
+    if not isinstance(opts,dict): return {}
+    out={}
+    for k in _RENDER_OPTS:
+        v=opts.get(k)
+        if k=='viewport':
+            if isinstance(v,dict) and isinstance(v.get('width'),int) and isinstance(v.get('height'),int) and v['width']>0 and v['height']>0:
+                out[k]={'width':v['width'],'height':v['height']}
+        elif k in ('isMobile','hasTouch'):
+            if isinstance(v,bool): out[k]=v
+        elif isinstance(v,str) and v in ('light','dark','no-preference','reduce','active','none'): out[k]=v
+    return out
+
+def _ctx_field(frame_ctx, frame_id):
+    c=frame_ctx.get(frame_id)
+    return {'context':c} if c else {}
+
+def _drop_repeated_nav_images(steps, prints):
+    """A navigation's picture is the loaded page just before the next action; when that next step is on the same page
+    and its own picture is (nearly) the same, the navigation would only repeat it without a highlight: the
+    navigation step keeps its text and loses the image (`_noimg`); so does one pictured while the page was still
+    loading (a blank page with a spinner). A navigation followed by a step on another page,
+    by a step without picture, or by a visibly different picture keeps its image (it is the only view of that page)."""
+    for i,s in enumerate(steps[:-1]):
+        nx=steps[i+1]
+        if s['action']!='goto' or nx['_page']!=s['_page']: continue
+        a,b=str(s['_cid']),str(nx['_cid'])
+        # a navigation pictured while the page still loads (blank + spinner) shows nothing the next step doesn't
+        if s.get('_webp') and nx.get('_webp'): same=_same_picture(prints.get(a),prints.get(b)) or _flat_picture(prints.get(a))
+        elif not s.get('_webp') and not nx.get('_webp'): same=bool(s['ref']) and s['ref']==nx['ref']
+        else: same=False
+        if same: s['_noimg']=True
+
 def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
     """Step-by-step guide: one step per user action with the screencast frame just before it and the target box.
     Failed retry attempts / caught failures are left out, a hover that only leads to the next click is merged into it,
@@ -436,9 +502,9 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
     belongs to (`group`) and whether it happened in the page the video shows (`inVideo`)."""
     nodes=_call_tree(z); tcalls=_test_calls(z,nodes); dropped,final=_dropped_calls(nodes); _NODE_CACHE.clear()
     if vpage is None: vpage=video_page(z)[0]
-    steps=[]; raw_frames={}; snap_at={}
+    steps=[]; raw_frames={}; snap_at={}; frame_ctx={}
     for name in sorted(x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
-        base=None; opts_vp=None; calls={}; logs={}; inputs={}; snaps={}; frames={}; order=[]; ends={}; targets_dom={}; psnaps={}
+        base=None; opts_vp=None; ctx_opts={}; calls={}; logs={}; inputs={}; snaps={}; frames={}; order=[]; ends={}; targets_dom={}; psnaps={}
         for line in z.read(name).splitlines():
             try:j=json.loads(line)
             except ValueError:continue
@@ -447,6 +513,7 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
                 base=j.get('wallTime',0)-j.get('monotonicTime',0)
                 vp=(j.get('options') or {}).get('viewport')
                 if isinstance(vp,dict) and vp.get('width') and vp.get('height'): opts_vp={'w':vp['width'],'h':vp['height']}
+                ctx_opts=_render_context(j.get('options'))
             elif t=='before':
                 action=GUIDE_METHODS.get((j.get('class'),j.get('method')))
                 if action: calls[cid]=(action,j); order.append(cid)
@@ -460,6 +527,7 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
                 sn=j.get('snapshot') or {}; sid=sn.get('callId')
                 if sn.get('isMainFrame',True) and sn.get('frameId') and isinstance(sn.get('html'),list):
                     fl=raw_frames.setdefault(sn['frameId'],[]); fl.append(sn)
+                    if ctx_opts: frame_ctx.setdefault(sn['frameId'],ctx_opts)
                     if sn.get('snapshotName'): snap_at[sn['snapshotName']]=(sn['frameId'],len(fl)-1)
                     if sn.get('phase')=='action': snap_at[('action',sid)]=(sn['frameId'],len(fl)-1)
                     if isinstance(sn.get('timestamp'),(int,float)) and not str(sn.get('frameUrl') or '').startswith('about:'):
@@ -542,15 +610,16 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
             cand=[f for f in s['_fl'] if s['_start']<=f[0]<=hi and not _blank_frame(z,f)]
             if cand: s['ref']=cand[-1][1]
             sn=[x for x in s['_psnaps'] if s['_end']<=x[0]<=hi]
-            if sn: targets.append({'id':str(s['_cid']),'callId':s['_cid'],'frameId':sn[-1][1],'index':sn[-1][2]})
+            if sn: targets.append({'id':str(s['_cid']),'callId':s['_cid'],'frameId':sn[-1][1],'index':sn[-1][2],**_ctx_field(frame_ctx,sn[-1][1])})
             # "Lihat di video" for a navigation lands on the loaded page (the moment pictured), not on the blank start
             at=max(([cand[-1][0]] if cand else [])+([sn[-1][0]] if sn else []),default=None)
             if at is not None: s['waktu']=iso(s['_base']+at)
             continue
         loc=snap_at.get(s['_snap']) or snap_at.get(('action',s['_cid'])) or snap_at.get(f"input@{s['_cid']}")
-        if loc: targets.append({'id':str(s['_cid']),'callId':s['_cid'],'frameId':loc[0],'index':loc[1],**({'hover':True,**({'point':s['point']} if s['point'] else {})} if s['action'] in _POINTER_ACTIONS else {})})
+        if loc: targets.append({'id':str(s['_cid']),'callId':s['_cid'],'frameId':loc[0],'index':loc[1],**_ctx_field(frame_ctx,loc[0]),**({'hover':True,**({'point':s['point']} if s['point'] else {})} if s['action'] in _POINTER_ACTIONS else {})})
+    prints={}
     if targets:
-        measured,rendered=compute_boxes(z,raw_frames,targets,project_root)
+        measured,rendered=compute_boxes(z,raw_frames,targets,project_root,prints=prints)
         # Box/image consistency rule: when the step image is the rendered snapshot, the box MUST come from that same
         # render (the recorded box may be from another scroll position/moment than the render); the recorded box and
         # point are kept only when the image is a screencast frame, or when the render found no target element.
@@ -559,7 +628,9 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
             if cid in rendered:
                 s['_webp']=rendered[cid]
                 t=next(t for t in targets if str(t['callId'])==cid); vp=raw_frames[t['frameId']][t['index']].get('viewport')
-                # the image covers the render's viewport (what guide_boxes.mjs used: snapshot viewport, else 1280x720)
+                # the image covers the render's viewport (what guide_boxes.mjs used: snapshot viewport, else the
+                # context's viewport, else 1280x720)
+                if not (isinstance(vp,dict) and vp.get('width') and vp.get('height')): vp=(t.get('context') or {}).get('viewport')
                 s['viewport']={'w':vp['width'],'h':vp['height']} if isinstance(vp,dict) and vp.get('width') and vp.get('height') else {'w':1280,'h':720}
             if s['action']=='goto': continue
             b=measured.get(cid)
@@ -567,10 +638,12 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
                 s['box']=b
                 if s['action'] in _POINTER_ACTIONS and (s['point'] is None or cid in rendered): s['point']={'x':round(b['x']+b['w']/2,2),'y':round(b['y']+b['h']/2,2)}
     _NODE_CACHE.clear()
+    _drop_repeated_nav_images(steps,prints)
     out=[]; images={}
     for n,s in enumerate(steps,1):
         name=None
-        if s.get('_webp'):
+        if s.get('_noimg'): pass
+        elif s.get('_webp'):
             name=f'{n:03d}.webp'; images[name]=s['_webp']
         elif s['ref']:
             try:
