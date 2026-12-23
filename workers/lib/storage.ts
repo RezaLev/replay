@@ -1751,6 +1751,8 @@ export async function publicProjectInfo(db: D1Database, projectId: string, proje
       duration: r.duration === null || r.duration === undefined ? null : Number(r.duration),
       hasVideo: Boolean(r.video_ext),
       eventCount: Number(r.event_count || 0),
+      ...(r.batch_id ? { batchId: r.batch_id } : {}),
+      ...(r.batch_label ? { batchLabel: r.batch_label } : {}),
     })),
   };
 }

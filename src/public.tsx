@@ -8,6 +8,8 @@ import './styles/auth.css';
 import './public.css';
 import Player from './Player.tsx';
 import Report, { ExportMenu } from './Report.tsx';
+import Batches from './Batches.tsx';
+import { groupBatches } from '../shared/batch.ts';
 import RecordingsPanel from './RecordingsPanel.tsx';
 import { PageTitle } from './TopBar.tsx';
 import { playerHeading } from './utils.tsx';
@@ -17,7 +19,8 @@ import type { Project, ReplayEvent, RunSummary } from './types';
 // Read-only viewer of a publicly shared folder. It has its own layout and its own endpoints (/api/public/<token>/...):
 // it never imports the app shell, sidebar, folder/recording management dialogs, settings or admin screens.
 
-interface PublicRun { id: string; title: string; status: string; startedAt: string | null; duration: number | null; hasVideo: boolean; eventCount?: number }
+interface PublicRun { id: string; title: string; status: string; startedAt: string | null; duration: number | null; hasVideo: boolean; eventCount?: number; batchId?: string; batchLabel?: string }
+type PublicTab = 'rekaman' | 'skema' | 'batch';
 interface PublicFolder { name: string; runs: PublicRun[] }
 interface PublicRecording {
   title: string; projectName?: string; status?: string; events?: ReplayEvent[]; annotations?: Record<string, string>; guideNotes?: Record<string, string>;
@@ -46,12 +49,13 @@ function State({ icon = '▶', title, text }: { icon?: string; title: string; te
   return <main className="share-state"><div className="share-card" role="alert"><span className="share-card-icon" aria-hidden="true">{icon}</span><h1>{title}</h1>{text && <p>{text}</p>}</div></main>;
 }
 
-function FolderView({ folder, tab, onTab }: { folder: PublicFolder; tab: 'rekaman' | 'skema'; onTab: (t: 'rekaman' | 'skema') => void }) {
+function FolderView({ folder, tab, onTab }: { folder: PublicFolder; tab: PublicTab; onTab: (t: PublicTab) => void }) {
   // stable references: Report refetches when project.runs changes identity, the panel recomputes when entries do
   const runs = useMemo<RunSummary[]>(() => folder.runs.map(r => ({
     id: r.id, projectId: TOKEN, title: r.title, status: r.status, startedAt: r.startedAt || undefined, duration: r.duration ?? undefined,
-    video: r.hasVideo ? `${API}/video/${r.id}` : null, eventCount: r.eventCount,
+    video: r.hasVideo ? `${API}/video/${r.id}` : null, eventCount: r.eventCount, batchId: r.batchId, batchLabel: r.batchLabel,
   })), [folder]);
+  const batches = useMemo(() => groupBatches(runs), [runs]);
   const project = useMemo<Project>(() => ({ id: TOKEN, name: folder.name, path: '', runs }), [folder.name, runs]);
   const entries = useMemo(() => runs.map(run => ({ project, run })), [project, runs]);
   const open = (_p: Project, run: RunSummary) => go(`${base}/r/${run.id}`);
@@ -59,11 +63,13 @@ function FolderView({ folder, tab, onTab }: { folder: PublicFolder; tab: 'rekama
     <main className="lib-main">
       <PageTitle title={folder.name} subtitle="Folder publik · baca-saja" actions={tab === 'skema' ? <ExportMenu projectId={TOKEN} href={fmt => `${API}/export?format=${fmt}`} /> : undefined} />
       <div className="ui-tabs lib-tabs" role="tablist">
-        <button type="button" role="tab" aria-selected={tab === 'rekaman'} onClick={() => onTab('rekaman')}>Rekaman <span className="ui-count">{runs.length}</span></button>
+        <button type="button" role="tab" aria-selected={tab === 'rekaman'} onClick={() => onTab('rekaman')}>Rekaman <span className="ui-count" aria-hidden="true">{runs.length}</span></button>
         <button type="button" role="tab" aria-selected={tab === 'skema'} onClick={() => onTab('skema')}>Skema</button>
+        <button type="button" role="tab" aria-selected={tab === 'batch'} onClick={() => onTab('batch')}>Batch <span className="ui-count" aria-hidden="true">{batches.filter(b => b.batchId).length}</span></button>
       </div>
       {tab === 'skema'
         ? <Report project={project} onOpen={open} reportUrl={`${API}/report`} />
+        : tab === 'batch' ? <Batches project={project} batches={batches} onOpen={open} />
         : <RecordingsPanel
             entries={entries}
             onOpen={open}
@@ -117,7 +123,7 @@ function PublicApp() {
   const [folder, setFolder] = useState<PublicFolder | null>(null);
   const [error, setError] = useState('');
   const [path, setPath] = useState(location.pathname);
-  const [tab, setTab] = useState<'rekaman' | 'skema'>('rekaman');
+  const [tab, setTab] = useState<PublicTab>('rekaman');
   useEffect(() => {
     const on = () => setPath(location.pathname);
     window.addEventListener('popstate', on);

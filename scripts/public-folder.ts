@@ -117,6 +117,7 @@ export async function handlePublicFolder(req: IncomingMessage, res: ServerRespon
       const found = (await library()).find((p) => p.id === project.id);
       const runs = (found?.runs || []).filter((r) => !r.archivedAt).map((r) => ({
         id: r.id, title: r.title, status: r.status, startedAt: r.startedAt || null, duration: r.duration ?? null, hasVideo: Boolean(r.video), eventCount: r.eventCount || 0,
+        ...(r.batchId ? { batchId: r.batchId } : {}), ...(r.batchLabel ? { batchLabel: r.batchLabel } : {}),
       }));
       json(res, 200, { name: project.name, runs });
       return true;
