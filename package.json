@@ -14,7 +14,7 @@
     "migrate:r2": "node scripts/migrate-to-r2.ts",
     "e2e": "playwright test",
     "e2e:down": "docker compose -f docker-compose.e2e.yml down",
-    "test": "python3 -m unittest discover -s tests -v && node --test tests/workers_test.ts tests/server_test.ts tests/guide_boxes_test.mjs tests/status_test.ts tests/guide_export_test.ts"
+    "test": "python3 -m unittest discover -s tests -v && node --test tests/workers_test.ts tests/server_test.ts tests/guide_boxes_test.mjs tests/status_test.ts tests/guide_export_test.ts tests/datetime_test.ts"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1193.0",

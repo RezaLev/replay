@@ -27,13 +27,14 @@ import {
   type RecordingAction,
 } from './RecordingManage.tsx';
 import { parseRoute, routePath, type AppRoute } from './routes.ts';
-import { playerHeading } from './utils.tsx';
+import { formatDateTimeWib, playerHeading } from './utils.tsx';
 import { useBrandName } from './brand.ts';
 import type { AuthUser, FolderModalTarget, Project, ReplayEvent, RunSummary } from './types';
 
 interface ActiveRecording extends PlayerProps {
   meta?: { projectId: string; runId: string };
   rawTitle?: string;
+  startedAt?: string | null;
 }
 
 const demoRecording: ActiveRecording = {
@@ -174,6 +175,7 @@ function App() {
           title: heading.title,
           subtitle: heading.subtitle || 'Hasil pengujian',
           rawTitle: data.title,
+          startedAt: data.startedAt || null,
           status: data.status,
           demo: false,
           projectPill: proj?.name || '',
@@ -396,6 +398,10 @@ function App() {
     />
   ) : null;
   const headingActions = historyButton || menuActions ? <>{historyButton}{menuActions}</> : null;
+  const startedAt = recording?.demo ? null : recording?.startedAt || playerRun?.startedAt;
+  const startedLabel = startedAt && Number.isFinite(Date.parse(startedAt))
+    ? <span title="Waktu mulai pengujian">Mulai {formatDateTimeWib(startedAt)}</span>
+    : null;
   const statusBadge = recording?.status === 'passed' ? <span className="ui-badge ui-badge-ok">Lulus</span>
     : recording?.status === 'failed' ? <span className="ui-badge ui-badge-bad">Gagal</span>
     : recording?.status === 'skipped' ? <span className="ui-badge ui-badge-muted">Dilewati</span> : null;
@@ -444,6 +450,7 @@ function App() {
                   title={recording.title}
                   badge={statusBadge}
                   subtitle={recording.subtitle}
+                  meta={startedLabel}
                   actions={headingActions}
                 />
                 <Player

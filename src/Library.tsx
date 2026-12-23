@@ -14,7 +14,7 @@ import { PageTitle } from './TopBar.tsx';
 import { pref } from './pref.ts';
 import UiDialog from './UiDialog.tsx';
 import { LIBRARY_SEARCH_ID } from './librarySearch.ts';
-import { formatTime, playerHeading, splitTitle, StatusBadge } from './utils.tsx';
+import { formatDateTimeWib, formatRelDayTimeWib, formatTime, playerHeading, splitTitle, StatusBadge } from './utils.tsx';
 import type { LibraryTab } from './routes.ts';
 import type { Project, RunSummary } from './types';
 
@@ -34,18 +34,6 @@ const longLength = (ms?: number) => {
   const seconds = Math.max(0, Math.round(ms / 1000));
   return seconds < 60 ? `${seconds} detik` : `${Math.floor(seconds / 60)} menit ${String(seconds % 60).padStart(2, '0')} detik`;
 };
-const relDate = (value?: string) => {
-  if (!value || !Number.isFinite(Date.parse(value))) return 'Waktu tidak tersedia';
-  const then = new Date(value), now = new Date();
-  const day = 86400000;
-  const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((start(now) - start(then)) / day);
-  if (days <= 0) return 'Hari ini';
-  if (days === 1) return 'Kemarin';
-  if (days < 7) return `${days} hari lalu`;
-  return date(value);
-};
-
 interface RecordingRowProps {
   run: RunSummary;
   project: Project;
@@ -101,7 +89,7 @@ function RecordingRow({ run, project, showOwner, onOpen, menuOpen, onToggleMenu,
             : null}
         </td>
       )}
-      <td className="lib-col-time" title={date(run.startedAt)}>{relDate(run.startedAt)}</td>
+      <td className="lib-col-time" title={run.startedAt ? formatDateTimeWib(run.startedAt) : undefined}>{formatRelDayTimeWib(run.startedAt)}</td>
       <td className="lib-col-actions" onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); }}>
         {canManage && (
           <RecordingDropdown project={project} run={run} open={menuOpen} onToggle={onToggleMenu} onClose={onCloseMenu} onAction={onAction} />
@@ -140,7 +128,7 @@ function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMe
         <div className="lib-card-meta">
           <span className="lib-card-who">
             {owner && <span className="ui-avatar" title={run.access === 'shared' ? `Dibagikan oleh ${owner}` : owner}>{owner.charAt(0)}</span>}
-            <span className="lib-card-date" title={date(run.startedAt)}>{relDate(run.startedAt)}</span>
+            <span className="lib-card-date" title={run.startedAt ? formatDateTimeWib(run.startedAt) : undefined}>{formatRelDayTimeWib(run.startedAt)}</span>
           </span>
           <span className="lib-card-badges">
             <StatusBadge status={run.status} />

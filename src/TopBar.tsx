@@ -13,10 +13,12 @@ export interface PageTitleProps {
   backLabel?: string;
   /** Smaller title for pages that need vertical room (player). */
   compact?: boolean;
+  /** Compact only: short text after the description that never truncates (e.g. the run's start time). */
+  meta?: ReactNode;
 }
 
 /** Page header at the top of the content area: big title (the page's h1) with a description underneath. */
-export function PageTitle({ title, subtitle, badge, actions, back, backLabel = 'Kembali', compact = false }: PageTitleProps) {
+export function PageTitle({ title, subtitle, badge, actions, back, backLabel = 'Kembali', compact = false, meta }: PageTitleProps) {
   if (compact) {
     const { name, context } = splitTitle(title);
     const desc = [...context, typeof subtitle === 'string' ? subtitle : ''].filter(Boolean).join(' · ');
@@ -29,11 +31,12 @@ export function PageTitle({ title, subtitle, badge, actions, back, backLabel = '
         )}
         <div className="page-head-main">
           <h1 className="page-title" title={title}>{name}</h1>
-          {(badge || desc || (subtitle && typeof subtitle !== 'string')) && (
+          {(badge || desc || meta || (subtitle && typeof subtitle !== 'string')) && (
             <p className="page-sub">
               {badge}
               {desc && <span className="page-sub-text" title={desc}>{desc}</span>}
               {typeof subtitle !== 'string' && subtitle}
+              {meta && <span className="page-sub-meta">{meta}</span>}
             </p>
           )}
         </div>
