@@ -6,6 +6,7 @@ import { cleanGuide, decodeGuideImages, guideImageType, validGuideNote, withGuid
 import { normalizeRunStatus } from '../../shared/status.ts';
 import { HISTORY_LIMIT, toAttempt, type RunHistory } from '../../shared/history.ts';
 import { INVALID_BATCH_MESSAGE, parseBatch } from '../../shared/batch.ts';
+import { assertShareInviteAllowed, cleanEmailInput, insertInvitedUser, rateLimited, sendInviteEmail, type AuthMailEnv } from './auth.ts';
 import {
   httpError,
   randomHex,
@@ -29,7 +30,16 @@ export interface UserShareItem {
   userId: string;
   email: string;
   createdAt: string;
+  /** "pending": the person was invited by email and has not finished registering yet. */
+  status: 'active' | 'pending';
 }
+
+/** Outstanding invitations (pending people with a share from this user) a non-admin may have at once. */
+export const MAX_PENDING_SHARE_INVITES = 20;
+/** Invitation emails per minute a non-admin may trigger from sharing (new invite or resend). */
+const SHARE_INVITES_PER_MINUTE = 10;
+/** Invitation emails per hour one recipient address may receive from non-admin sharing (new invite or resend). */
+export const SHARE_INVITES_PER_RECIPIENT_PER_HOUR = 3;
 
 const ID_RE = /^[a-f0-9]{16}$/;
 const RUN_RE = /^[a-f0-9]{20}$/;
@@ -1430,65 +1440,185 @@ export async function listResourceShares(
   if (runId && !RUN_RE.test(runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
   const { results } = await db
     .prepare(
-      `SELECT us.id, us.shared_with_user_id AS user_id, u.email, us.created_at
+      `SELECT us.id, us.shared_with_user_id AS user_id, u.email, u.status, us.created_at
        FROM user_shares us
        JOIN users u ON u.id = us.shared_with_user_id
-       WHERE us.resource_type = ? AND us.project_id = ? AND us.run_scope = ? AND u.status = 'active'
+       WHERE us.resource_type = ? AND us.project_id = ? AND us.run_scope = ? AND u.status IN ('active', 'pending')
        ORDER BY u.email ASC`,
     )
     .bind(resourceType, projectId, runScope)
-    .all<{ id: string; user_id: string; email: string; created_at: string }>();
-  return results.map((r) => ({ id: r.id, userId: r.user_id, email: r.email, createdAt: r.created_at }));
+    .all<{ id: string; user_id: string; email: string; status: string; created_at: string }>();
+  return results.map((r) => ({
+    id: r.id,
+    userId: r.user_id,
+    email: r.email,
+    createdAt: r.created_at,
+    status: r.status === 'pending' ? 'pending' : 'active',
+  }));
 }
 
-export async function addUserShare(
+/** Checks write access and the run, and returns what the invitation email names. */
+async function shareResource(
   db: D1Database,
   actor: AccessActor,
-  { projectId, runId, email }: { projectId: string; runId?: string; email: string },
-): Promise<UserShareItem> {
-  await assertProjectWriteAccess(db, projectId, actor);
-  const resourceType = runId ? 'recording' : 'folder';
-  const runScope = runId ? runId : '';
-  if (runId) {
-    if (!RUN_RE.test(runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
-    const run = await db
-      .prepare('SELECT id FROM runs WHERE project_id = ? AND id = ? AND deleted_at IS NULL')
-      .bind(projectId, runId)
-      .first<{ id: string }>();
-    if (!run) throw httpError(404, 'Rekaman tidak ditemukan.');
-  }
+  projectId: string,
+  runId: string | undefined,
+): Promise<{ resourceType: 'folder' | 'recording'; runScope: string; shared: { kind: 'folder' | 'rekaman'; name: string } }> {
+  const project = await assertProjectWriteAccess(db, projectId, actor);
+  if (!runId) return { resourceType: 'folder', runScope: '', shared: { kind: 'folder', name: project.name } };
+  if (!RUN_RE.test(runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
+  const run = await db
+    .prepare('SELECT id, title FROM runs WHERE project_id = ? AND id = ? AND deleted_at IS NULL')
+    .bind(projectId, runId)
+    .first<{ id: string; title: string }>();
+  if (!run) throw httpError(404, 'Rekaman tidak ditemukan.');
+  return { resourceType: 'recording', runScope: runId, shared: { kind: 'rekaman', name: run.title } };
+}
 
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  if (!cleanEmail) throw httpError(400, 'Email penerima wajib diisi.');
-  const target = await db
+async function assertInviteRate(db: D1Database, actor: AccessActor, recipientEmail: string): Promise<void> {
+  if (actor.role === 'admin') return;
+  if (await rateLimited(db, `share-invite:${actor.userId}`, SHARE_INVITES_PER_MINUTE)) {
+    throw httpError(429, 'Terlalu banyak undangan dikirim. Coba lagi sebentar lagi.');
+  }
+  if (await rateLimited(db, `share-invite-to:${recipientEmail}`, SHARE_INVITES_PER_RECIPIENT_PER_HOUR, 3600000)) {
+    throw httpError(429, 'Undangan ke email ini sudah terlalu sering dikirim. Coba lagi dalam satu jam.');
+  }
+}
+
+/** Who sends a share invitation: the access actor plus the email shown as the inviter. */
+export type ShareInviter = AccessActor & { email: string };
+
+/**
+ * Shares a folder (or one recording) with a person by email. An email without an account gets a pending
+ * account and an invitation email naming what was shared (sign-up rules apply unless the actor is an
+ * admin); once they accept, the share is already in place. A pending person is re-invited.
+ */
+export async function addUserShare(
+  env: AuthMailEnv,
+  request: Request,
+  actor: ShareInviter,
+  { projectId, runId, email }: { projectId: string; runId?: string; email: string },
+): Promise<{ item: UserShareItem; invited: boolean }> {
+  const db = env.DB;
+  const { resourceType, runScope, shared } = await shareResource(db, actor, projectId, runId);
+
+  if (!String(email || '').trim()) throw httpError(400, 'Email penerima wajib diisi.');
+  const cleanEmail = cleanEmailInput(email);
+  let target = await db
     .prepare('SELECT id, email, status FROM users WHERE email = ?')
     .bind(cleanEmail)
     .first<{ id: string; email: string; status: string }>();
-  if (!target) throw httpError(404, 'Pengguna dengan email tersebut tidak terdaftar.');
-  if (target.status !== 'active') throw httpError(400, 'Akun pengguna tersebut belum aktif atau sedang diblokir.');
-  if (target.id === actor.userId) throw httpError(400, 'Tidak perlu membagikan ke akun Anda sendiri.');
+  if (target?.id === actor.userId) throw httpError(400, 'Tidak perlu membagikan ke akun Anda sendiri.');
+  if (target && target.status !== 'active' && target.status !== 'pending') {
+    throw httpError(400, 'Akun pengguna tersebut belum aktif atau sedang diblokir.');
+  }
 
-  const existing = await db
-    .prepare(
-      `SELECT id, created_at FROM user_shares
-       WHERE resource_type = ? AND project_id = ? AND run_scope = ? AND shared_with_user_id = ?`,
-    )
-    .bind(resourceType, projectId, runScope, target.id)
-    .first<{ id: string; created_at: string }>();
-  if (existing) {
-    return { id: existing.id, userId: target.id, email: target.email, createdAt: existing.created_at };
+  const existing = target
+    ? await db
+        .prepare(
+          `SELECT id, created_at FROM user_shares
+           WHERE resource_type = ? AND project_id = ? AND run_scope = ? AND shared_with_user_id = ?`,
+        )
+        .bind(resourceType, projectId, runScope, target.id)
+        .first<{ id: string; created_at: string }>()
+    : null;
+  if (target && existing) {
+    const status = target.status === 'pending' ? 'pending' : 'active';
+    return { item: { id: existing.id, userId: target.id, email: target.email, createdAt: existing.created_at, status }, invited: false };
+  }
+
+  // Everything below may send an invitation: check it can go out before anything is stored.
+  const needsInvite = !target || target.status === 'pending';
+  let createdUserId: string | null = null;
+  if (needsInvite) {
+    if (!env.MAILER) throw httpError(503, 'Layanan email belum dikonfigurasi, jadi undangan tidak dapat dikirim. Hubungi administrator.');
+    if (!target) {
+      await assertShareInviteAllowed(db, cleanEmail, actor.role);
+      if (actor.role !== 'admin') {
+        const row = await db
+          .prepare(
+            `SELECT COUNT(DISTINCT us.shared_with_user_id) AS n
+             FROM user_shares us JOIN users u ON u.id = us.shared_with_user_id
+             WHERE us.granted_by_user_id = ? AND u.status = 'pending'`,
+          )
+          .bind(actor.userId)
+          .first<{ n: number | string }>();
+        if (Number(row?.n || 0) >= MAX_PENDING_SHARE_INVITES) {
+          throw httpError(429, `Anda sudah punya ${MAX_PENDING_SHARE_INVITES} undangan yang belum diterima. Batalkan sebagian dulu.`);
+        }
+      }
+    }
+    await assertInviteRate(db, actor, cleanEmail);
+    if (!target) {
+      try {
+        createdUserId = await insertInvitedUser(db, cleanEmail, 'user');
+        target = { id: createdUserId, email: cleanEmail, status: 'pending' };
+      } catch (err) {
+        // A concurrent share to the same new email created the account first: continue as a pending person.
+        const raced = await db
+          .prepare('SELECT id, email, status FROM users WHERE email = ?')
+          .bind(cleanEmail)
+          .first<{ id: string; email: string; status: string }>();
+        if (raced?.status !== 'pending') throw err;
+        target = raced;
+        const sharedAlready = await db
+          .prepare(
+            `SELECT id, created_at FROM user_shares
+             WHERE resource_type = ? AND project_id = ? AND run_scope = ? AND shared_with_user_id = ?`,
+          )
+          .bind(resourceType, projectId, runScope, raced.id)
+          .first<{ id: string; created_at: string }>();
+        if (sharedAlready) {
+          return { item: { id: sharedAlready.id, userId: raced.id, email: raced.email, createdAt: sharedAlready.created_at, status: 'pending' }, invited: false };
+        }
+      }
+    }
   }
 
   const id = randomToken(16);
   const createdAt = new Date().toISOString();
-  await db
+  try {
+    await db
+      .prepare(
+        `INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(id, resourceType, projectId, runScope, target!.id, actor.userId, createdAt)
+      .run();
+    if (needsInvite) await sendInviteEmail(env, request, target!.id, target!.email, actor.email, shared);
+  } catch (err) {
+    // No half-made invitation: drop the share, and the account if this call created it.
+    await db.prepare('DELETE FROM user_shares WHERE id = ?').bind(id).run().catch(() => undefined);
+    if (createdUserId) await db.prepare('DELETE FROM users WHERE id = ?').bind(createdUserId).run().catch(() => undefined);
+    throw err;
+  }
+  return {
+    item: { id, userId: target!.id, email: target!.email, createdAt, status: needsInvite ? 'pending' : 'active' },
+    invited: needsInvite,
+  };
+}
+
+/** Sends the invitation again to a pending person who has this share (a fresh link; the old one stops working). */
+export async function resendShareInvite(
+  env: AuthMailEnv,
+  request: Request,
+  actor: ShareInviter,
+  { projectId, runId, email }: { projectId: string; runId?: string; email: string },
+): Promise<void> {
+  const db = env.DB;
+  const { resourceType, runScope, shared } = await shareResource(db, actor, projectId, runId);
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const target = await db
     .prepare(
-      `INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `SELECT u.id, u.email, u.status FROM user_shares us JOIN users u ON u.id = us.shared_with_user_id
+       WHERE us.resource_type = ? AND us.project_id = ? AND us.run_scope = ? AND u.email = ?`,
     )
-    .bind(id, resourceType, projectId, runScope, target.id, actor.userId, createdAt)
-    .run();
-  return { id, userId: target.id, email: target.email, createdAt };
+    .bind(resourceType, projectId, runScope, cleanEmail)
+    .first<{ id: string; email: string; status: string }>();
+  if (!target) throw httpError(404, 'Akses share tidak ditemukan.');
+  if (target.status !== 'pending') throw httpError(400, 'Pengguna tersebut sudah terdaftar; undangan tidak perlu dikirim ulang.');
+  await assertInviteRate(db, actor, target.email);
+  await sendInviteEmail(env, request, target.id, target.email, actor.email, shared);
 }
 
 export async function removeUserShare(db: D1Database, actor: AccessActor, shareId: string | null): Promise<void> {

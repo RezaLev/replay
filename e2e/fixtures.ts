@@ -43,11 +43,29 @@ export async function createApiKey(
   }
 }
 
+let adminCtx: Promise<APIRequestContext> | null = null;
+/**
+ * Sesi API admin yang dipakai bersama dalam satu worker, supaya kuota login (10/menit/IP) tidak habis
+ * oleh semua spec. Jangan di-dispose.
+ */
+export function adminApi(): Promise<APIRequestContext> {
+  adminCtx ||= apiSession();
+  return adminCtx;
+}
+
 const adminKeyCache = new Map<string, Promise<string>>();
 function cachedKey(email: string, password: string): Promise<string> {
   let p = adminKeyCache.get(email);
   if (!p) {
-    p = createApiKey({ email, password, name: 'e2e-upload' });
+    p =
+      email === ADMIN.email
+        ? adminApi().then(async (ctx) => {
+            const res = await ctx.post('/api/auth/keys', { data: { name: 'e2e-upload', scopes: ['read', 'write', 'share'] } });
+            const body = await res.json();
+            if (!res.ok() || typeof body.key !== 'string') throw new Error(`Buat API key gagal (${res.status()}): ${JSON.stringify(body)}`);
+            return body.key as string;
+          })
+        : createApiKey({ email, password, name: 'e2e-upload' });
     adminKeyCache.set(email, p);
   }
   return p;

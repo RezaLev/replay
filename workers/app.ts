@@ -14,6 +14,7 @@ import {
   initUpload,
   library,
   listResourceShares,
+  resendShareInvite,
   manageRunAction,
   removeUserShare,
   renameProject,
@@ -150,6 +151,26 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
     }
   }
 
+  if (pathname === '/api/replay/shares/resend') {
+    if (request.method !== 'POST') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
+    const auth = await requireAuth(request, env.DB, 'share');
+    if ('response' in auth) return auth.response;
+    if (!originOk(request)) return jsonResponse({ error: 'Asal permintaan tidak diizinkan.' }, 403);
+    const raw = await readBodyText(request, 16384);
+    if (raw === null) return jsonResponse({ error: 'Permintaan terlalu besar.' }, 413);
+    try {
+      const body = JSON.parse(raw || '{}') as { projectId?: string; runId?: string; email?: string };
+      await resendShareInvite(env, request, { ...actorOf(auth.cred.user), email: auth.cred.user.email }, {
+        projectId: body.projectId || '',
+        runId: body.runId || undefined,
+        email: body.email || '',
+      });
+      return jsonResponse({ ok: true });
+    } catch (e) {
+      return jsonResponse({ error: e instanceof SyntaxError ? 'Permintaan tidak valid.' : e instanceof Error ? e.message : 'Gagal mengirim ulang undangan.' }, errStatus(e) || 400);
+    }
+  }
+
   if (pathname === '/api/replay/shares') {
     const auth = await requireAuth(request, env.DB, request.method === 'GET' ? 'read' : 'share');
     if ('response' in auth) return auth.response;
@@ -174,14 +195,12 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
         return jsonResponse({ error: 'Permintaan tidak valid.' }, 400);
       }
       try {
-        return jsonResponse({
-          ok: true,
-          item: await addUserShare(env.DB, actor, {
-            projectId: body.projectId || '',
-            runId: body.runId || undefined,
-            email: body.email || '',
-          }),
+        const added = await addUserShare(env, request, { ...actor, email: auth.cred.user.email }, {
+          projectId: body.projectId || '',
+          runId: body.runId || undefined,
+          email: body.email || '',
         });
+        return jsonResponse({ ok: true, ...added });
       } catch (e) {
         return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal membagikan akses.' }, errStatus(e) || 400);
       }

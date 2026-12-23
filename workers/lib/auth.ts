@@ -68,11 +68,11 @@ const OAUTH_STATE_COOKIE = 'replay_oauth_state';
 export type AuthMailEnv = Pick<WorkerEnv, 'DB' | 'MAILER' | 'SHARE_PUBLIC_URL' | 'APP_NAME' | 'APP_ORG'>;
 
 const rateHits = new Map<string, { count: number; reset: number }>();
-function rateLimitedInMemory(bucketKey: string, maxPerMinute: number): boolean {
+function rateLimitedInMemory(bucketKey: string, maxPerMinute: number, windowMs = 60000): boolean {
   const now = Date.now();
   let hit = rateHits.get(bucketKey);
   if (!hit || now > hit.reset) {
-    hit = { count: 0, reset: now + 60000 };
+    hit = { count: 0, reset: now + windowMs };
     rateHits.set(bucketKey, hit);
   }
   hit.count++;
@@ -83,7 +83,8 @@ function rateLimitedInMemory(bucketKey: string, maxPerMinute: number): boolean {
 // Counted in the database so the limit holds when several server instances share the load
 // (an in-memory counter per instance multiplies the limit). One atomic upsert per attempt.
 // If the database is unavailable, fall back to the per-instance counter rather than locking everyone out.
-export async function rateLimited(db: D1Database, bucketKey: string, maxPerMinute = 10): Promise<boolean> {
+// `maxPerMinute` is the limit per `windowMs` (a minute unless given).
+export async function rateLimited(db: D1Database, bucketKey: string, maxPerMinute = 10, windowMs = 60000): Promise<boolean> {
   const now = Date.now();
   try {
     const row = await db
@@ -94,7 +95,7 @@ export async function rateLimited(db: D1Database, bucketKey: string, maxPerMinut
            reset_at = CASE WHEN auth_rate_limits.reset_at <= ? THEN excluded.reset_at ELSE auth_rate_limits.reset_at END
          RETURNING count`,
       )
-      .bind(bucketKey, now + 60000, now, now)
+      .bind(bucketKey, now + windowMs, now, now)
       .first<{ count: number }>();
     if (Math.random() < 0.01) await db.prepare('DELETE FROM auth_rate_limits WHERE reset_at < ?').bind(now - 3600000).run();
     rateLimitHealth.store = 'db';
@@ -107,7 +108,7 @@ export async function rateLimited(db: D1Database, bucketKey: string, maxPerMinut
       lastRateLimitLog = now;
       console.error(`[rate-limit] database counter unavailable, using in-memory fallback: ${rateLimitHealth.lastError}`);
     }
-    return rateLimitedInMemory(bucketKey, maxPerMinute);
+    return rateLimitedInMemory(bucketKey, maxPerMinute, windowMs);
   }
 }
 
@@ -337,16 +338,21 @@ export async function sendInviteEmail(
   userId: string,
   email: string,
   invitedBy: string,
+  /** Set when the invite comes from sharing a folder or recording: the email names what was shared. */
+  shared?: { kind: 'folder' | 'rekaman'; name: string },
 ): Promise<void> {
   const mailer = requireMailer(env);
   const app = brandFromEnv(env).name;
   const token = await issueAuthToken(env.DB, userId, 'invite', INVITE_TTL_MS);
   const link = `${resolvePublicBaseUrl(request, env)}/login?mode=invite&token=${encodeURIComponent(token)}`;
-  const body = `${invitedBy} mengundang Anda ke ${app}. Klik tombol di bawah ini untuk membuat kata sandi dan mulai memakai akun Anda (tautan berlaku 7 hari):`;
+  const what = shared ? `${shared.kind} "${shared.name.replace(/[\x00-\x1f\x7f]+/g, ' ').trim()}"` : '';
+  const body = shared
+    ? `${invitedBy} membagikan ${what} kepada Anda di ${app}. Klik tombol di bawah ini untuk membuat kata sandi; ${shared.kind} tersebut langsung muncul setelah Anda masuk (tautan berlaku 7 hari):`
+    : `${invitedBy} mengundang Anda ke ${app}. Klik tombol di bawah ini untuk membuat kata sandi dan mulai memakai akun Anda (tautan berlaku 7 hari):`;
   const foot = 'Jika Anda tidak mengenal undangan ini, abaikan email ini.';
   await mailer.send({
     to: email,
-    subject: `Undangan bergabung ke ${app}`,
+    subject: shared ? `${invitedBy} membagikan ${what} di ${app}` : `Undangan bergabung ke ${app}`,
     text: [`Halo ${email},`, '', body, link, '', foot].join('\n'),
     html: authEmailHtml({ title: `Undangan ke ${app}`, email, body, button: 'Terima Undangan', link, foot }),
   });
@@ -404,6 +410,21 @@ async function assertSelfSignupAllowed(db: D1Database, cleanEmail: string): Prom
   const patterns = await allowlistPatterns(db);
   if (patterns.length > 0 && !patterns.some((p) => emailMatchesPattern(cleanEmail, p))) {
     throw httpError(403, 'Email ini tidak terdaftar dalam izin pendaftaran. Hubungi administrator.');
+  }
+}
+
+/**
+ * A non-admin who shares with an email that has no account creates that account (pending), so the same
+ * rules as self sign-up apply: refused while registration is private, or when the allowlist does not match.
+ */
+export async function assertShareInviteAllowed(db: D1Database, cleanEmail: string, actorRole: UserRole): Promise<void> {
+  if (actorRole === 'admin') return;
+  if ((await getRegistrationMode(db)) === 'private') {
+    throw httpError(403, 'Email tersebut belum terdaftar dan pendaftaran hanya lewat undangan administrator. Minta administrator mengundangnya.');
+  }
+  const patterns = await allowlistPatterns(db);
+  if (patterns.length > 0 && !patterns.some((p) => emailMatchesPattern(cleanEmail, p))) {
+    throw httpError(403, 'Email tersebut belum terdaftar dan tidak termasuk izin pendaftaran. Minta administrator mengundangnya.');
   }
 }
 

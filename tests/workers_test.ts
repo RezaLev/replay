@@ -1143,3 +1143,266 @@ test('batches: batchId/batchLabel travel init → commit (HTTP + MCP), are valid
     sqlite.close();
   }
 });
+
+test('sharing with an unregistered email invites them (pending account + share + email), respecting registration rules', async () => {
+  const mails: { to: string; subject: string; text: string }[] = [];
+  let failMail = false;
+  const { sqlite, env } = await setupEnv({
+    APP_NAME: 'Acme QA',
+    SHARE_PUBLIC_URL: 'https://app.example.workers.dev',
+    MAILER: {
+      async send(m) {
+        if (failMail) throw new Error('Email gagal dikirim.');
+        mails.push(m);
+      },
+    },
+  });
+  const base = 'https://app.example.workers.dev';
+  try {
+    const now = new Date().toISOString();
+    const session = (userId: string, email: string, role = 'user', status = 'active') => {
+      sqlite
+        .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', ?, ?, ?)")
+        .run(userId, email, role, status, now);
+      const token = `tok-${userId}`;
+      sqlite
+        .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+        .run(createHash('sha256').update(token).digest('hex'), userId, Date.now() + 3600_000);
+      return `replay_session=${token}`;
+    };
+    const owner = session('u-owner', 'owner@acme.test');
+    const admin = session('u-admin', 'admin@acme.test', 'admin');
+    const P = 'c'.repeat(16);
+    const PA = 'd'.repeat(16);
+    const RUN = '1'.repeat(20);
+    sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, 'Checkout QA', '', 'u-owner', ?)").run(P, now);
+    sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, 'Admin folder', '', 'u-admin', ?)").run(PA, now);
+    sqlite
+      .prepare("INSERT INTO runs (project_id, id, title, status, started_at, duration, created_at) VALUES (?, ?, 'Bayar dengan kartu', 'passed', ?, 1000, ?)")
+      .run(P, RUN, now, now);
+    const setMode = (v: string) =>
+      sqlite.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('registration_mode', ?, 'x') ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(v);
+    const call = (path: string, init: RequestInit = {}, cookie = '', e: WorkerEnv = env) =>
+      appWorker.fetch(
+        new Request(`${base}${path}`, {
+          ...init,
+          headers: { 'Content-Type': 'application/json', Origin: base, ...(cookie ? { Cookie: cookie } : {}), ...(init.headers || {}) },
+        }),
+        e,
+      );
+    const share = async (cookie: string, body: Record<string, unknown>, e: WorkerEnv = env) => {
+      const res = await call('/api/replay/shares', { method: 'POST', body: JSON.stringify(body) }, cookie, e);
+      return { status: res.status, body: (await res.json()) as { error?: string; invited?: boolean; item?: { id: string; email: string; status: string } } };
+    };
+    const list = async (cookie: string, projectId: string, runId = '') => {
+      const res = await call(`/api/replay/shares?projectId=${projectId}${runId ? `&runId=${runId}` : ''}`, {}, cookie);
+      return ((await res.json()) as { items: { email: string; status: string }[] }).items;
+    };
+    const userCount = (email: string) => Number((sqlite.prepare('SELECT COUNT(*) AS n FROM users WHERE email = ?').get(email) as { n: number }).n);
+    const shareCount = () => Number((sqlite.prepare('SELECT COUNT(*) AS n FROM user_shares').get() as { n: number }).n);
+    const linkToken = (text: string) => decodeURIComponent(/token=([^\s&]+)/.exec(text)![1]);
+
+    // Public registration: the owner invites a brand-new email.
+    setMode('public');
+    const added = await share(owner, { projectId: P, email: ' New.Person@Else.test ' });
+    assert.equal(added.status, 200);
+    assert.equal(added.body.invited, true);
+    assert.equal(added.body.item?.status, 'pending');
+    assert.equal(added.body.item?.email, 'new.person@else.test');
+    const newUser = sqlite.prepare("SELECT id, role, status FROM users WHERE email = 'new.person@else.test'").get() as { id: string; role: string; status: string };
+    assert.deepEqual({ role: newUser.role, status: newUser.status }, { role: 'user', status: 'pending' });
+    assert.equal(mails.length, 1);
+    assert.equal(mails[0].to, 'new.person@else.test');
+    assert.equal(mails[0].subject, 'owner@acme.test membagikan folder "Checkout QA" di Acme QA');
+    assert.match(mails[0].text, /owner@acme\.test membagikan folder "Checkout QA" kepada Anda/);
+    assert.match(mails[0].text, /https:\/\/app\.example\.workers\.dev\/login\?mode=invite&token=/);
+    assert.deepEqual((await list(owner, P)).map((i) => [i.email, i.status]), [['new.person@else.test', 'pending']]);
+    // Sharing again with the same pending person changes nothing and sends nothing.
+    const again = await share(owner, { projectId: P, email: 'new.person@else.test' });
+    assert.equal(again.body.invited, false);
+    assert.equal(again.body.item?.id, added.body.item?.id);
+    assert.equal(mails.length, 1);
+
+    // An invalid email is refused.
+    assert.equal((await share(owner, { projectId: P, email: 'not-an-email' })).status, 400);
+
+    // Private registration: a non-admin owner may not create accounts…
+    setMode('private');
+    const denied = await share(owner, { projectId: P, email: 'stranger@else.test' });
+    assert.equal(denied.status, 403);
+    assert.match(denied.body.error || '', /undangan administrator/);
+    assert.equal(userCount('stranger@else.test'), 0);
+    // …but an admin owner may.
+    const byAdmin = await share(admin, { projectId: PA, email: 'stranger@else.test' });
+    assert.equal(byAdmin.status, 200);
+    assert.equal(byAdmin.body.invited, true);
+    assert.match(mails.at(-1)!.text, /admin@acme\.test membagikan folder "Admin folder"/);
+
+    // An already-pending person (invited elsewhere) gets the share and a fresh invite naming this resource.
+    const sharesBefore = shareCount();
+    const toPending = await share(owner, { projectId: P, runId: RUN, email: 'stranger@else.test' });
+    assert.equal(toPending.status, 200);
+    assert.equal(toPending.body.invited, true);
+    assert.equal(shareCount(), sharesBefore + 1);
+    assert.equal(userCount('stranger@else.test'), 1);
+    assert.match(mails.at(-1)!.text, /membagikan rekaman "Bayar dengan kartu"/);
+    assert.deepEqual((await list(owner, P, RUN)).map((i) => [i.email, i.status]), [['stranger@else.test', 'pending']]);
+
+    // Public with an allowlist: only matching emails.
+    setMode('public');
+    sqlite.prepare("INSERT INTO email_allowlist (id, pattern, created_at) VALUES ('al1', '@team.test', ?)").run(now);
+    assert.equal((await share(owner, { projectId: P, email: 'other@else.test' })).status, 403);
+    assert.equal(userCount('other@else.test'), 0);
+    assert.equal((await share(owner, { projectId: P, email: 'mate@team.test' })).status, 200);
+
+    // No mailer: 503 and nothing stored.
+    const before = shareCount();
+    const noMail = await share(owner, { projectId: P, email: 'friend@team.test' }, { ...env, MAILER: undefined });
+    assert.equal(noMail.status, 503);
+    assert.equal(userCount('friend@team.test'), 0);
+    assert.equal(shareCount(), before);
+    // Mailer failure: the new account and its share are rolled back.
+    failMail = true;
+    assert.equal((await share(owner, { projectId: P, email: 'friend@team.test' })).status, 400);
+    assert.equal(userCount('friend@team.test'), 0);
+    assert.equal(shareCount(), before);
+    failMail = false;
+
+    // Blocked accounts still cannot receive shares; active ones are shared without an email.
+    session('u-blocked', 'blocked@team.test', 'user', 'blocked');
+    const blocked = await share(owner, { projectId: P, email: 'blocked@team.test' });
+    assert.equal(blocked.status, 400);
+    assert.equal(blocked.body.error, 'Akun pengguna tersebut belum aktif atau sedang diblokir.');
+    session('u-active', 'active@team.test');
+    const mailsBefore = mails.length;
+    const active = await share(owner, { projectId: P, email: 'active@team.test' });
+    assert.deepEqual([active.body.invited, active.body.item?.status], [false, 'active']);
+    assert.equal(mails.length, mailsBefore);
+
+    // Resend: only for a pending person who has this share, by someone with write access.
+    const resend = (cookie: string, body: Record<string, unknown>) => call('/api/replay/shares/resend', { method: 'POST', body: JSON.stringify(body) }, cookie);
+    const firstToken = linkToken(mails[0].text);
+    assert.equal((await resend(owner, { projectId: P, email: 'new.person@else.test' })).status, 200);
+    assert.equal(mails.at(-1)!.to, 'new.person@else.test');
+    assert.match(mails.at(-1)!.text, /folder "Checkout QA"/);
+    const inviteToken = linkToken(mails.at(-1)!.text);
+    assert.equal((await resend(owner, { projectId: P, email: 'active@team.test' })).status, 400);
+    assert.equal((await resend(owner, { projectId: P, email: 'nobody@team.test' })).status, 404);
+    assert.equal((await resend(admin, { projectId: P, email: 'new.person@else.test' })).status, 403);
+
+    // Accepting the (latest) invite activates the account and the shared folder is already there.
+    assert.equal((await call('/api/auth/accept-invite', { method: 'POST', body: JSON.stringify({ token: firstToken, password: 'newpass123' }) })).status, 400);
+    const accepted = await call('/api/auth/accept-invite', { method: 'POST', body: JSON.stringify({ token: inviteToken, password: 'newpass123' }) });
+    assert.equal(accepted.status, 200);
+    const inviteeCookie = (accepted.headers.get('set-cookie') || '').split(';')[0];
+    const projects = (await (await call('/api/replay/projects', {}, inviteeCookie)).json()) as { id: string; access: string; runs: { id: string }[] }[];
+    assert.deepEqual(projects.map((p) => [p.id, p.access, p.runs.map((r) => r.id)]), [[P, 'shared', [RUN]]]);
+    assert.equal((await list(owner, P)).find((i) => i.email === 'new.person@else.test')?.status, 'active');
+
+    // A non-admin cannot pile up unanswered invitations.
+    for (let i = 0; i < 20; i++) {
+      sqlite.prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', 'user', 'pending', ?)").run(`u-p${i}`, `p${i}@team.test`, now);
+      sqlite
+        .prepare("INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES (?, 'folder', ?, '', ?, 'u-owner', ?)")
+        .run(`sp${i}`, P, `u-p${i}`, now);
+    }
+    const capped = await share(owner, { projectId: P, email: 'one-more@team.test' });
+    assert.equal(capped.status, 429);
+    assert.equal(userCount('one-more@team.test'), 0);
+    sqlite.prepare("DELETE FROM users WHERE id LIKE 'u-p%'").run();
+
+    // Removing a pending share works through the usual DELETE; the pending account stays (it may have other shares).
+    const pendingShare = (await list(owner, P, RUN))[0] as unknown as { id: string };
+    assert.equal((await call(`/api/replay/shares?id=${pendingShare.id}`, { method: 'DELETE' }, owner)).status, 200);
+    assert.deepEqual(await list(owner, P, RUN), []);
+    assert.equal(userCount('stranger@else.test'), 1);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('share invitations: at most 3 emails per recipient per hour for non-admins; a concurrent account creation is absorbed', async () => {
+  const mails: { to: string }[] = [];
+  const { sqlite, env } = await setupEnv({ MAILER: { async send(m) { mails.push(m); } } });
+  const base = 'https://app.example.workers.dev';
+  try {
+    const now = new Date().toISOString();
+    const session = (userId: string, email: string, role = 'user') => {
+      sqlite
+        .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', ?, 'active', ?)")
+        .run(userId, email, role, now);
+      const token = `tok-${userId}`;
+      sqlite
+        .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+        .run(createHash('sha256').update(token).digest('hex'), userId, Date.now() + 3600_000);
+      return `replay_session=${token}`;
+    };
+    const owner = session('u-owner', 'owner@acme.test');
+    const admin = session('u-admin', 'admin@acme.test', 'admin');
+    const P = 'c'.repeat(16);
+    const PA = 'd'.repeat(16);
+    sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, 'Checkout QA', '', 'u-owner', ?)").run(P, now);
+    sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, 'Admin folder', '', 'u-admin', ?)").run(PA, now);
+    sqlite.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('registration_mode', 'public', 'x')").run();
+    const call = (p: string, body: Record<string, unknown>, cookie: string, e: WorkerEnv = env) =>
+      appWorker.fetch(
+        new Request(`${base}${p}`, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', Origin: base, Cookie: cookie } }),
+        e,
+      );
+
+    // New invite + 2 resends = 3 emails to one address; the 4th within the hour is refused.
+    assert.equal((await call('/api/replay/shares', { projectId: P, email: 'target@else.test' }, owner)).status, 200);
+    assert.equal((await call('/api/replay/shares/resend', { projectId: P, email: 'target@else.test' }, owner)).status, 200);
+    assert.equal((await call('/api/replay/shares/resend', { projectId: P, email: 'target@else.test' }, owner)).status, 200);
+    const limited = await call('/api/replay/shares/resend', { projectId: P, email: 'target@else.test' }, owner);
+    assert.equal(limited.status, 429);
+    assert.match(((await limited.json()) as { error: string }).error, /terlalu sering dikirim/);
+    assert.equal(mails.filter((m) => m.to === 'target@else.test').length, 3);
+    // The limit counts per recipient across actors; admins are exempt.
+    const adminShare = await call('/api/replay/shares', { projectId: PA, email: 'target@else.test' }, admin);
+    assert.equal(adminShare.status, 200);
+    assert.equal(mails.filter((m) => m.to === 'target@else.test').length, 4);
+    // Other recipients are unaffected.
+    assert.equal((await call('/api/replay/shares', { projectId: P, email: 'other@else.test' }, owner)).status, 200);
+    const reset = sqlite.prepare("SELECT reset_at FROM auth_rate_limits WHERE key = 'share-invite-to:target@else.test'").get() as { reset_at: number };
+    assert.ok(reset.reset_at - Date.now() > 50 * 60_000, 'recipient window lasts an hour');
+
+    // Race: another request creates the pending account between our lookup and our insert.
+    const raceEmail = 'race@else.test';
+    let armed = true;
+    const realDb = env.DB;
+    const racingDb: D1Database = {
+      ...realDb,
+      prepare(sql: string) {
+        const stmt = realDb.prepare(sql);
+        if (sql !== 'SELECT id, email, status FROM users WHERE email = ?') return stmt;
+        return {
+          ...stmt,
+          bind(...values: unknown[]) {
+            const bound = stmt.bind(...values);
+            if (!armed || values[0] !== raceEmail) return bound;
+            return {
+              ...bound,
+              async first() {
+                armed = false;
+                sqlite
+                  .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('u-race', ?, 'x', 'x', 'user', 'pending', ?)")
+                  .run(raceEmail, now);
+                return null;
+              },
+            } as D1PreparedStatement;
+          },
+        } as D1PreparedStatement;
+      },
+    };
+    const raced = await call('/api/replay/shares', { projectId: P, email: raceEmail }, owner, { ...env, DB: racingDb });
+    assert.equal(armed, false);
+    assert.equal(raced.status, 200);
+    const racedBody = (await raced.json()) as { invited: boolean; item: { userId: string; status: string } };
+    assert.deepEqual([racedBody.invited, racedBody.item.userId, racedBody.item.status], [true, 'u-race', 'pending']);
+    assert.equal(Number((sqlite.prepare('SELECT COUNT(*) AS n FROM users WHERE email = ?').get(raceEmail) as { n: number }).n), 1);
+    assert.equal(mails.at(-1)!.to, raceEmail);
+  } finally {
+    sqlite.close();
+  }
+});

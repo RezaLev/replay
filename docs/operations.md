@@ -92,7 +92,7 @@ Setiap run, `webServer` di `playwright.config.ts` menjalankan `scripts/e2e-serve
 | Mailpit | SMTP `127.0.0.1:1025`, UI/API `http://127.0.0.1:8025` |
 | Admin seed | `admin@e2e.test` / `e2e-Admin-pass-123` |
 
-Helper ada di `e2e/fixtures.ts`: `login(page, email, pw)`, `apiSession()`, `createApiKey()`, `uploadRecording({ projectName, title, status, startedAt, duration, events, batchId, videoPath })` (lewat `upload/init` → PUT → `upload/commit` yang asli), dan `mailpit.latestEmailTo(addr)` / `mailpit.firstLink(msg)`.
+Helper ada di `e2e/fixtures.ts`: `login(page, email, pw)`, `apiSession()`, `adminApi()` (sesi admin bersama per worker; batas login 10/menit/IP berlaku untuk seluruh suite), `createApiKey()`, `uploadRecording({ projectName, title, status, startedAt, duration, events, batchId, videoPath })` (lewat `upload/init` → PUT → `upload/commit` yang asli), dan `mailpit.latestEmailTo(addr)` / `mailpit.firstLink(msg)`.
 
 Report JSON ditulis ke `test-results/report.json`, di folder yang sama dengan video dan trace, sehingga bisa langsung diproses (`REPLAY_URL`/`REPLAY_API_KEY` kosong → disimpan lokal di `recordings/`):
 
