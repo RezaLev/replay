@@ -141,47 +141,75 @@ def _context(method, args, text, has):
     return ''
 
 
+_POSITION = ('first', 'last', 'nth')
+
+
+def _modifier_words(mods):
+    """Words for the .filter()/.first()/.last()/.nth() segments narrowing one locator segment
+    -> (position words, text-filter phrases), e.g. (['pertama'], ["memuat teks 'X'"])."""
+    pos, txt = [], []
+    for method, args in mods:
+        if method == 'first':
+            pos.append('pertama')
+        elif method == 'last':
+            pos.append('terakhir')
+        elif method == 'nth':
+            m = re.fullmatch(r'\s*(-?\d+)\s*', args)
+            if m:
+                n = int(m.group(1))
+                pos.append(f'ke-{n + 1}' if n >= 0 else 'terakhir' if n == -1 else f'ke-{-n} dari akhir')
+        elif method == 'filter':
+            has, hasnot = _opt(args, 'hasText'), _opt(args, 'hasNotText')
+            if has:
+                txt.append(f"memuat teks '{has}'")
+            if hasnot:
+                txt.append(f"tidak memuat teks '{hasnot}'")
+    return pos, txt
+
+
 def describe_locator(loc):
     """Return (text, secret). Names of elements are wrapped in **bold** markers.
     For chained locators the LAST (target) segment is described, with readable context from its ancestors:
-    `getByRole('dialog', {name: 'X'}).getByRole('button', {name: 'Y'})` -> "tombol **Y** di dialog **X**"."""
+    `getByRole('dialog', {name: 'X'}).getByRole('button', {name: 'Y'})` -> "tombol **Y** di dialog **X**".
+    Modifiers narrow the segment they follow: `.first()/.last()/.nth(n)` -> "pertama/terakhir/ke-n",
+    `.filter({ hasText })` on the target -> "yang memuat teks 'X'", on an ancestor -> context ("pada baris **X**")."""
     loc = (loc or '').strip()
     secret = bool(SECRET_EL.search(loc))
-    segs = _segments(loc)
-    parsed = []
-    for method, args in segs:
+    groups = []  # [method, args, text, hasText, [modifier segments]]
+    for method, args in _segments(loc):
+        if method in _POSITION or method == 'filter':
+            if groups:
+                groups[-1][4].append((method, args))
+            continue
         text, has = _describe_one(method, args)
-        parsed.append((method, args, text, has))
-    target = None
-    for k in range(len(parsed) - 1, -1, -1):
-        if parsed[k][2]:
-            target = k
-            break
+        groups.append([method, args, text, has, []])
+    target = next((k for k in range(len(groups) - 1, -1, -1) if groups[k][2]), None)
     if target is None:
         m = re.search(r'\[(?:name|id|data-testid|aria-label|placeholder)=["\']?([^"\'\]]+)', loc)
         if m:
             return f'kolom **{m.group(1)}**', secret
         return (f'elemen **{loc}**' if loc else 'elemen'), secret
-    text = parsed[target][2]
-    # hasText on the target itself or on a following .filter() narrows the target
-    has_self = parsed[target][3] or next((h for mth, _, _, h in parsed[target + 1:] if mth == 'filter' and h), '')
+    method, args, text, has, mods = groups[target]
+    pos, txt = _modifier_words(mods)
     ctx = []
-    if has_self and parsed[target][0] == 'locator' and target > 0:
+    if has and method == 'locator' and target > 0:
         # `.locator('.row', {hasText: X})` as the target (rare) -> describe as the row
-        ctx.append(_context('locator', parsed[target][1], text, has_self))
-    pending_has = ''
+        ctx.append(_context('locator', args, text, has))
+    elif has:
+        txt.insert(0, f"memuat teks '{has}'")
+    words = [text, *pos] + (['yang ' + ' dan '.join(txt)] if txt else [])
     for k in range(target - 1, -1, -1):
-        method, args, t, has = parsed[k]
-        if method == 'filter':
-            pending_has = pending_has or has
-            continue
-        phrase = _context(method, args, t, has or pending_has)
-        pending_has = ''
+        a_method, a_args, a_text, a_has, a_mods = groups[k]
+        a_has = a_has or next((_opt(x, 'hasText') for m_, x in a_mods if m_ == 'filter' and _opt(x, 'hasText')), '')
+        phrase = _context(a_method, a_args, a_text, a_has)
+        a_pos, _ = _modifier_words(a_mods)
+        if phrase and a_pos:
+            phrase = ' '.join([phrase, *a_pos])
         if phrase and phrase not in ctx:
             ctx.append(phrase)
         if len(ctx) >= 2:
             break
-    return ' '.join([text, *ctx]), secret
+    return ' '.join(words + ctx), secret
 
 
 def short_url(url):
@@ -248,7 +276,18 @@ def localize_action(title, params):
     return None
 
 
-def localize_expect(matcher, params, arg=''):
+def source_locator(source_line, matcher):
+    """`expect(<locator>).matcher(...)` on the spec line -> <locator> (used when the trace carries no locator)."""
+    m = re.search(r'expect\((.*)\)\s*\.(?:not\.)?' + re.escape(matcher.replace('not ', '')) + r'\(', source_line or '')
+    return m.group(1).strip() if m else ''
+
+
+def localize_expect(matcher, params, arg='', source=''):
+    params = params or {}
+    if not params.get('locator') and matcher.replace('not ', '') not in ('toHaveURL', 'toHaveTitle'):
+        loc = source_locator(source, matcher)
+        if loc:
+            params = {**params, 'locator': loc}
     text = _expect(matcher, params, arg)
     return text[:1].upper() + text[1:]
 

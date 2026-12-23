@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useDebounced } from './useDebounced.ts';
 import './styles/admin.css';
 import { Icon, type IconName } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
@@ -60,6 +61,7 @@ export default function Admin({ user, onNotify }: AdminProps) {
   const authConfig = useAuthConfig();
   const [addMethod, setAddMethod] = useState<'invite' | 'password'>('invite');
   const [search, setSearch] = useState('');
+  const debouncedSearch = useDebounced(search);
   const [error, setError] = useState('');
 
   const [newEmail, setNewEmail] = useState('');
@@ -337,7 +339,7 @@ export default function Admin({ user, onNotify }: AdminProps) {
     pending: all.filter((u) => u.status === 'pending').length,
     blocked: all.filter((u) => u.status === 'blocked').length,
   };
-  const q = search.trim().toLowerCase();
+  const q = debouncedSearch.trim().toLowerCase();
   const visibleUsers = all.filter(
     (u) =>
       // a typed query searches all users regardless of the active tab

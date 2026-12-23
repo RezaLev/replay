@@ -226,6 +226,18 @@ class LocalizeTest(unittest.TestCase):
                          'Judul **x** terlihat di layar')
         self.assertEqual(localize.matcher_arg("  await expect(page).toHaveURL(/dashboard/)", 'toHaveURL'), '/dashboard/')
 
+    def test_expect_filter_and_source_fallback(self):
+        loc = "getByTestId('item').filter({ hasText: 'My first item' })"
+        self.assertEqual(localize.localize_expect('toBeVisible', {'locator': loc}),
+                         "Elemen **item** yang memuat teks 'My first item' terlihat di layar")
+        self.assertEqual(localize.localize_expect('toHaveCount', {'locator': loc}, '0'),
+                         "Jumlah elemen **item** yang memuat teks 'My first item' adalah 0")
+        self.assertEqual(localize.localize_expect('toBeVisible', {'locator': "getByRole('button').first()"}),
+                         'Tombol pertama terlihat di layar')
+        # no locator in the trace -> read it from the spec line
+        self.assertEqual(localize.localize_expect('toBeVisible', {}, '', "  await expect(page.getByText('No items yet.')).toBeVisible()"),
+                         "Teks 'No items yet.' terlihat di layar")
+
     def test_plain_error(self):
         self.assertEqual(localize.plain_error('Expected: "a"\nReceived: "b"'), 'Diharapkan "a", tetapi yang tampil "b"')
         self.assertIsNone(localize.plain_error(''))
@@ -790,8 +802,18 @@ class LocatorTextTest(unittest.TestCase):
                          'tombol Kirim ulang pada baris a@b.test di dialog Bagikan folder')
         self.assertEqual(self.d("locator('.share-row', { hasText: 'Budi' }).getByRole('button', { name: 'Cabut' })"), 'tombol Cabut pada baris Budi')
         self.assertEqual(self.d("getByRole('row', { name: 'Budi' }).getByRole('checkbox')"), 'kotak centang pada baris Budi')
-        self.assertEqual(self.d("getByText('Bayar dengan kartu').first()"), "teks 'Bayar dengan kartu'")
+        self.assertEqual(self.d("getByText('Bayar dengan kartu').first()"), "teks 'Bayar dengan kartu' pertama")
         self.assertEqual(self.d("getByRole('tab', { name: /^Rekaman/ })"), 'tab Rekaman')
+
+    def test_filter_and_position_modifiers_narrow_their_own_segment(self):
+        self.assertEqual(self.d("getByRole('button', { name: 'Hapus' }).first()"), 'tombol Hapus pertama')
+        self.assertEqual(self.d("getByRole('row').filter({ hasText: 'Budi' })"), "baris yang memuat teks 'Budi'")
+        self.assertEqual(self.d("getByTestId('item').filter({ hasText: 'a' }).filter({ hasNotText: 'b' }).nth(-1)"),
+                         "elemen item terakhir yang memuat teks 'a' dan tidak memuat teks 'b'")
+        # modifiers on an ancestor stay with the ancestor's context, the target keeps its own
+        self.assertEqual(self.d("getByRole('dialog', { name: 'Bagikan folder' }).getByRole('row').filter({ hasText: /Budi/i }).nth(1)"
+                                ".getByRole('button', { name: 'Cabut' }).last()"),
+                         'tombol Cabut terakhir pada baris Budi ke-2 di dialog Bagikan folder')
 
     def test_playwright_titles_use_the_same_rule(self):
         loc = "getByRole('dialog', { name: 'Bagikan folder' }).getByRole('button', { name: 'Bagikan' })"

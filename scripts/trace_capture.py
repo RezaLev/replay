@@ -106,8 +106,8 @@ def scenario(z):
         elif j.get('method')=='expect':
             m=re.match(r'Expect\s+"(.*)"$',j.get('title') or '')
             if m and m.group(1) not in ('toPass','poll'):  # retry wrappers, not expectations
-                matcher=m.group(1); arg=matcher_arg(_source_line(j.get('stack')),matcher)
-                items.append(('e',scrub(localize_expect(matcher,params,arg)),when,cid))
+                matcher=m.group(1); src=_source_line(j.get('stack')); arg=matcher_arg(src,matcher)
+                items.append(('e',scrub(localize_expect(matcher,params,arg,src)),when,cid))
     actions=[{'langkah':t.replace('**',''),'waktu':w,'perkiraan':True,'_cid':c} for k,t,w,c in items if k=='a']
     return {
         'steps': titles or actions,

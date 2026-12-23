@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useDebounced } from './useDebounced.ts';
 import { stamp, sanitize, formatTimeMs, clock, displayJson, Dialog } from './utils.tsx';
 import type { ReplayEvent } from './types';
 import { PageTitle } from './TopBar.tsx';
@@ -77,6 +78,7 @@ export default function Player({
   viewRef.current = view;
   const [tab, setTab] = useState<'network' | 'console'>('network');
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebounced(query);
   const [errorsOnly, setErrorsOnly] = useState(false);
   const [now, setNow] = useState(0);
   const [rate, setRate] = useState<number>(storedRate);
@@ -203,7 +205,7 @@ export default function Player({
   activeRef.current = activeStep;
   const current = tab === 'network' ? network : consoleEntries;
   const errorCount = current.filter(isErrorEvent).length;
-  const visible = current.filter(e => (!errorsOnly || isErrorEvent(e)) && JSON.stringify(e).toLowerCase().includes(query.toLowerCase()));
+  const visible = current.filter(e => (!errorsOnly || isErrorEvent(e)) && JSON.stringify(e).toLowerCase().includes(debouncedQuery.toLowerCase()));
 
   const lastOffset = events.length ? offset(events[events.length - 1]) : 0;
   const total = duration && Number.isFinite(duration) && duration > 0 ? duration : Math.max(lastOffset, 1);
