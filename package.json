@@ -12,6 +12,8 @@
     "preview": "vite preview",
     "share": "node scripts/start-share.ts",
     "migrate:r2": "node scripts/migrate-to-r2.ts",
+    "e2e": "playwright test",
+    "e2e:down": "docker compose -f docker-compose.e2e.yml down",
     "test": "python3 -m unittest discover -s tests -v && node --test tests/workers_test.ts tests/server_test.ts tests/guide_boxes_test.mjs tests/status_test.ts tests/guide_export_test.ts"
   },
   "dependencies": {
@@ -24,6 +26,7 @@
     "react-dom": "^19.2.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@types/node": "^26.6.12",
     "@types/nodemailer": "^8.0.2",
     "@types/pg": "^8.23.1",

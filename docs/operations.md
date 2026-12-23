@@ -70,3 +70,35 @@ Prosedur ini sudah diuji di stack lokal: jumlah baris di database hasil restore 
 - Opsional: `APP_NAME` / `APP_ORG` untuk branding, `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` untuk login Google. Detailnya di [deploy-cloudflare.md](deploy-cloudflare.md#mode-pendaftaran-email-resend-login-google--branding).
 - Mode pendaftaran (Pengguna & akses → Pendaftaran): **Private** kalau akun hanya lewat undangan admin, atau **Public** (sebaiknya dengan allowlist domain) kalau siapa pun boleh mendaftar.
 - Skema database dibuat atau diperbarui otomatis saat aplikasi start (`CREATE TABLE IF NOT EXISTS`), jadi tidak ada langkah migrasi manual.
+
+## 6. E2E lokal
+
+Tes Playwright di `e2e/` berjalan ke stack multi-user (server Node, bukan `npm run dev`). Prasyarat: Docker (OrbStack) menyala, Postgres lokal di `:5432` bisa diakses user `postgres` tanpa sandi, `psql` ada di PATH, dan browser sudah terpasang (`npx playwright install chromium`, sekali saja).
+
+```sh
+npm run e2e                                  # semua spec; stack dibuat otomatis
+npx playwright test e2e/smoke.spec.ts        # satu spec
+REPLAY_RECORD=1 npm run e2e                  # rekam video 1280x720 + trace (konvensi SKILL.md)
+npm run e2e:down                             # matikan container MinIO + Mailpit
+```
+
+Setiap run, `webServer` di `playwright.config.ts` menjalankan `scripts/e2e-server.sh`. Script itu menyalakan `docker-compose.e2e.yml`, mengosongkan bucket dan inbox, men-drop lalu membuat ulang database `replay_e2e`, menjalankan build jika `dist/` belum ada atau sudah usang (paksa dengan `E2E_BUILD=1`), lalu menyalakan server. Setelah itu `e2e/global-setup.ts` mendaftarkan admin lewat `/api/auth/register`; karena ia pengguna pertama, akunnya otomatis menjadi admin.
+
+| Layanan | Alamat |
+| --- | --- |
+| Server Replay | `http://127.0.0.1:3100` (`E2E_PORT`) |
+| Postgres | `postgres://postgres@127.0.0.1:5432/replay_e2e` (`E2E_PG_ADMIN_URL`, `E2E_DB`) |
+| MinIO (S3) | API `127.0.0.1:9100`, console `127.0.0.1:9101`, bucket `replay-e2e`, kredensial `replaye2e` / `replaye2e-secret` |
+| Mailpit | SMTP `127.0.0.1:1025`, UI/API `http://127.0.0.1:8025` |
+| Admin seed | `admin@e2e.test` / `e2e-Admin-pass-123` |
+
+Helper ada di `e2e/fixtures.ts`: `login(page, email, pw)`, `apiSession()`, `createApiKey()`, `uploadRecording({ projectName, title, status, startedAt, duration, events, batchId, videoPath })` (lewat `upload/init` → PUT → `upload/commit` yang asli), dan `mailpit.latestEmailTo(addr)` / `mailpit.firstLink(msg)`.
+
+Report JSON ditulis ke `test-results/report.json`, di folder yang sama dengan video dan trace, sehingga bisa langsung diproses (`REPLAY_URL`/`REPLAY_API_KEY` kosong → disimpan lokal di `recordings/`):
+
+```sh
+REPLAY_RECORD=1 npm run e2e
+python3 scripts/collect.py test-results/report.json "$PWD" "E2E lokal"
+```
+
+`collect.py` hanya membaca video/trace yang berada di bawah folder `report.json`. Jika report ditaruh di tempat lain, arahkan `E2E_OUTPUT_DIR` ke subfolder dari tempat itu.

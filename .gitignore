@@ -1,6 +1,9 @@
 node_modules/
 dist/
 recordings/
+test-results/
+playwright-report/
+blob-report/
 
 .replay-backup/
 
