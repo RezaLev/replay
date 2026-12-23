@@ -1,8 +1,8 @@
 import type { Page } from '@playwright/test';
 import { expect, login, test, uploadRecording } from './fixtures.ts';
 
-// Pemutar video buatan sendiri (src/VideoPlayer.tsx): satu timeline (cari posisi + penanda), satu baris kontrol di bawah
-// video, sorotan terintegrasi, dan layar penuh yang tetap menampilkan sorotan + timeline.
+// Pemutar video buatan sendiri (src/VideoPlayer.tsx): satu timeline (cari posisi + penanda), satu baris kontrol di atas
+// video seperti YouTube, sorotan terintegrasi, dan layar penuh yang tetap menampilkan sorotan + timeline.
 // Screenshot untuk review visual hanya ditulis bila PLAYER_SHOTS_DIR diset.
 const SHOTS = process.env.PLAYER_SHOTS_DIR;
 const VIDEO = 'public/assets/demo.webm'; // 14,04 detik, 800x450
@@ -64,6 +64,26 @@ test('pemutar video: putar, timeline, langkah, filter penanda, kecepatan, sorota
     await expect.poll(() => paused(page)).toBe(false);
     await video(page).click();
     await expect.poll(() => paused(page)).toBe(true);
+  });
+
+  await test.step('Kontrol berada di atas video: tampil saat dijeda, hilang saat diputar, muncul lagi saat kursor bergerak', async () => {
+    const bar = player(page).locator('.vp-bar');
+    const v = (await video(page).boundingBox())!, c = (await bar.boundingBox())!;
+    expect(c.y).toBeGreaterThan(v.y);
+    expect(c.y + c.height).toBeLessThanOrEqual(v.y + v.height + 1);
+    await expect(bar).toHaveCSS('opacity', '1');
+    await video(page).click();
+    await expect.poll(() => paused(page)).toBe(false);
+    await page.mouse.move(5, 5);
+    await expect(bar).toHaveCSS('opacity', '0');
+    await shot(page, 'player-playing');
+    await page.mouse.move(v.x + 100, v.y + 100);
+    await expect(bar).toHaveCSS('opacity', '1');
+    await video(page).click();
+    await expect.poll(() => paused(page)).toBe(true);
+    await page.mouse.move(5, 5);
+    await page.waitForTimeout(400);
+    await expect(bar).toHaveCSS('opacity', '1');
   });
 
   await test.step('Klik timeline: pindah waktu; klik tepat di penanda langkah: ke langkah itu', async () => {
@@ -243,6 +263,13 @@ test.describe('ponsel 390px tanpa Fullscreen API (seperti iPhone)', () => {
       expect(r.x).toBeGreaterThanOrEqual(card.x - 1);
       expect(r.x + r.width).toBeLessThanOrEqual(card.x + card.width + 1);
     }
+    // Dijeda dan kontrol menutupi kotak sorotan → kontrol menyingkir; ketukan pertama hanya memunculkannya lagi.
+    const bar = player(page).locator('.vp-bar');
+    await expect(bar).toHaveCSS('opacity', '0');
+    await expect(page.locator('.vh-layer.on')).toBeVisible();
+    await video(page).tap({ position: { x: 40, y: 40 } });
+    await expect(bar).toHaveCSS('opacity', '1');
+    expect(await paused(page)).toBe(true);
     const s = await pointAt(page, 12);
     await page.touchscreen.tap(s.x, s.y);
     await expect.poll(() => time(page)).toBeGreaterThan(11.5);

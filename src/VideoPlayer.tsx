@@ -8,8 +8,8 @@ import { formatTimeMs } from './utils.tsx';
 import type { ReplayEvent } from './types';
 import type { GuideData } from '../shared/guide.ts';
 
-// The Player's own video controls: one timeline (seek bar + step/request/error marks) and one control row, attached
-// below the video so they never cover the recorded page. Fullscreen keeps the highlights, timeline and step name.
+// The Player's own video controls, over the bottom of the video like YouTube: one timeline (seek bar + step/request/error
+// marks) and one control row. Shown while paused or when the pointer moves over the video; hidden while playing.
 
 export type MarkKind = 'step' | 'net' | 'err';
 export interface TimelineMark { kind: MarkKind; at: number; label: string; /** Index in the step list. */ step?: number }
@@ -72,6 +72,7 @@ export default function VideoPlayer(p: VideoPlayerProps) {
   const { videoRef, src, total, marks, onSeek, onStep } = p;
   const shellRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
+  const barRef = useRef<HTMLDivElement>(null);
   const [playing, setPlaying] = useState(false);
   const [started, setStarted] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -82,6 +83,7 @@ export default function VideoPlayer(p: VideoPlayerProps) {
   const [hidden, setHidden] = useState(readHidden);
   const [full, setFull] = useState(() => carryFull);
   const [idle, setIdle] = useState(false);
+  const [covering, setCovering] = useState(false);
   const [hover, setHover] = useState<{ x: number; width: number } | null>(null);
   const [scrub, setScrub] = useState<number | null>(null);
   const drag = useRef<{ id: number; x: number; moved: boolean; resume: boolean } | null>(null);
@@ -140,11 +142,21 @@ export default function VideoPlayer(p: VideoPlayerProps) {
   const exitFull = () => { setFull(false); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
   const toggleFull = () => (full ? exitFull() : enterFull());
 
+  /** Pointer gone or resting: controls hide while playing, and also while paused if they cover the highlighted element. */
+  const rest = useCallback(() => {
+    const box = shellRef.current?.querySelector('.vh-layer.on .gd-hl')?.getBoundingClientRect();
+    const track = trackRef.current?.getBoundingClientRect();
+    setCovering(!!box && !!track && box.bottom > track.top);
+    setIdle(true);
+  }, []);
   const wake = useCallback(() => {
     setIdle(false);
     window.clearTimeout(idleTimer.current);
-    idleTimer.current = window.setTimeout(() => setIdle(true), IDLE_MS);
-  }, []);
+    // A mouse resting on the controls keeps them open (touch leaves a stale :hover, so only where hover is real).
+    idleTimer.current = window.setTimeout(() => {
+      if (window.matchMedia('(hover: hover)').matches && barRef.current?.matches(':hover')) wake(); else rest();
+    }, IDLE_MS);
+  }, [rest]);
 
   useImperativeHandle(p.ref, () => ({ focus: () => shellRef.current?.focus(), toggleFull }));
 
@@ -158,14 +170,22 @@ export default function VideoPlayer(p: VideoPlayerProps) {
     };
   }, []);
 
+  // Starting playback, jumping while paused and using the keyboard show the controls for a moment.
+  useEffect(() => { if (playing) wake(); }, [playing, wake]);
+  useEffect(() => { if (!playing) wake(); }, [playing, p.now, wake]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (!(e.target as HTMLElement | null)?.closest?.('input, textarea')) wake(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [wake]);
+
   useLayoutEffect(() => {
     if (!full) return;
     const shell = shellRef.current;
     document.documentElement.classList.add('vp-lock');
     if (!shell?.contains(document.activeElement)) shell?.focus();
-    wake();
     const onChange = () => { if (!document.fullscreenElement) setFull(false); };
-    const onKey = (e: KeyboardEvent) => { wake(); if (e.key === 'Escape' && !document.fullscreenElement) setFull(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.fullscreenElement) setFull(false); };
     // The page behind the player is covered: keep keyboard focus inside.
     const onFocus = (e: FocusEvent) => { if (shell && !shell.contains(e.target as Node)) shell.focus(); };
     document.addEventListener('fullscreenchange', onChange);
@@ -177,7 +197,7 @@ export default function VideoPlayer(p: VideoPlayerProps) {
       window.removeEventListener('keydown', onKey);
       document.removeEventListener('focusin', onFocus);
     };
-  }, [full, wake]);
+  }, [full]);
 
   /* ---- timeline: click, drag, hover ---- */
   const locate = (clientX: number) => {
@@ -229,7 +249,7 @@ export default function VideoPlayer(p: VideoPlayerProps) {
 
   const hoverMarks = hover ? near(hover.x, hover.width) : [];
   const hoverSec = hover ? (scrub === null && hoverMarks[0] ? hoverMarks[0].at : (hover.x / (hover.width || 1)) * total) : 0;
-  const controlsHidden = full && idle && playing && scrub === null && !hover;
+  const controlsHidden = idle && (playing || covering) && scrub === null && !hover;
   const step = p.activeStep >= 0 ? p.steps[p.activeStep] : null;
   const rates = p.rates.includes(p.rate) ? p.rates : [...p.rates, p.rate].sort((x, y) => x - y);
 
@@ -239,8 +259,9 @@ export default function VideoPlayer(p: VideoPlayerProps) {
     role="region"
     aria-label="Pemutar video"
     tabIndex={-1}
-    onPointerMove={full ? e => { if (e.pointerType !== 'touch') wake(); } : undefined}
-    onPointerDownCapture={full ? e => { wokeByTouch.current = e.pointerType === 'touch' && controlsHidden; wake(); } : undefined}
+    onPointerMove={e => { if (e.pointerType !== 'touch') wake(); }}
+    onPointerLeave={e => { if (e.pointerType !== 'touch') rest(); }}
+    onPointerDownCapture={e => { wokeByTouch.current = e.pointerType === 'touch' && controlsHidden; wake(); }}
   >
     <div className="rp-video vp-frame">
       {p.guide && p.highlight && p.active && <VideoHighlight videoRef={videoRef} guide={p.guide} origin={p.origin} />}
@@ -264,18 +285,7 @@ export default function VideoPlayer(p: VideoPlayerProps) {
     </div>
 
     {/* A mouse click on a control hands focus back to the player, so Space keeps meaning play/pause. */}
-    <div className="vp-bar" onClick={e => { if (e.detail > 0 && (e.target as HTMLElement).closest('button')) shellRef.current?.focus({ preventScroll: true }); }}>
-      <div className="vp-info">
-        {p.steps.length > 0 && <span className="vp-caption" aria-live="polite" title={step?.langkah}>
-          <strong>Langkah {p.activeStep >= 0 ? p.activeStep + 1 : '–'} dari {p.steps.length}</strong>{step && <><span aria-hidden="true"> · </span>{step.langkah}</>}
-        </span>}
-        <span className="vp-legend" role="group" aria-label="Penanda di timeline">
-          {KINDS.map(k => <button key={k.kind} type="button" aria-pressed={!hidden.has(k.kind)} title={`${hidden.has(k.kind) ? 'Tampilkan' : 'Sembunyikan'} penanda ${k.label}`} onClick={() => toggleKind(k.kind)}>
-            <i className={`vp-dot vp-dot-${k.kind}`} aria-hidden="true" />{k.label}<em aria-hidden="true">{counts[k.kind]}</em>
-          </button>)}
-        </span>
-      </div>
-
+    <div ref={barRef} className="vp-bar" onClick={e => { if (e.detail > 0 && (e.target as HTMLElement).closest('button')) shellRef.current?.focus({ preventScroll: true }); }}>
       <div
         ref={trackRef}
         className={`vp-track${scrub !== null ? ' is-scrubbing' : ''}`}
@@ -312,10 +322,17 @@ export default function VideoPlayer(p: VideoPlayerProps) {
         <button type="button" className="vp-btn vp-play" aria-label={playing ? 'Jeda' : 'Putar'} title={`${playing ? 'Jeda' : 'Putar'} (Spasi)`} onClick={togglePlay}><Icon name={playing ? 'pause' : 'play-fill'} size={20} /></button>
         <button type="button" className="vp-btn" aria-label="Langkah berikutnya" title="Langkah berikutnya (])" disabled={p.activeStep >= p.steps.length - 1} onClick={() => p.onStepBy(1)}><Icon name="step-forward" size={18} /></button>
         <span className="vp-time"><strong>{formatTimeMs(at)}</strong><span className="vp-total"> / {p.duration == null ? '--:--.---' : formatTimeMs(p.duration)}</span></span>
-        <span className="vp-gap" />
+        <span className="vp-caption" aria-live="polite" title={step?.langkah}>
+          {p.steps.length > 0 && <><strong>Langkah {p.activeStep >= 0 ? p.activeStep + 1 : '–'} dari {p.steps.length}</strong>{step && <><span aria-hidden="true"> · </span>{step.langkah}</>}</>}
+        </span>
+        <span className="vp-legend" role="group" aria-label="Penanda di timeline">
+          {KINDS.map(k => <button key={k.kind} type="button" aria-label={k.label} aria-pressed={!hidden.has(k.kind)} title={`${hidden.has(k.kind) ? 'Tampilkan' : 'Sembunyikan'} penanda ${k.label} (${counts[k.kind]})`} onClick={() => toggleKind(k.kind)}>
+            <i className={`vp-dot vp-dot-${k.kind}`} /><span>{k.label}</span><em>{counts[k.kind]}</em>
+          </button>)}
+        </span>
         <button type="button" className="vp-btn vp-frame-btn" aria-label="Mundur 1 frame" title="Mundur 1 frame (,)" onClick={() => p.onStepFrame(-1)}><Icon name="back" size={16} /></button>
         <button type="button" className="vp-btn vp-frame-btn" aria-label="Maju 1 frame" title="Maju 1 frame (.)" onClick={() => p.onStepFrame(1)}><Icon name="chevron" size={16} /></button>
-        <select className="vp-rate" aria-label="Kecepatan putar" title="Kecepatan putar (< >)" value={p.rate} onChange={e => p.onRate(Number(e.target.value))}>{rates.map(r => <option key={r} value={r}>{r}×</option>)}</select>
+        <select className="vp-rate" aria-label="Kecepatan putar" title="Kecepatan putar (< >)" value={p.rate} onChange={e => { p.onRate(Number(e.target.value)); shellRef.current?.focus({ preventScroll: true }); }}>{rates.map(r => <option key={r} value={r}>{r}×</option>)}</select>
         {p.guide && <button type="button" className="vp-btn vp-hl" aria-label="Sorotan" aria-pressed={p.highlight} title="Sorotan langkah di atas video (H)" onClick={p.onToggleHighlight}><Icon name={p.highlight ? 'eye' : 'eye-off'} size={17} /><span>Sorotan</span></button>}
         {audio && <button type="button" className="vp-btn" aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'} title={muted ? 'Nyalakan suara' : 'Matikan suara'} onClick={() => { const el = videoRef.current; if (el) { if (muted && el.volume === 0) el.volume = 1; el.muted = !muted; } }}><Icon name={muted ? 'volume-off' : 'volume'} size={18} /></button>}
         <button type="button" className="vp-btn" aria-label={full ? 'Keluar dari layar penuh' : 'Layar penuh'} title={`${full ? 'Keluar dari layar penuh' : 'Layar penuh'} (F)`} onClick={toggleFull}><Icon name={full ? 'minimize' : 'maximize'} size={18} /></button>
