@@ -130,6 +130,16 @@ export function takeAutoplay(id: string): { muted: boolean } | null {
   return { muted: p.muted };
 }
 
+/**
+ * "Putar semua" (Batch tab): the whole list from the first row — autoplay on, "Hanya gagal" off, and the opened
+ * Player starts playing (the click is the user gesture, so sound stays on).
+ */
+export function queuePlayAll(firstRunId: string): void {
+  pref.set(AUTOPLAY_KEY, '1');
+  failedOnlyMem = false;
+  pendingPlay = { id: firstRunId, muted: false, at: Date.now() };
+}
+
 const guideThumbCache = new Map<string, Promise<string | null>>();
 /** Memoised per key so scrolling a row out of and back into view does not refetch. */
 export function cachedThumb(key: string, load: () => Promise<string | null>): Promise<string | null> {

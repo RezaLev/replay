@@ -455,7 +455,7 @@ jobs:
         <ul className="doc-list">
           <li><strong>Skema</strong> (terbuka pertama): kartu <em>Tingkat keberhasilan</em>, <em>Total pengecekan</em>, <em>Berhasil</em>, <em>Gagal</em>, dan <em>Belum dijalankan</em>. Klik kartu status untuk menyaring tabel, klik lagi untuk melepas. Kolom <em>Cari skenario</em> mencari ID, nama, atau file. Buka baris untuk melihat <em>Langkah</em>, <em>Ekspektasi</em>, <em>Bukti</em> kegagalan, dan pratinjau video. Tombol <strong>Log</strong> membuka Riwayat; <strong>Buka replay</strong> membuka rekamannya.</li>
           <li><strong>Rekaman</strong>: semua rekaman folder dengan filter <em>Semua / Berhasil / Gagal</em>, pencarian, dan urutan.</li>
-          <li><strong>Batch</strong>: satu baris per kali menjalankan tes — waktu mulai, jumlah Berhasil/Gagal, dan tingkat keberhasilan. Buka baris untuk daftar skenario yang dijalankan. Rekaman tanpa info batch dikumpulkan di <em>Tanpa batch</em>.</li>
+          <li><strong>Batch</strong>: satu baris per kali menjalankan tes — waktu mulai, jumlah Berhasil/Gagal, dan tingkat keberhasilan. Buka baris untuk daftar skenario yang dijalankan, atau klik <strong>Putar semua</strong> untuk memutar seluruh rekaman batch berurutan dari yang pertama. Rekaman tanpa info batch dikumpulkan di <em>Tanpa batch</em>.</li>
         </ul>
         <h3>Arti status di Skema</h3>
         <DocTable label="Status skenario" head={['Status', 'Artinya']} rows={[

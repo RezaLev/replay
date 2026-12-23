@@ -339,3 +339,42 @@ test('playlist publik: link publik folder menampilkan daftar dari tab Batch, lin
     await expect(panel(page)).toHaveCount(0);
   });
 });
+
+test('tab Batch: tombol Putar semua membuka rekaman pertama, memutarnya, lalu lanjut ke rekaman berikutnya', async ({ page }) => {
+  const suffix = Date.now().toString(36);
+  const projectName = `Folder putar semua ${suffix}`;
+  const { a, b, label } = await test.step('Unggah batch 3 rekaman', () => uploadBatch(projectName, suffix));
+
+  await test.step('Login lalu matikan Putar otomatis dan nyalakan Hanya gagal di playlist', async () => {
+    await login(page);
+    await page.goto(`/recordings/${a.projectId}/${a.runId}?daftar=batch`);
+    const sw = page.getByRole('switch', { name: 'Putar otomatis' });
+    await sw.click();
+    await expect(sw).toHaveAttribute('aria-checked', 'false');
+    await page.getByRole('button', { name: 'Hanya gagal' }).click();
+  });
+
+  await test.step('Buka folder → tab Batch → klik Putar semua', async () => {
+    await page.goto(`/folders/${a.projectId}`);
+    await page.getByRole('tab', { name: 'Batch', exact: true }).click();
+    await page.getByRole('button', { name: `Putar semua rekaman ${label}` }).click();
+  });
+
+  await test.step('Rekaman pertama batch terbuka dengan playlist, Putar otomatis aktif lagi, semua baris tampil', async () => {
+    await expect(page).toHaveURL(new RegExp(`/recordings/${a.projectId}/${a.runId}\\?daftar=batch$`));
+    await expect(heading(page, 'Login berhasil')).toBeVisible();
+    await expect(position(page)).toHaveText('1 / 3');
+    await expect(batchList(page).getByRole('link')).toHaveCount(3);
+    await expect(page.getByRole('switch', { name: 'Putar otomatis' })).toHaveAttribute('aria-checked', 'true');
+  });
+
+  await test.step('Video mulai diputar', async () => {
+    await expect.poll(() => page.locator('.rp-video video').evaluate((v: HTMLVideoElement) => !v.paused), { timeout: 10_000 }).toBe(true);
+  });
+
+  await test.step('Video selesai → lanjut ke rekaman 2', async () => {
+    await endVideo(page);
+    await expect(page).toHaveURL(new RegExp(`/recordings/${b.projectId}/${b.runId}\\?daftar=batch$`));
+    await expect(position(page)).toHaveText('2 / 3');
+  });
+});

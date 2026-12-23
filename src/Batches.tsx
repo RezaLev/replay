@@ -3,6 +3,7 @@ import './styles/history.css';
 import { Icon } from './icons.tsx';
 import { formatDateTimeWib, formatTime, splitTitle, StatusBadge } from './utils.tsx';
 import type { RunBatch } from '../shared/batch.ts';
+import { queuePlayAll } from './Playlist.tsx';
 import type { Project, RunSummary } from './types';
 
 const shortId = (id: string) => (id.length <= 16 ? id : id.slice(0, 8));
@@ -31,6 +32,7 @@ export default function Batches({ project, batches, onOpen }: { project: Project
             <th>Mulai</th>
             <th>Hasil</th>
             <th className="batch-col-rate">Tingkat keberhasilan</th>
+            <th className="lib-col-actions"><span className="sr-only">Aksi</span></th>
           </tr>
         </thead>
         <tbody>
@@ -38,6 +40,8 @@ export default function Batches({ project, batches, onOpen }: { project: Project
             const name = batchName(b);
             const k = key(b);
             const expanded = openKeys.has(k);
+            // runs are ordered by start time: the first one that is still in the folder starts the list
+            const first = b.batchId ? b.runs.map(r => project.runs.find(x => x.id === r.runId)).find(Boolean) : undefined;
             return (
               <React.Fragment key={k}>
                 <tr className={`report-row batch-row${expanded ? ' open' : ''}`} data-testid="batch-row">
@@ -62,10 +66,17 @@ export default function Batches({ project, batches, onOpen }: { project: Project
                     </span>
                   </td>
                   <td className="batch-col-rate ui-mono">{rate(b)}</td>
+                  <td className="lib-col-actions">
+                    {first && (
+                      <button type="button" className="ui-btn report-replay batch-play-all" aria-label={`Putar semua rekaman ${name}`} title="Putar semua rekaman batch ini berurutan" onClick={() => { queuePlayAll(first.id); onOpen(project, first); }}>
+                        <Icon name="play" size={14} /> <span className="report-btn-label">Putar semua</span>
+                      </button>
+                    )}
+                  </td>
                 </tr>
                 {expanded && (
                   <tr className="report-detail-row">
-                    <td colSpan={5}>
+                    <td colSpan={6}>
                       <ol className="batch-runs" aria-label={`Skenario ${name}`}>
                         {b.runs.map(r => {
                           const run = project.runs.find(x => x.id === r.runId);

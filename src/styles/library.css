@@ -361,6 +361,7 @@ select.ui-input { appearance: auto; }
 .batch-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .batch-total { color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
 .batch-col-rate { width: 1%; white-space: nowrap; text-align: right; }
+.batch-play-all { white-space: nowrap; }
 .batch-runs { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 8px 16px 12px 56px; list-style: none; }
 .batch-run:disabled { cursor: default; opacity: .6; }
 .batch-run-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
