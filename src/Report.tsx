@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
 import type { Project, RunSummary } from './types';
+import { useDebounced } from './useDebounced.ts';
 
 type Hasil = 'passed' | 'failed' | 'flaky' | 'skipped';
 interface Row { id: string; runId: string; name: string; file: string; hasil: Hasil; langkah: string[]; ekspektasi: string[]; bukti: string | null; hasSkema: boolean }
@@ -50,6 +51,7 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<Status | null>(null);
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebounced(query);
 
   useEffect(() => {
     let live = true;
@@ -68,7 +70,7 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
   const m = data.summary;
   const toggle = (id: string) => setOpenIds(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
   const failed = m.failed + m.flaky;
-  const q = query.trim().toLowerCase();
+  const q = debouncedQuery.trim().toLowerCase();
   const rows = data.scenarios.filter(s => (!filter || toStatus(s.hasil) === filter) && (!q || `${s.id} ${s.name} ${s.file}`.toLowerCase().includes(q)));
   const pick = (f: Status) => setFilter(cur => (cur === f ? null : f));
   return (

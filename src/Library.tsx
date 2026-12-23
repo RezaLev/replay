@@ -14,6 +14,7 @@ import { PageTitle } from './TopBar.tsx';
 import { pref } from './pref.ts';
 import UiDialog from './UiDialog.tsx';
 import { LIBRARY_SEARCH_ID } from './librarySearch.ts';
+import { useDebounced } from './useDebounced.ts';
 import { formatTime, playerHeading, splitTitle } from './utils.tsx';
 import type { LibraryTab } from './routes.ts';
 import type { Project, RunSummary } from './types';
@@ -224,6 +225,7 @@ interface LibraryProps {
 
 export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onGuide, onAddFolder, onNotify, tab, folderId, onTabChange }: LibraryProps) {
   const [query, setQuery] = useState('');
+  const debouncedQuery = useDebounced(query);
   const [target, setTarget] = useState<ManageTarget | null>(null);
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
   const [menuKey, setMenuKey] = useState<string | null>(null);
@@ -246,7 +248,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   const all = entries.filter(x => !x.run.archivedAt);
   const archived = entries.filter(x => x.run.archivedAt);
   const trash: Entry[] = projects.flatMap(project => (project.trash || []).map(run => ({ project, run })));
-  const q = query.trim().toLowerCase();
+  const q = debouncedQuery.trim().toLowerCase();
   const byNewest = (a: Entry, b: Entry) => (b.run.startedAt || '').localeCompare(a.run.startedAt || '');
   const view = (tab === 'archive' ? archived : tab === 'trash' ? trash : all)
     .filter(({ project }) => !selected || selected.id === project.id)
