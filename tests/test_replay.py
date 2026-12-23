@@ -219,6 +219,18 @@ class LocalizeTest(unittest.TestCase):
                          'Judul **x** terlihat di layar')
         self.assertEqual(localize.matcher_arg("  await expect(page).toHaveURL(/dashboard/)", 'toHaveURL'), '/dashboard/')
 
+    def test_expect_filter_and_source_fallback(self):
+        loc = "getByTestId('item').filter({ hasText: 'My first item' })"
+        self.assertEqual(localize.localize_expect('toBeVisible', {'locator': loc}),
+                         "Elemen **item** yang memuat teks 'My first item' terlihat di layar")
+        self.assertEqual(localize.localize_expect('toHaveCount', {'locator': loc}, '0'),
+                         "Jumlah elemen **item** yang memuat teks 'My first item' adalah 0")
+        self.assertEqual(localize.localize_expect('toBeVisible', {'locator': "getByRole('button').first()"}),
+                         'Tombol pertama terlihat di layar')
+        # no locator in the trace -> read it from the spec line
+        self.assertEqual(localize.localize_expect('toBeVisible', {}, '', "  await expect(page.getByText('No items yet.')).toBeVisible()"),
+                         "Teks 'No items yet.' terlihat di layar")
+
     def test_plain_error(self):
         self.assertEqual(localize.plain_error('Expected: "a"\nReceived: "b"'), 'Diharapkan "a", tetapi yang tampil "b"')
         self.assertIsNone(localize.plain_error(''))

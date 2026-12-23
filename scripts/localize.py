@@ -34,9 +34,29 @@ def _arg(raw):
     return raw
 
 
+_FILTER = re.compile(r'\.filter\(\s*\{\s*(hasText|hasNotText)\s*:\s*((?:/.*?/[a-z]*)|(?:\'[^\']*\')|(?:"[^"]*")|(?:`[^`]*`))\s*\}\s*\)', re.S)
+_NTH = re.compile(r'\.(first|last)\(\s*\)|\.nth\(\s*(-?\d+)\s*\)')
+
+
 def describe_locator(loc):
-    """Return (text, secret). Names of elements are wrapped in **bold** markers."""
+    """Return (text, secret). Names of elements are wrapped in **bold** markers.
+    Chained modifiers (.filter({ hasText }), .first(), .nth(n)) are appended in words."""
     loc = (loc or '').strip()
+    extra = []
+    for m in _FILTER.finditer(loc):
+        extra.append(f"{'tidak ' if m.group(1) == 'hasNotText' else ''}memuat teks '{_clean(m.group(2))}'")
+    for m in _NTH.finditer(loc):
+        extra.append({'first': 'pertama', 'last': 'terakhir'}.get(m.group(1)) or f'ke-{int(m.group(2)) + 1}')
+    if extra:
+        base = _NTH.sub('', _FILTER.sub('', loc))
+        text, secret = _describe_base(base)
+        pos = [x for x in extra if not x.endswith("'") ]
+        txt = [x for x in extra if x.endswith("'")]
+        return ' '.join([text] + pos + (['yang ' + ' dan '.join(txt)] if txt else [])), secret
+    return _describe_base(loc)
+
+
+def _describe_base(loc):
     secret = bool(SECRET_EL.search(loc))
     m = re.search(r"getByRole\(\s*(['\"])(\w+)\1(?:\s*,\s*\{[^}]*?name:\s*(.+?)\s*(?:,[^}]*)?\})?\s*\)", loc, re.S)
     if m:
@@ -97,7 +117,18 @@ def localize_action(title, params):
     return None
 
 
-def localize_expect(matcher, params, arg=''):
+def source_locator(source_line, matcher):
+    """`expect(<locator>).matcher(...)` on the spec line -> <locator> (used when the trace carries no locator)."""
+    m = re.search(r'expect\((.*)\)\s*\.(?:not\.)?' + re.escape(matcher.replace('not ', '')) + r'\(', source_line or '')
+    return m.group(1).strip() if m else ''
+
+
+def localize_expect(matcher, params, arg='', source=''):
+    params = params or {}
+    if not params.get('locator') and matcher.replace('not ', '') not in ('toHaveURL', 'toHaveTitle'):
+        loc = source_locator(source, matcher)
+        if loc:
+            params = {**params, 'locator': loc}
     text = _expect(matcher, params, arg)
     return text[:1].upper() + text[1:]
 
