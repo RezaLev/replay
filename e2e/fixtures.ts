@@ -121,6 +121,7 @@ export async function uploadRecording(input: UploadRecordingInput): Promise<Uplo
     { langkah: 'Kirim', waktu: new Date(t0 + 3000).toISOString(), perkiraan: false },
   ];
   const videoExt = input.videoPath?.toLowerCase().endsWith('.mp4') ? 'mp4' : 'webm';
+  const video = input.videoPath ? await readFile(input.videoPath) : null;
 
   const ctx = await request.newContext({ baseURL: BASE_URL, extraHTTPHeaders: { Authorization: `Bearer ${apiKey}` } });
   try {
@@ -133,30 +134,35 @@ export async function uploadRecording(input: UploadRecordingInput): Promise<Uplo
         startedAt,
         duration: input.duration ?? 3000,
         hasVideo: !!input.videoPath,
-        ...(input.videoPath ? { videoExt } : {}),
+        ...(video ? { videoExt, videoBytes: video.byteLength } : {}),
         ...(input.batchId ? { batchId: input.batchId } : {}),
         ...(input.batchLabel ? { batchLabel: input.batchLabel } : {}),
-        ...(input.guide ? { guideImages: Object.keys(input.guide.images) } : {}),
+        ...(input.guide
+          ? {
+              guideImages: Object.keys(input.guide.images),
+              guideImageBytes: Object.fromEntries(Object.entries(input.guide.images).map(([n, b]) => [n, b.length])),
+            }
+          : {}),
       },
     });
     const init = await initRes.json();
     if (!initRes.ok()) throw new Error(`upload/init gagal (${initRes.status()}): ${JSON.stringify(init)}`);
 
-    if (input.videoPath) {
-      // uploadUrl presigned (MinIO) — jangan kirim Authorization ke sana.
+    if (video) {
+      // uploadUrl presigned (MinIO) — jangan kirim Authorization ke sana. Content-Type & ukuran ikut ditandatangani.
       const put = await fetch(init.uploadUrl, {
         method: 'PUT',
         headers: { 'Content-Type': init.contentType },
-        body: await readFile(input.videoPath),
+        body: video,
       });
       if (!put.ok) throw new Error(`PUT video gagal (${put.status}): ${await put.text()}`);
     }
 
     for (const [name, bytes] of Object.entries(input.guide?.images || {})) {
-      // guideUploadUrls juga presigned (MinIO): tanpa Authorization.
-      const put = await fetch(init.guideUploadUrls[name], {
+      // guideUploads juga presigned (MinIO): tanpa Authorization, Content-Type persis seperti yang dikembalikan.
+      const put = await fetch(init.guideUploads[name].url, {
         method: 'PUT',
-        headers: { 'Content-Type': name.endsWith('.webp') ? 'image/webp' : 'image/jpeg' },
+        headers: { 'Content-Type': init.guideUploads[name].contentType },
         body: new Uint8Array(bytes),
       });
       if (!put.ok) throw new Error(`PUT gambar panduan ${name} gagal (${put.status}): ${await put.text()}`);

@@ -165,9 +165,9 @@ const TOOLS = [
   {
     name: 'request_upload',
     description:
-      'Langkah 1/3 unggah manual (pakai collect.py bila ada Playwright report: hasilnya lebih lengkap). Kembalikan uploadToken, uploadUrl (video) dan guideUploadUrls (gambar Panduan), berlaku 10 menit. ' +
-      'Isi selalu: title, status, startedAt (ISO), duration (ms), projectName + projectPath (path repo yang SAMA untuk tiap rekaman repo itu — folder diturunkan dari path; tanpa path rekaman masuk folder lain), reportTitle, batchId + batchLabel (satu per pemanggilan tes), hasVideo/videoExt, guideImages (nama file gambar Panduan). ' +
-      'Langkah 2: PUT video ke uploadUrl dan tiap gambar ke guideUploadUrls[nama] (Content-Type video/webm|image/webp|image/jpeg, tanpa header Authorization). Wajib API key scope write.',
+      'Langkah 1/3 unggah manual (pakai collect.py bila ada Playwright report: hasilnya lebih lengkap). Kembalikan uploadToken, uploadUrl + contentType (video) dan guideUploads {nama: {url, contentType}} (gambar Panduan; guideUploadUrls = URL yang sama), berlaku 10 menit. ' +
+      'Isi selalu: title, status, startedAt (ISO), duration (ms), projectName + projectPath (path repo yang SAMA untuk tiap rekaman repo itu — folder diturunkan dari path; tanpa path rekaman masuk folder lain), reportTitle, batchId + batchLabel (satu per pemanggilan tes), hasVideo/videoExt, guideImages (nama file gambar Panduan); sebaiknya juga videoBytes dan guideImageBytes (ukuran file persis). ' +
+      'Langkah 2: PUT video ke uploadUrl dan tiap gambar ke guideUploads[nama].url dengan header Content-Type PERSIS sama dengan contentType yang dikembalikan (URL ditandatangani dengan Content-Type; tipe lain → 403), body = file utuh berukuran persis seperti yang dikirim di videoBytes/guideImageBytes (ukuran lain → 403), tanpa header Authorization. Wajib API key scope write.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -183,11 +183,22 @@ const TOOLS = [
         duration: { type: 'number', minimum: 0, description: 'Durasi tes dalam milidetik' },
         hasVideo: { type: 'boolean', default: true },
         videoExt: { type: 'string', enum: ['webm', 'mp4'], default: 'webm' },
+        videoBytes: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 262144000,
+          description: 'Opsional, disarankan: ukuran video dalam byte. Dicek di awal (maks 250 MB) dan dikunci di uploadUrl — PUT harus berukuran persis ini.',
+        },
         guideImages: {
           type: 'array',
           maxItems: 200,
           items: { type: 'string', pattern: '^\\d{3}\\.(jpg|webp)$' },
           description: 'Nama file gambar Panduan (mis. ["001.webp","002.webp"]); hasilnya guideUploadUrls {nama: URL PUT}. Hanya nama ini yang diterima saat commit. Maks 512 KB/gambar, 6 MB total.',
+        },
+        guideImageBytes: {
+          type: 'object',
+          additionalProperties: { type: 'integer', minimum: 1, maximum: 524288 },
+          description: 'Opsional, disarankan: ukuran tiap gambar dalam byte, mis. {"001.webp": 18234}. Kunci harus ada di guideImages; dicek di awal (512 KB/gambar, 6 MB total) dan dikunci di URL PUT-nya.',
         },
       },
       required: ['title'],
@@ -332,6 +343,8 @@ async function callTool(name: string, args: Record<string, unknown> = {}, cred: 
         hasVideo: typeof args.hasVideo === 'boolean' ? args.hasVideo : true,
         videoExt: typeof args.videoExt === 'string' ? args.videoExt : 'webm',
         guideImages: args.guideImages,
+        videoBytes: args.videoBytes,
+        guideImageBytes: args.guideImageBytes,
         baseUrl,
       });
     case 'commit_recording':

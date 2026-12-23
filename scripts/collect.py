@@ -75,13 +75,17 @@ def guide_upload_names(guide, images):
         total += len(data); names.append(name)
     return names[:200]
 
-def put_guide_images(urls, images, names):
-    """PUT each image to its guideUploadUrls entry; returns the names that were stored."""
+def put_guide_images(urls, images, names, uploads=None):
+    """PUT each image to its guideUploadUrls entry; returns the names that were stored.
+    `uploads` (newer servers: guideUploads {name: {url, contentType}}) wins: its URL is signed with that exact
+    Content-Type (and the size sent in guideImageBytes), so send exactly that header and the whole file."""
     done = set()
     for name in names:
-        url = (urls or {}).get(name)
+        entry = (uploads or {}).get(name) if isinstance(uploads, dict) else None
+        entry = entry if isinstance(entry, dict) else {}
+        url = entry.get('url') or (urls or {}).get(name)
         if not url: continue
-        ctype = 'image/webp' if name.endswith('.webp') else 'image/jpeg'
+        ctype = entry.get('contentType') or ('image/webp' if name.endswith('.webp') else 'image/jpeg')
         req = urllib.request.Request(url, data=images[name], headers={'Content-Type': ctype, 'User-Agent': USER_AGENT}, method='PUT')
         try:
             with urllib.request.urlopen(req, timeout=60) as _: done.add(name)
@@ -125,7 +129,10 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
         'batchId': meta.get('batchId'), 'batchLabel': meta.get('batchLabel'),
         'status': meta.get('status'), 'startedAt': meta.get('startedAt'), 'duration': meta.get('duration'),
         'hasVideo': bool(video_path), 'videoExt': ext or 'webm',
-        **({'guideImages': names} if names else {}),
+        # Sizes let the server check limits up front and lock Content-Length into the presigned URLs
+        # (older servers ignore these fields).
+        **({'videoBytes': video_path.stat().st_size} if video_path else {}),
+        **({'guideImages': names, 'guideImageBytes': {n: len(images[n]) for n in names}} if names else {}),
     }).encode()
     req = urllib.request.Request(f'{base}/api/replay/upload/init', data=init_body, headers=headers, method='POST')
     with urllib.request.urlopen(req, timeout=30) as resp:
@@ -139,7 +146,7 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
         guide_body = None
     elif isinstance(init_res.get('guideUploadUrls'), dict):
         # Images go straight to storage via presigned URLs; the commit carries only the steps.
-        done = put_guide_images(init_res['guideUploadUrls'], images, names)
+        done = put_guide_images(init_res['guideUploadUrls'], images, names, init_res.get('guideUploads'))
         guide_body = {**guide, 'steps': [{**s, 'image': s.get('image') if s.get('image') in done else None} for s in guide['steps']]}
     else:
         guide_body = guide_payload(guide, images)  # older server: inline base64 images

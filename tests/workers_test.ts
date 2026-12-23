@@ -23,6 +23,7 @@ import type {
 } from '../workers/env.d.ts';
 import { buildMigrationPlan } from '../scripts/migrate-to-r2.ts';
 import { groupBatches, type RunBatch } from '../shared/batch.ts';
+import { INIT_SWEEP_BATCH, MAX_VIDEO_BYTES, PENDING_SWEEP_GRACE_MS, sweepExpiredUploads } from '../workers/lib/storage.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -290,7 +291,8 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     assert.equal(typeof initJson, 'object');
     assert.ok(initJson.uploadUrl.startsWith('https://app.example.workers.dev/api/replay/upload/'));
 
-    const payload = new TextEncoder().encode('0123456789WEBM');
+    // Starts with the WebM (EBML) magic: commit checks it.
+    const payload = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, ...new TextEncoder().encode('456789WEBM')]);
     const putRes = await appWorker.fetch(
       new Request(initJson.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'video/webm' }, body: payload }),
       env,
@@ -415,7 +417,7 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
       env,
     );
     assert.equal(shareVid.status, 206);
-    assert.equal(await shareVid.text(), '0123');
+    assert.deepEqual([...new Uint8Array(await shareVid.arrayBuffer())], [0x1a, 0x45, 0xdf, 0xa3]);
 
     // replay-app serves the same share routes itself (one domain), keeping the share headers.
     const appShareHtml = await appWorker.fetch(new Request(`https://app.example.workers.dev/s/${token}`), env);
@@ -609,7 +611,8 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     assert.equal(signedUrl.hostname, 'acct123456.r2.cloudflarestorage.com');
     assert.equal(signedUrl.pathname, `/replay-recordings/recordings/${signedJson.projectId}/${signedJson.runId}/video.webm`);
     assert.equal(signedUrl.searchParams.get('X-Amz-Algorithm'), 'AWS4-HMAC-SHA256');
-    assert.equal(signedUrl.searchParams.get('X-Amz-SignedHeaders'), 'host');
+    // Content-Type is always signed; no videoBytes was sent, so Content-Length is not.
+    assert.equal(signedUrl.searchParams.get('X-Amz-SignedHeaders'), 'content-type;host');
     assert.match(signedUrl.searchParams.get('X-Amz-Signature') || '', /^[a-f0-9]{64}$/);
 
     // 7. Free-tier storage cap guard (507 when stored bytes >= R2_MAX_BYTES)
@@ -1521,8 +1524,8 @@ test('Panduan images via guideUploadUrls: init validates names, PUT (proxy + pre
     assert.equal(signed.pathname, `/replay-recordings/recordings/${b.projectId}/${b.runId}/guide/002.webp`);
     assert.equal(signed.searchParams.get('X-Amz-Expires'), new URL(b.uploadUrl).searchParams.get('X-Amz-Expires'));
     assert.match(signed.searchParams.get('X-Amz-Signature') || '', /^[a-f0-9]{64}$/);
-    // Simulate the client's PUTs to R2: 001 fine, 002 too large (presigned PUTs cannot enforce size).
-    await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/video.webm`, new Uint8Array([1, 2, 3]));
+    // Simulate the client's PUTs to R2: 001 fine, 002 too large (no guideImageBytes → size not locked).
+    await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/video.webm`, new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]));
     await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/guide/001.webp`, webp());
     await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/guide/002.webp`, webp(512 * 1024 + 1));
     const c2 = await commit({
@@ -1577,6 +1580,305 @@ test('Panduan images via guideUploadUrls: init validates names, PUT (proxy + pre
     assert.ok(!viaMcp.isError);
     assert.deepEqual(Object.keys((JSON.parse(viaMcp.content[0].text) as Init).guideUploadUrls), ['001.webp']);
     assert.equal((await mcp({ ...folder, title: 'mcp', guideImages: ['nope.gif'] })).isError, true);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('presigned uploads: Content-Type/Content-Length signed, sizes validated at init, video checked at commit', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const now = new Date().toISOString();
+    const base = 'https://app.example.workers.dev';
+    sqlite
+      .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('u-p', 'p@example.com', 'x', 'x', 'user', 'active', ?)")
+      .run(now);
+    sqlite
+      .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+      .run(createHash('sha256').update('tok-p').digest('hex'), 'u-p', Date.now() + 3600_000);
+    const key = ((await (
+      await appWorker.fetch(
+        new Request(`${base}/api/auth/keys`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: 'replay_session=tok-p' },
+          body: JSON.stringify({ name: 'ci', scopes: ['read', 'write'] }),
+        }),
+        env,
+      )
+    ).json()) as { key: string }).key;
+    const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+    type Upload = { url: string; contentType: string; bytes?: number };
+    type Init = {
+      uploadToken: string; uploadUrl: string; contentType: string | null; videoBytes?: number; projectId: string; runId: string;
+      guideUploadUrls: Record<string, string>; guideUploads: Record<string, Upload>; error?: string;
+    };
+    const r2Env: WorkerEnv = { ...env, R2_ACCOUNT_ID: 'acct123456', R2_BUCKET_NAME: 'replay-recordings', R2_ACCESS_KEY_ID: 'k', R2_SECRET_ACCESS_KEY: 's' };
+    const init = (body: Record<string, unknown>, e: WorkerEnv = env) =>
+      appWorker.fetch(new Request(`${base}/api/replay/upload/init`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), e);
+    const commit = (body: Record<string, unknown>) =>
+      appWorker.fetch(new Request(`${base}/api/replay/upload/commit`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), env);
+    const folder = { projectName: 'web', projectPath: '/work/presign', title: 'presign.spec.ts › alur' };
+    const signedHeaders = (u: string) => new URL(u).searchParams.get('X-Amz-SignedHeaders');
+
+    // 1. Sizes given → content-length;content-type;host; without sizes → content-type;host.
+    const res = await init(
+      { ...folder, videoExt: 'mp4', videoBytes: 1234, guideImages: ['001.webp', '002.jpg'], guideImageBytes: { '001.webp': 100 } },
+      r2Env,
+    );
+    assert.equal(res.status, 200);
+    const a = (await res.json()) as Init;
+    assert.equal(a.contentType, 'video/mp4');
+    assert.equal(a.videoBytes, 1234);
+    assert.equal(signedHeaders(a.uploadUrl), 'content-length;content-type;host');
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(a.guideUploads).map(([n, u]) => [n, [u.contentType, u.bytes, signedHeaders(u.url), u.url === a.guideUploadUrls[n]]])),
+      { '001.webp': ['image/webp', 100, 'content-length;content-type;host', true], '002.jpg': ['image/jpeg', undefined, 'content-type;host', true] },
+    );
+    const plain = (await (await init({ ...folder, title: 'tanpa ukuran' }, r2Env)).json()) as Init;
+    assert.equal(signedHeaders(plain.uploadUrl), 'content-type;host');
+    assert.equal(plain.videoBytes, undefined);
+    // Different locks → different signatures for the same key and time window.
+    assert.notEqual(new URL(a.uploadUrl).searchParams.get('X-Amz-Signature'), new URL(plain.uploadUrl).searchParams.get('X-Amz-Signature'));
+
+    // 2. Size validation at init: nothing is stored for a rejected request.
+    const pendingBefore = (sqlite.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get() as { n: number }).n;
+    const bad: [Record<string, unknown>, number, RegExp][] = [
+      [{ videoBytes: MAX_VIDEO_BYTES + 1 }, 413, /250 MB/],
+      [{ videoBytes: 0 }, 400, /videoBytes/],
+      [{ videoBytes: 1.5 }, 400, /videoBytes/],
+      [{ videoBytes: '10' }, 400, /videoBytes/],
+      [{ guideImages: ['001.webp'], guideImageBytes: { '001.webp': 512 * 1024 + 1 } }, 413, /512 KB/],
+      [{ guideImages: ['001.webp'], guideImageBytes: { '002.webp': 10 } }, 400, /tidak ada di guideImages/],
+      [{ guideImages: ['001.webp'], guideImageBytes: [10] }, 400, /guideImageBytes/],
+      [
+        {
+          guideImages: Array.from({ length: 13 }, (_, i) => `${String(i).padStart(3, '0')}.webp`),
+          guideImageBytes: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`${String(i).padStart(3, '0')}.webp`, 500 * 1024])),
+        },
+        413,
+        /6 MB/,
+      ],
+    ];
+    for (const [extra, status, msg] of bad) {
+      const r = await init({ ...folder, ...extra }, r2Env);
+      assert.equal(r.status, status, JSON.stringify(extra).slice(0, 60));
+      assert.match(((await r.json()) as Init).error || '', msg);
+    }
+    assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get() as { n: number }).n, pendingBefore);
+    // hasVideo:false ignores videoBytes; a declared video that would cross the storage cap → 507.
+    assert.equal((await init({ ...folder, hasVideo: false, videoBytes: MAX_VIDEO_BYTES * 2 })).status, 200);
+    assert.equal((await init({ ...folder, videoBytes: 1000 }, { ...env, R2_MAX_BYTES: '500' })).status, 507);
+
+    // 3. Commit checks the stored video: oversize → 413, wrong magic → 400; the object is deleted, the token stays.
+    const b = (await (await init({ ...folder, title: 'video check' })).json()) as Init;
+    const vkey = `recordings/${b.projectId}/${b.runId}/video.webm`;
+    await env.BUCKET.put(vkey, new TextEncoder().encode('<html>not a video</html>'));
+    const wrong = await commit({ uploadToken: b.uploadToken, events: [] });
+    assert.equal(wrong.status, 400);
+    assert.match(((await wrong.json()) as Init).error || '', /\.webm/);
+    assert.equal(await env.BUCKET.head(vkey), null);
+    await env.BUCKET.put(vkey, new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2]));
+    const realBucket = env.BUCKET;
+    env.BUCKET = {
+      ...realBucket,
+      head: async (k: string) => (k === vkey ? { key: k, size: MAX_VIDEO_BYTES + 1 } : realBucket.head(k)),
+    } as R2Bucket;
+    const big = await commit({ uploadToken: b.uploadToken, events: [] });
+    env.BUCKET = realBucket;
+    assert.equal(big.status, 413);
+    assert.equal(await env.BUCKET.head(vkey), null);
+    // A valid video through the (size/type-checked) Worker route; the same token still commits.
+    const put = await appWorker.fetch(
+      new Request(b.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'video/webm' }, body: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 9, 9]) }),
+      env,
+    );
+    assert.equal(put.status, 200);
+    const ok = await commit({ uploadToken: b.uploadToken, events: [] });
+    assert.equal(ok.status, 200);
+    assert.equal(((await ok.json()) as { hasVideo: boolean }).hasVideo, true);
+    // Re-upload of the same runId whose PUT never arrived: the object is the live run's video. Even if it fails
+    // the new checks (e.g. an older upload), commit rejects WITHOUT deleting it.
+    const again = (await (await init({ ...folder, title: 'video check', runId: b.runId })).json()) as Init;
+    assert.equal(again.runId, b.runId);
+    const legacy = new TextEncoder().encode('legacy video bytes');
+    await env.BUCKET.put(vkey, legacy); // stands in for a live video the new checks would refuse
+    const notReceived = await commit({ uploadToken: again.uploadToken, events: [] });
+    assert.equal(notReceived.status, 400);
+    assert.match(((await notReceived.json()) as Init).error || '', /belum diterima/);
+    assert.equal((await env.BUCKET.head(vkey))?.size, legacy.byteLength); // live video kept
+
+    // mp4: an ISO-BMFF box type at offset 4 passes.
+    const m = (await (await init({ ...folder, title: 'mp4', videoExt: 'mp4' })).json()) as Init;
+    await env.BUCKET.put(`recordings/${m.projectId}/${m.runId}/video.mp4`, new Uint8Array([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]));
+    assert.equal((await commit({ uploadToken: m.uploadToken })).status, 200);
+
+    // 4. MCP request_upload advertises and forwards the size fields.
+    const tools = ((await (
+      await appWorker.fetch(new Request(`${base}/mcp`, { method: 'POST', headers: auth, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }), env)
+    ).json()) as { result: { tools: { name: string; inputSchema: { properties: Record<string, unknown> } }[] } }).result.tools;
+    const props = tools.find((t) => t.name === 'request_upload')!.inputSchema.properties;
+    assert.ok(props.videoBytes && props.guideImageBytes);
+    const viaMcp = await appWorker.fetch(
+      new Request(`${base}/mcp`, {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({
+          jsonrpc: '2.0', id: 2, method: 'tools/call',
+          params: { name: 'request_upload', arguments: { ...folder, title: 'mcp', videoBytes: MAX_VIDEO_BYTES + 1 } },
+        }),
+      }),
+      env,
+    );
+    assert.equal(((await viaMcp.json()) as { result: { isError?: boolean } }).result.isError, true);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('sweepExpiredUploads: deletes orphaned objects of expired sessions, keeps live run files, grace + batch, cron wired', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const nowIso = new Date().toISOString();
+    const base = 'https://app.example.workers.dev';
+    sqlite
+      .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('u-s', 's@example.com', 'x', 'x', 'user', 'active', ?)")
+      .run(nowIso);
+    sqlite
+      .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+      .run(createHash('sha256').update('tok-s').digest('hex'), 'u-s', Date.now() + 3600_000);
+    const key = ((await (
+      await appWorker.fetch(
+        new Request(`${base}/api/auth/keys`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: 'replay_session=tok-s' },
+          body: JSON.stringify({ name: 'ci', scopes: ['read', 'write'] }),
+        }),
+        env,
+      )
+    ).json()) as { key: string }).key;
+    const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+    type Init = { uploadToken: string; projectId: string; runId: string };
+    const init = async (body: Record<string, unknown>) =>
+      (await (
+        await appWorker.fetch(new Request(`${base}/api/replay/upload/init`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), env)
+      ).json()) as Init;
+    const commit = (body: Record<string, unknown>) =>
+      appWorker.fetch(new Request(`${base}/api/replay/upload/commit`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), env);
+    const folder = { projectName: 'web', projectPath: '/work/sweep' };
+    const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
+    const webp = new Uint8Array(32);
+    webp.set([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+    const k = (i: Init, name: string) => `recordings/${i.projectId}/${i.runId}/${name}`;
+    const has = async (key: string) => !!(await env.BUCKET.head(key));
+    const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex');
+    const expire = (i: Init, agoMs: number) =>
+      sqlite.prepare('UPDATE pending_uploads SET expires_at = ? WHERE token_hash = ?').run(Date.now() - agoMs, tokenHash(i.uploadToken));
+    const pending = (i: Init) => !!sqlite.prepare('SELECT 1 FROM pending_uploads WHERE token_hash = ?').get(tokenHash(i.uploadToken));
+    const longAgo = PENDING_SWEEP_GRACE_MS + 60_000;
+
+    // 1. Never committed: video (stored ext) + requested images are deleted with the row; unrelated objects stay.
+    const o = await init({ ...folder, title: 'orphan', videoExt: 'mp4', guideImages: ['001.webp', '002.jpg'] });
+    await env.BUCKET.put(k(o, 'video.mp4'), webm);
+    await env.BUCKET.put(k(o, 'guide/001.webp'), webp);
+    await env.BUCKET.put(k(o, 'guide/009.webp'), webp); // not requested by this session
+    // 2. Expired but still inside the grace period: untouched (a commit may be in flight).
+    const g = await init({ ...folder, title: 'grace', guideImages: ['001.webp'] });
+    await env.BUCKET.put(k(g, 'video.webm'), webm);
+    expire(o, longAgo);
+    expire(g, 60_000);
+    // An expired token is refused at commit, but the row is left for the sweep (which removes the objects).
+    assert.equal((await commit({ uploadToken: o.uploadToken })).status, 401);
+    assert.ok(pending(o));
+    assert.deepEqual(await sweepExpiredUploads(env), { rows: 1, objects: 3 });
+    assert.ok(!pending(o));
+    assert.deepEqual([await has(k(o, 'video.mp4')), await has(k(o, 'guide/001.webp')), await has(k(o, 'guide/009.webp'))], [false, false, true]);
+    assert.ok(pending(g));
+    assert.ok(await has(k(g, 'video.webm')));
+
+    // 3. Re-upload of a committed run: live files are kept, only keys the live run doesn't use are deleted.
+    const runId = 'cd'.repeat(10);
+    const live = await init({ ...folder, title: 'live', runId, guideImages: ['001.webp', '002.webp'] });
+    await env.BUCKET.put(k(live, 'video.webm'), webm);
+    await env.BUCKET.put(k(live, 'guide/001.webp'), webp);
+    await env.BUCKET.put(k(live, 'guide/002.webp'), webp);
+    const step = (n: number, image: string) => ({ n, text: `L${n}`, action: 'click', waktu: nowIso, url: 'https://a.test/', image });
+    assert.equal((await commit({ uploadToken: live.uploadToken, guide: { v: 1, steps: [step(1, '001.webp'), step(2, '002.webp')] } })).status, 200);
+    // Same ext as the live video (same key) + an image the live guide references + a new one; and an mp4 session.
+    const re1 = await init({ ...folder, title: 'live', runId, guideImages: ['002.webp', '003.webp'] });
+    await env.BUCKET.put(k(re1, 'video.webm'), webm);
+    await env.BUCKET.put(k(re1, 'guide/002.webp'), webp);
+    await env.BUCKET.put(k(re1, 'guide/003.webp'), webp);
+    const re2 = await init({ ...folder, title: 'live', runId, videoExt: 'mp4' });
+    await env.BUCKET.put(k(re2, 'video.mp4'), webm);
+    // While re2 can still commit, re1's objects (same keys) are left alone; only re1's row goes.
+    expire(re1, longAgo);
+    await sweepExpiredUploads(env);
+    assert.ok(!pending(re1));
+    assert.ok(await has(k(live, 'guide/003.webp')));
+    expire(re2, longAgo);
+    // Simulate re1 again, now with no session in flight.
+    const re3 = await init({ ...folder, title: 'live', runId, guideImages: ['002.webp', '003.webp'] });
+    await env.BUCKET.put(k(re3, 'guide/002.webp'), webp);
+    expire(re3, longAgo);
+    await sweepExpiredUploads(env);
+    assert.ok(!pending(re2) && !pending(re3));
+    assert.deepEqual(
+      await Promise.all(['video.webm', 'run.json', 'guide.json', 'guide/001.webp', 'guide/002.webp', 'video.mp4', 'guide/003.webp'].map((n) => has(k(live, n)))),
+      [true, true, true, true, true, false, false],
+    );
+
+    // 4. Batch size bounds one sweep; init sweeps opportunistically too (small batch: INIT_SWEEP_BATCH).
+    const many = [];
+    for (let i = 0; i < 3 + INIT_SWEEP_BATCH; i++) many.push(await init({ ...folder, title: `batch ${i}`, hasVideo: false }));
+    for (const i of many) expire(i, longAgo);
+    assert.equal((await sweepExpiredUploads(env, { limit: 2 })).rows, 2);
+    assert.equal(many.filter(pending).length, 1 + INIT_SWEEP_BATCH);
+    await init({ ...folder, title: 'trigger', hasVideo: false });
+    assert.equal(many.filter(pending).length, 1); // init swept only INIT_SWEEP_BATCH rows
+    await init({ ...folder, title: 'trigger 2', hasVideo: false });
+    assert.equal(many.filter(pending).length, 0);
+
+    // 4b. guide.json of the live run exists but cannot be read (transient stream error): the row is kept and
+    // nothing is deleted; the next sweep (readable again) proceeds.
+    const runId2 = 'ef'.repeat(10);
+    const l2 = await init({ ...folder, title: 'live2', runId: runId2, hasVideo: false, guideImages: ['001.webp'] });
+    await env.BUCKET.put(k(l2, 'guide/001.webp'), webp);
+    assert.equal((await commit({ uploadToken: l2.uploadToken, guide: { v: 1, steps: [step(1, '001.webp')] } })).status, 200);
+    const r4 = await init({ ...folder, title: 'live2', runId: runId2, hasVideo: false, guideImages: ['001.webp'] });
+    await env.BUCKET.put(k(r4, 'guide/001.webp'), webp); // init cleared it; the re-upload PUT restores it
+    expire(r4, longAgo);
+    const realBucket = env.BUCKET;
+    const brokenEnv = {
+      ...env,
+      BUCKET: {
+        ...realBucket,
+        get: async (key: string, o?: R2GetOptions) => {
+          const obj = await realBucket.get(key, o);
+          if (!obj || key !== k(l2, 'guide.json')) return obj;
+          return { ...obj, json: async () => { throw new Error('stream reset'); } } as R2ObjectBody;
+        },
+      } as R2Bucket,
+    };
+    const origError = console.error;
+    console.error = () => {};
+    try {
+      assert.deepEqual(await sweepExpiredUploads(brokenEnv), { rows: 0, objects: 0 });
+    } finally {
+      console.error = origError;
+    }
+    assert.ok(pending(r4));
+    assert.ok(await has(k(l2, 'guide/001.webp')));
+    assert.equal((await sweepExpiredUploads(env)).rows, 1);
+    assert.ok(!pending(r4));
+    assert.ok(await has(k(l2, 'guide/001.webp'))); // referenced by the live guide.json → kept
+
+    // 5. The Worker cron (scheduled handler) runs the sweep; the grace row from step 2 is now old enough.
+    expire(g, longAgo);
+    const waits: Promise<unknown>[] = [];
+    await appWorker.scheduled({}, env, { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException() {} });
+    await Promise.all(waits);
+    assert.ok(!pending(g));
+    assert.equal(await has(k(g, 'video.webm')), false);
   } finally {
     sqlite.close();
   }

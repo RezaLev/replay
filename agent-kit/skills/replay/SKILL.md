@@ -73,13 +73,19 @@ Urutannya: `request_upload` → `PUT` video + tiap gambar Panduan → `commit_re
 | `batchId` + `batchLabel` | Satu `batchId` untuk **semua** rekaman dari satu kali menjalankan tes (maks 64 karakter `A-Z a-z 0-9 . _ : -`, mis. uuid hex atau `gh-<GITHUB_RUN_ID>-<GITHUB_RUN_ATTEMPT>`); `batchLabel` = judul pemanggilan (maks 200) | masuk grup "Tanpa batch" di tab **Batch** |
 | `hasVideo` / `videoExt` | `true` + `webm`/`mp4`, atau `hasVideo: false` | commit gagal bila video diharapkan tapi tidak di-PUT |
 | `guideImages` | Nama file gambar Panduan, mis. `["001.webp","002.webp"]` (format `NNN.webp`/`NNN.jpg`, maks 200) | tidak ada `guideUploadUrls` → Panduan tanpa gambar |
+| `videoBytes` | Ukuran file video persis dalam byte (mis. hasil `stat`/`wc -c`) | ukuran baru dicek saat commit |
+| `guideImageBytes` | Ukuran persis tiap gambar, mis. `{"001.webp": 18234}`; kuncinya harus ada di `guideImages` | ukuran baru dicek saat commit |
 
-Hasil: `{ uploadToken, uploadUrl, contentType, guideUploadUrls: { "001.webp": "<url>" , ... }, projectId, runId, expiresAt }`.
+Kalau `videoBytes`/`guideImageBytes` diisi, batasnya dicek di awal (video ≤ 250 MB; gambar ≤ 512 KB, total 6 MB → 413 bila lewat) dan ukuran itu **dikunci** di URL PUT.
+
+Hasil: `{ uploadToken, uploadUrl, contentType, videoBytes?, guideUploads: { "001.webp": { url, contentType, bytes? }, ... }, guideUploadUrls: { "001.webp": "<url>" }, projectId, runId, expiresAt }` (`guideUploadUrls` = URL yang sama, untuk klien lama).
 
 ### 2b. PUT file
-- Video (`<= 250 MB`): `PUT uploadUrl` dengan `Content-Type: video/webm` (atau `video/mp4`).
-- Tiap gambar: `PUT guideUploadUrls[nama]` dengan `Content-Type: image/webp` atau `image/jpeg`. Maks **512 KB per gambar, 6 MB total**; isi harus WebP/JPEG asli sesuai ekstensi. Hanya nama yang diminta di `guideImages` sesi ini yang diterima; gambar lama dari unggahan sebelumnya tidak pernah dipakai ulang.
-- **Jangan** kirim header `Authorization` ke URL presigned ini. Contoh: `curl -fsS -X PUT -H "Content-Type: image/webp" --data-binary @guide/001.webp "<url>"`.
+- URL presigned menandatangani `Content-Type`: kirim header `Content-Type` **persis** sama dengan `contentType` yang dikembalikan (tanpa `; charset` atau parameter lain). Bila ukuran dikirim saat `request_upload`, body juga harus berukuran **persis** sama. Tipe atau ukuran lain → `403` dari storage.
+- Video (`<= 250 MB`, WebM/MP4 asli): `PUT uploadUrl` dengan `Content-Type: <contentType>` (`video/webm` atau `video/mp4`). Saat commit, video yang kosong, lebih dari 250 MB, atau bukan WebM/MP4 dihapus dan commit gagal (token masih bisa dipakai untuk PUT ulang selama belum kedaluwarsa).
+- Tiap gambar: `PUT guideUploads[nama].url` dengan `Content-Type: guideUploads[nama].contentType` (`image/webp` atau `image/jpeg`). Maks **512 KB per gambar, 6 MB total**; isi harus WebP/JPEG asli sesuai ekstensi. Hanya nama yang diminta di `guideImages` sesi ini yang diterima; gambar lama dari unggahan sebelumnya tidak pernah dipakai ulang.
+- **Jangan** kirim header `Authorization` ke URL presigned ini. Contoh: `curl -fsS -X PUT -H "Content-Type: image/webp" --data-binary @guide/001.webp "<url>"` (curl mengirim `Content-Length` sesuai file).
+- File yang di-PUT tetapi tidak di-commit sebelum token kedaluwarsa akan dihapus otomatis.
 
 ### 2c. `commit_recording` (scope `write`)
 - `uploadToken`

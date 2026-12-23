@@ -43,15 +43,25 @@ function formatAmzDate(date: Date): { amzDate: string; dateStamp: string } {
   return { amzDate: iso, dateStamp: iso.slice(0, 8) };
 }
 
+/** Headers to lock into a presigned PUT: the client must send exactly these values or R2/S3 answers 403. */
+export interface PresignPutHeaders {
+  /** Signed as `content-type`. */
+  contentType?: string;
+  /** Signed as `content-length` (exact byte count of the body). */
+  contentLength?: number;
+}
+
 /**
- * Generates an AWS SigV4 query-presigned PUT URL for Cloudflare R2 using Web Crypto.
- * Only signs the `host` header so callers can send `Content-Type` without breaking the signature.
+ * Generates an AWS SigV4 query-presigned PUT URL for Cloudflare R2 / S3 using Web Crypto.
+ * Always signs `host`; `content-type` and `content-length` are signed too when given
+ * (X-Amz-SignedHeaders=content-length;content-type;host), so the holder cannot change type or size.
  */
 export async function presignR2PutUrl(
   creds: R2S3Credentials,
   objectKey: string,
   expiresSeconds = 600,
   now = new Date(),
+  lock: PresignPutHeaders = {},
 ): Promise<string> {
   const region = creds.region || 'auto';
   const service = 's3';
@@ -63,18 +73,24 @@ export async function presignR2PutUrl(
   const { amzDate, dateStamp } = formatAmzDate(now);
   const credentialScope = `${dateStamp}/${region}/${service}/aws4_request`;
   const clampedExpiry = Math.min(604800, Math.max(1, Math.floor(expiresSeconds)));
+  // Canonical headers: lowercase names, sorted, `name:value\n` each.
+  const headers: [string, string][] = [];
+  if (lock.contentLength !== undefined) headers.push(['content-length', String(Math.floor(lock.contentLength))]);
+  if (lock.contentType) headers.push(['content-type', lock.contentType.trim()]);
+  headers.push(['host', host]);
+  const signedHeaders = headers.map(([k]) => k).join(';');
 
   const queryParams: [string, string][] = [
     ['X-Amz-Algorithm', 'AWS4-HMAC-SHA256'],
     ['X-Amz-Credential', `${creds.accessKeyId}/${credentialScope}`],
     ['X-Amz-Date', amzDate],
     ['X-Amz-Expires', String(clampedExpiry)],
-    ['X-Amz-SignedHeaders', 'host'],
+    ['X-Amz-SignedHeaders', signedHeaders],
   ];
   queryParams.sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   const canonicalQuery = queryParams.map(([k, v]) => `${encodeRfc3986(k)}=${encodeRfc3986(v)}`).join('&');
-  const canonicalHeaders = `host:${host}\n`;
-  const canonicalRequest = ['PUT', canonicalUri, canonicalQuery, canonicalHeaders, 'host', 'UNSIGNED-PAYLOAD'].join('\n');
+  const canonicalHeaders = headers.map(([k, v]) => `${k}:${v}\n`).join('');
+  const canonicalRequest = ['PUT', canonicalUri, canonicalQuery, canonicalHeaders, signedHeaders, 'UNSIGNED-PAYLOAD'].join('\n');
 
   const stringToSign = [
     'AWS4-HMAC-SHA256',

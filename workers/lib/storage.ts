@@ -1,5 +1,5 @@
 import type { D1Database, R2Bucket, WorkerEnv } from '../env.d.ts';
-import { presignR2PutUrl } from './sigv4.ts';
+import { presignR2PutUrl, type PresignPutHeaders } from './sigv4.ts';
 import { buildReport, cleanSkema } from '../../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../../shared/report/types.ts';
 import {
@@ -60,6 +60,12 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const PERIODS: Record<string, number | null> = { '1d': 86400000, '7d': 604800000, '30d': 2592000000, never: null };
 const UPLOAD_TTL_MS = 10 * 60 * 1000;
 export const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+/** Expired pending uploads are swept only after this extra grace, so a commit that started in time isn't raced. */
+export const PENDING_SWEEP_GRACE_MS = 5 * 60 * 1000;
+/** Rows handled per sweep (cron, Node interval, or opportunistically at upload init) — keeps each run cheap. */
+export const PENDING_SWEEP_BATCH = 50;
+/** Rows swept opportunistically inside upload/init (awaited, so kept small). */
+export const INIT_SWEEP_BATCH = 5;
 const FREE_R2_LIMIT_BYTES = 10 * 1024 * 1024 * 1024;
 const DEFAULT_FREE_UPLOAD_CAP_BYTES = Math.floor(9.5 * 1024 * 1024 * 1024);
 
@@ -1040,7 +1046,54 @@ export interface InitUploadInput {
   videoExt?: string;
   /** Optional: Panduan image file names (NNN.webp / NNN.jpg, ≤ GUIDE_MAX_UPLOAD_IMAGES) to get presigned PUT URLs for. */
   guideImages?: unknown;
+  /** Optional: exact video size in bytes. Checked against MAX_VIDEO_BYTES now and signed into the PUT URL. */
+  videoBytes?: unknown;
+  /** Optional: exact size per guideImages name ({"001.webp": 12345}). Checked now and signed into each PUT URL. */
+  guideImageBytes?: unknown;
   baseUrl?: string;
+}
+
+const videoContentType = (ext: 'webm' | 'mp4') => (ext === 'mp4' ? 'video/mp4' : 'video/webm');
+
+/** Optional byte count from the init body: undefined when absent, else a positive integer (400 otherwise). */
+function optionalByteCount(value: unknown, field: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+    throw httpError(400, `${field} harus berupa bilangan bulat positif (ukuran file dalam byte).`);
+  }
+  return value;
+}
+
+/** Validates guideImageBytes against the requested names and the Panduan limits (per image and total). */
+function parseGuideImageBytes(input: unknown, names: readonly string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  if (input === undefined || input === null) return out;
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    throw httpError(400, 'guideImageBytes harus berupa objek {nama: ukuran byte}.');
+  }
+  let total = 0;
+  for (const [name, raw] of Object.entries(input as Record<string, unknown>)) {
+    if (!names.includes(name)) throw httpError(400, `guideImageBytes: ${name.slice(0, 40)} tidak ada di guideImages.`);
+    const bytes = optionalByteCount(raw, `guideImageBytes.${name}`);
+    if (bytes === undefined) continue;
+    if (bytes > GUIDE_MAX_IMAGE_BYTES) throw httpError(413, `Gambar panduan ${name} melebihi batas ${GUIDE_MAX_IMAGE_BYTES / 1024} KB.`);
+    total += bytes;
+    out.set(name, bytes);
+  }
+  if (total > GUIDE_MAX_TOTAL_BYTES) {
+    throw httpError(413, `Total gambar panduan melebihi batas ${GUIDE_MAX_TOTAL_BYTES / 1024 / 1024} MB.`);
+  }
+  return out;
+}
+
+/** First bytes of a video match its extension: EBML header for .webm, an ISO-BMFF box type for .mp4. */
+export function videoMagicOk(ext: string, b: Uint8Array): boolean {
+  if (ext === 'webm') return b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3;
+  if (ext === 'mp4') {
+    const box = b.length >= 8 ? String.fromCharCode(b[4], b[5], b[6], b[7]) : '';
+    return ['ftyp', 'moov', 'mdat', 'free', 'skip', 'wide'].includes(box);
+  }
+  return false;
 }
 
 function s3Credentials(env: WorkerEnv) {
@@ -1049,8 +1102,11 @@ function s3Credentials(env: WorkerEnv) {
   return endpoint && bucketName && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY ? { endpoint, bucketName } : null;
 }
 
-/** Presigned R2/S3 PUT URL for `key` when S3 credentials are configured (Worker secrets or the Node server), else null. */
-async function presignedPutUrl(env: WorkerEnv, key: string): Promise<string | null> {
+/**
+ * Presigned R2/S3 PUT URL for `key` when S3 credentials are configured (Worker secrets or the Node server), else null.
+ * `lock` is signed into the URL: the client must send exactly that Content-Type (and Content-Length, when given).
+ */
+async function presignedPutUrl(env: WorkerEnv, key: string, lock: PresignPutHeaders): Promise<string | null> {
   const creds = s3Credentials(env);
   if (!creds || !env.R2_ACCESS_KEY_ID || !env.R2_SECRET_ACCESS_KEY) return null;
   const { endpoint, bucketName } = creds;
@@ -1064,18 +1120,27 @@ async function presignedPutUrl(env: WorkerEnv, key: string): Promise<string | nu
     },
     key,
     Math.floor(UPLOAD_TTL_MS / 1000),
+    new Date(),
+    lock,
   );
 }
 
 export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: AccessActor) {
   const { DB: db } = env;
   const now = Date.now();
-  await db.prepare('DELETE FROM pending_uploads WHERE expires_at <= ?').bind(now).run();
+  // Opportunistic cleanup (same sweep as the cron / Node interval, but a small batch so init stays fast).
+  // Never fails the upload: the cron picks up whatever is left.
+  await sweepExpiredUploads(env, { now, limit: INIT_SWEEP_BATCH }).catch((err) => console.error('sweepExpiredUploads (init):', err));
 
   const parsedCap = Number(env.R2_MAX_BYTES || 0);
   const uploadCapBytes = parsedCap > 0 && Number.isFinite(parsedCap) ? parsedCap : DEFAULT_FREE_UPLOAD_CAP_BYTES;
   const usage = await db.prepare('SELECT COALESCE(SUM(video_bytes), 0) AS total_bytes FROM runs').first<{ total_bytes: number }>();
-  if (Number(usage?.total_bytes || 0) >= uploadCapBytes) {
+  const hasVideoInput = input.hasVideo !== false;
+  const declaredVideoBytes = hasVideoInput ? optionalByteCount(input.videoBytes, 'videoBytes') : undefined;
+  if (declaredVideoBytes !== undefined && declaredVideoBytes > MAX_VIDEO_BYTES) {
+    throw httpError(413, `Ukuran video melebihi batas ${MAX_VIDEO_BYTES / 1024 / 1024} MB.`);
+  }
+  if (Number(usage?.total_bytes || 0) + (declaredVideoBytes || 0) >= uploadCapBytes) {
     throw httpError(507, 'Batas aman paket gratis R2 tercapai. Hapus rekaman lama sebelum mengunggah lagi.');
   }
 
@@ -1116,7 +1181,7 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
   }
 
   const runId = typeof input.runId === 'string' && RUN_RE.test(input.runId) ? input.runId : randomHex(10);
-  const hasVideo = input.hasVideo !== false;
+  const hasVideo = hasVideoInput;
   let videoExt: 'webm' | 'mp4' | null = null;
   if (hasVideo) {
     const ext = (input.videoExt || 'webm').toLowerCase().replace(/^\./, '');
@@ -1133,6 +1198,7 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
   if (!batch) throw httpError(400, INVALID_BATCH_MESSAGE);
   const guideImages = parseGuideImageNames(input.guideImages);
   if (!Array.isArray(guideImages)) throw httpError(400, guideImages.error);
+  const guideImageBytes = parseGuideImageBytes(input.guideImageBytes, guideImages);
 
   const uploadToken = randomToken(32);
   const tokenHash = await sha256Hex(uploadToken);
@@ -1172,23 +1238,36 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
 
   const base = (input.baseUrl || '').replace(/\/+$/, '');
   let uploadUrl: string | null = null;
-  if (hasVideo && videoKey) {
-    uploadUrl = (await presignedPutUrl(env, videoKey)) || `${base}/api/replay/upload/${uploadToken}`;
+  const contentType = videoExt ? videoContentType(videoExt) : null;
+  if (videoExt && videoKey) {
+    // Presigned URLs sign Content-Type (and Content-Length when videoBytes was given): R2/S3 answer 403 otherwise.
+    uploadUrl =
+      (await presignedPutUrl(env, videoKey, { contentType: videoContentType(videoExt), contentLength: declaredVideoBytes })) ||
+      `${base}/api/replay/upload/${uploadToken}`;
   }
   // Panduan images go straight to storage like the video; without S3 credentials they go through the
   // Worker route PUT /api/replay/upload/<token>/guide/<name>. commit_recording verifies them.
+  // guideUploadUrls is kept for older clients; guideUploads adds the Content-Type each PUT must send.
   const guideUploadUrls: Record<string, string> = {};
+  const guideUploads: Record<string, { url: string; contentType: string; bytes?: number }> = {};
   for (const name of guideImages) {
-    guideUploadUrls[name] =
-      (await presignedPutUrl(env, guideKey(projectId, runId, name))) || `${base}/api/replay/upload/${uploadToken}/guide/${name}`;
+    const type = guideImageType(name);
+    const bytes = guideImageBytes.get(name);
+    const url =
+      (await presignedPutUrl(env, guideKey(projectId, runId, name), { contentType: type, contentLength: bytes })) ||
+      `${base}/api/replay/upload/${uploadToken}/guide/${name}`;
+    guideUploadUrls[name] = url;
+    guideUploads[name] = { url, contentType: type, ...(bytes !== undefined ? { bytes } : {}) };
   }
 
   return {
     uploadToken,
     uploadUrl,
     method: hasVideo ? 'PUT' : null,
-    contentType: videoExt === 'mp4' ? 'video/mp4' : videoExt === 'webm' ? 'video/webm' : null,
+    contentType,
+    ...(declaredVideoBytes !== undefined && videoExt ? { videoBytes: declaredVideoBytes } : {}),
     guideUploadUrls,
+    guideUploads,
     expiresAt: new Date(expiresAt).toISOString(),
     projectId,
     runId,
@@ -1199,10 +1278,8 @@ async function getPendingUpload(db: D1Database, uploadToken: string): Promise<Pe
   if (!TOKEN_RE.test(uploadToken || '')) throw httpError(401, 'Token upload tidak valid atau kedaluwarsa.');
   const tokenHash = await sha256Hex(uploadToken);
   const row = await db.prepare('SELECT * FROM pending_uploads WHERE token_hash = ?').bind(tokenHash).first<PendingUploadRow>();
-  if (!row || Number(row.expires_at) <= Date.now()) {
-    if (row) await db.prepare('DELETE FROM pending_uploads WHERE token_hash = ?').bind(tokenHash).run();
-    throw httpError(401, 'Token upload tidak valid atau kedaluwarsa.');
-  }
+  // An expired row is left for sweepExpiredUploads, which also removes the objects PUT to its URLs.
+  if (!row || Number(row.expires_at) <= Date.now()) throw httpError(401, 'Token upload tidak valid atau kedaluwarsa.');
   return row;
 }
 
@@ -1288,6 +1365,30 @@ export async function commitUpload(
   if (row.video_key) {
     const head = await bucket.head(row.video_key);
     if (!head) throw httpError(400, 'File video belum diunggah ke uploadUrl.');
+    // A presigned PUT without videoBytes is not size-locked: enforce the limit and the format here. A bad
+    // object is deleted and the commit fails (the token stays valid until it expires, so the client can re-PUT).
+    let problem: [number, string] | null = null;
+    if (head.size <= 0) problem = [400, 'File video kosong.'];
+    else if (head.size > MAX_VIDEO_BYTES) problem = [413, `Ukuran video melebihi batas ${MAX_VIDEO_BYTES / 1024 / 1024} MB.`];
+    else {
+      const start = await bucket.get(row.video_key, { range: { offset: 0, length: 12 } });
+      const ext = row.video_ext || row.video_key.split('.').pop() || '';
+      if (!start || !videoMagicOk(ext, new Uint8Array(await start.arrayBuffer()))) {
+        problem = [400, `Isi file video tidak cocok dengan format .${ext} (WebM/MP4).`];
+      }
+    }
+    if (problem) {
+      // Re-upload whose PUT never arrived: the object is still the committed run's live video. Keep it.
+      const live = await db
+        .prepare('SELECT video_key FROM runs WHERE project_id = ? AND id = ?')
+        .bind(row.project_id, row.run_id)
+        .first<{ video_key: string | null }>();
+      if (live?.video_key === row.video_key) {
+        throw httpError(400, 'Video baru belum diterima di uploadUrl (yang ada masih video rekaman sebelumnya). PUT ulang video lalu commit.');
+      }
+      await bucket.delete(row.video_key);
+      throw httpError(problem[0], problem[1]);
+    }
     videoBytes = head.size;
   }
 
@@ -1403,6 +1504,87 @@ export async function commitUpload(
     ...(savedGuide?.guideMissingImages.length ? { guideMissingImages: savedGuide.guideMissingImages } : {}),
     skema: Boolean(skema),
   };
+}
+
+export interface SweepOptions {
+  now?: number;
+  graceMs?: number;
+  limit?: number;
+}
+
+/**
+ * Like guideObjectKeys, but throws when guide.json exists and cannot be read or parsed (e.g. a transient body
+ * stream error on S3), instead of treating it as "no guide" — the sweep must not delete images it references.
+ */
+async function liveGuideKeysStrict(bucket: R2Bucket, projectId: string, runId: string): Promise<string[]> {
+  const obj = await bucket.get(guideJsonKey(projectId, runId));
+  if (!obj) return [];
+  const raw = await obj.json<unknown>(); // throws on read/parse errors → row kept for the next sweep
+  const guide = cleanGuide(raw);
+  if (!guide) throw new Error(`guide.json tidak valid: ${guideJsonKey(projectId, runId)}`);
+  const keys = [guideJsonKey(projectId, runId)];
+  for (const step of guide.steps) if (step.image) keys.push(guideKey(projectId, runId, step.image));
+  return keys;
+}
+
+/**
+ * Object keys an expired upload session may have PUT that nothing live uses. Safety rules:
+ * - another session for the same (project_id, run_id) that can still commit → nothing (it writes the same keys);
+ * - no committed run → the session's video key (stored ext) and every requested Panduan image key;
+ * - a committed run exists (re-upload) → only keys the live run does not use: the video key when the run's
+ *   video_key differs, and images its guide.json does not reference. Live files are never touched.
+ */
+async function orphanedUploadKeys(env: Pick<WorkerEnv, 'DB' | 'BUCKET'>, row: PendingUploadRow, cutoff: number): Promise<string[]> {
+  const keys = [
+    ...(row.video_key ? [row.video_key] : []),
+    ...[...pendingGuideImages(row)].map((name) => guideKey(row.project_id, row.run_id, name)),
+  ];
+  if (!keys.length) return [];
+  const inFlight = await env.DB.prepare(
+    'SELECT token_hash FROM pending_uploads WHERE project_id = ? AND run_id = ? AND token_hash <> ? AND expires_at > ?',
+  )
+    .bind(row.project_id, row.run_id, row.token_hash, cutoff)
+    .first<{ token_hash: string }>();
+  if (inFlight) return [];
+  const run = await env.DB.prepare('SELECT video_key FROM runs WHERE project_id = ? AND id = ?')
+    .bind(row.project_id, row.run_id)
+    .first<{ video_key: string | null }>();
+  if (!run) return keys;
+  const live = new Set(await liveGuideKeysStrict(env.BUCKET, row.project_id, row.run_id));
+  if (run.video_key) live.add(run.video_key);
+  return keys.filter((k) => !live.has(k));
+}
+
+/**
+ * Removes upload sessions that expired more than `graceMs` ago (oldest first, at most `limit`), together with
+ * the objects PUT to their presigned URLs that were never committed (see orphanedUploadKeys). Run by the
+ * Worker cron, the Node server's interval and opportunistically at upload init. A row whose objects could not
+ * be deleted is kept for the next sweep.
+ */
+export async function sweepExpiredUploads(
+  env: Pick<WorkerEnv, 'DB' | 'BUCKET'>,
+  opts: SweepOptions = {},
+): Promise<{ rows: number; objects: number }> {
+  const now = opts.now ?? Date.now();
+  const cutoff = now - (opts.graceMs ?? PENDING_SWEEP_GRACE_MS);
+  const limit = Math.max(1, Math.floor(opts.limit ?? PENDING_SWEEP_BATCH));
+  const { results } = await env.DB.prepare('SELECT * FROM pending_uploads WHERE expires_at <= ? ORDER BY expires_at LIMIT ?')
+    .bind(cutoff, limit)
+    .all<PendingUploadRow>();
+  let rows = 0;
+  let objects = 0;
+  for (const row of results || []) {
+    try {
+      const keys = await orphanedUploadKeys(env, row, cutoff);
+      if (keys.length) await env.BUCKET.delete(keys);
+      await env.DB.prepare('DELETE FROM pending_uploads WHERE token_hash = ?').bind(row.token_hash).run();
+      rows += 1;
+      objects += keys.length;
+    } catch (err) {
+      console.error('sweepExpiredUploads: row kept for the next sweep', err);
+    }
+  }
+  return { rows, objects };
 }
 
 export async function lookupPublicShare(

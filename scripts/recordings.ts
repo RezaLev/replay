@@ -12,6 +12,7 @@ import {
   GUIDE_MAX_TOTAL_BYTES,
   cleanGuide,
   decodeGuideImages,
+  guideImageType,
   imageMagicOk,
   parseGuideImageNames,
   validGuideNote,
@@ -568,6 +569,9 @@ export interface InitUploadInput {
   hasVideo?: boolean;
   videoExt?: string;
   guideImages?: unknown;
+  /** Accepted for API parity with the server; dev mode has no presigned URLs, so sizes are not locked. */
+  videoBytes?: unknown;
+  guideImageBytes?: unknown;
   baseUrl?: string;
 }
 
@@ -648,6 +652,9 @@ export async function initUpload(input: InitUploadInput) {
     method: hasVideo ? 'PUT' : null,
     contentType: videoExt === 'mp4' ? 'video/mp4' : videoExt === 'webm' ? 'video/webm' : null,
     guideUploadUrls: Object.fromEntries(guideImageNames.map((n) => [n, `${base}/api/replay/upload/${uploadToken}/guide/${n}`])),
+    guideUploads: Object.fromEntries(
+      guideImageNames.map((n) => [n, { url: `${base}/api/replay/upload/${uploadToken}/guide/${n}`, contentType: guideImageType(n) }]),
+    ),
     expiresAt: new Date(expiresAt).toISOString(),
     projectId,
     runId,

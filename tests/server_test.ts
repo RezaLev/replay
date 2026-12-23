@@ -350,7 +350,7 @@ test('Node unified app handles healthz, forwarded HTTPS origin, static SPA, and 
       new Request(initBody.uploadUrl, {
         method: 'PUT',
         headers: { 'Content-Type': 'video/webm' },
-        body: new Uint8Array([0, 1, 2, 3, 4, 5, 6, 7]),
+        body: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 4, 5, 6, 7]), // WebM (EBML) magic: commit checks it
       }),
     );
     assert.equal(putVideo.status, 200);

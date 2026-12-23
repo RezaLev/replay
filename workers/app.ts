@@ -1,4 +1,4 @@
-import type { WorkerEnv } from './env.d.ts';
+import type { ExecutionContext, WorkerEnv } from './env.d.ts';
 import { handleAdminRoutes } from './lib/admin.ts';
 import { handleAuthRoutes, originOk, requireAuth } from './lib/auth.ts';
 import { handleMcpWorker } from './lib/mcp.ts';
@@ -30,6 +30,7 @@ import {
   type AccessActor,
   type InitUploadInput,
   type ManageRunInput,
+  sweepExpiredUploads,
 } from './lib/storage.ts';
 import { exportReport, isFormat } from '../shared/report/format.ts';
 import { guideImageType } from '../shared/guide.ts';
@@ -81,6 +82,14 @@ export default {
     // Public share pages live on the same domain as the app (same as the Node server); they keep their own stricter headers.
     if (SHARE_ROUTE_RE.test(new URL(request.url).pathname)) return shareWorker.fetch(request, env);
     return withAppSecurityHeaders(await handleApp(request, withMailerFromEnv(env)));
+  },
+  /** Cron trigger (workers/wrangler.app.toml [triggers]): removes expired upload sessions and their orphaned objects. */
+  async scheduled(_controller: unknown, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      sweepExpiredUploads(env).then((r) => {
+        if (r.rows) console.log(`sweepExpiredUploads: ${r.rows} sesi, ${r.objects} objek`);
+      }),
+    );
   },
 };
 

@@ -556,7 +556,7 @@ class GuideUploadTest(unittest.TestCase):
                                {'n': 3, 'text': 'c', 'image': '003.webp'}, {'n': 4, 'text': 'd', 'image': None}]}
     IMAGES = {'001.webp': b'RIFF0000WEBP', '002.jpg': b'\xff\xd8' + b'x' * (600 * 1024), '003.webp': b'RIFF1111WEBP'}
 
-    def run_upload(self, init_extra, fail=()):
+    def run_upload(self, init_extra, fail=(), video_path=None):
         calls = []
         class Resp(io.BytesIO):
             def __enter__(self): return self
@@ -569,7 +569,7 @@ class GuideUploadTest(unittest.TestCase):
             return Resp(json.dumps({'ok': True, 'guideSteps': 4}).encode())
         meta = {'id': 'r', 'title': 't', 'guide': self.GUIDE, 'guideImages': self.IMAGES}
         with mock.patch('urllib.request.urlopen', fake_urlopen), mock.patch('sys.stderr', io.StringIO()):
-            collect.upload_remote('https://replay.example', 'rk_x', {'name': 'p', 'path': '/p'}, meta, None)
+            collect.upload_remote('https://replay.example', 'rk_x', {'name': 'p', 'path': '/p'}, meta, video_path)
         return calls
 
     def test_presigned_guide_images_are_put_and_commit_carries_steps_only(self):
@@ -586,6 +586,22 @@ class GuideUploadTest(unittest.TestCase):
         self.assertNotIn('images', commit['guide'])
         self.assertEqual([s['image'] for s in commit['guide']['steps']], ['001.webp', None, None, None])  # failed PUT -> null
         self.assertEqual(self.GUIDE['steps'][0]['image'], '001.webp')  # input not mutated
+
+    def test_sizes_are_declared_and_returned_content_types_are_sent_exactly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / 'video.webm'; video.write_bytes(b'\x1aE\xdf\xa3' + b'v' * 96)
+            uploads = {'001.webp': {'url': 'https://r2.example/new1', 'contentType': 'image/webp', 'bytes': 12},
+                       '003.webp': {'url': 'https://r2.example/new3', 'contentType': 'image/webp'}}
+            calls = self.run_upload({'uploadUrl': 'https://r2.example/v', 'contentType': 'video/webm',
+                                     'guideUploadUrls': {'001.webp': 'https://r2.example/old1', '003.webp': 'https://r2.example/old3'},
+                                     'guideUploads': uploads}, video_path=video)
+        init = json.loads(calls[0].data)
+        self.assertEqual(init['videoBytes'], 100)
+        self.assertEqual(init['guideImageBytes'], {'001.webp': len(self.IMAGES['001.webp']), '003.webp': len(self.IMAGES['003.webp'])})
+        puts = [c for c in calls if c.get_method() == 'PUT']
+        self.assertEqual([c.full_url for c in puts], ['https://r2.example/v', 'https://r2.example/new1', 'https://r2.example/new3'])
+        self.assertEqual([c.get_header('Content-type') for c in puts], ['video/webm', 'image/webp', 'image/webp'])
+        self.assertEqual(len(puts[0].data), 100)
 
     def test_older_server_without_guide_upload_urls_falls_back_to_inline_base64(self):
         calls = self.run_upload({})

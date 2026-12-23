@@ -28,6 +28,11 @@ GOOGLE_CLIENT_ID = "162080630532-b26q3gbr509a5135l34f3e4it9868g9f.apps.googleuse
 #   wrangler secret put R2_ACCESS_KEY_ID -c workers/wrangler.app.toml
 #   wrangler secret put R2_SECRET_ACCESS_KEY -c workers/wrangler.app.toml
 
+# Sapu sesi upload kedaluwarsa (pending_uploads) + objek presigned yang tidak pernah di-commit.
+# Lihat sweepExpiredUploads di workers/lib/storage.ts dan docs/deploy-cloudflare.md.
+[triggers]
+crons = ["*/30 * * * *"]
+
 [[d1_databases]]
 binding = "DB"
 database_name = "replay-db"
