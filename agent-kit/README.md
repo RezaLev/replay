@@ -2,11 +2,16 @@
 
 Isi paket ini:
 
-- `skills/replay/SKILL.md`: instruksi skill lengkap (capture Playwright, upload MCP Presigned R2, skema `events`, debugging).
-- `skills/replay/scripts/collect.py` & `trace_capture.py`: pengumpul report & trace Playwright + uploader REST ke `REPLAY_URL`.
-- `skills/replay/scripts/run_playwright_replay.mjs`: runner Playwright lintas proyek (`REPLAY_RECORD=1` + `--trace=on` + JSON report + panggil `collect.py`).
+- `skills/replay/SKILL.md`: instruksi skill lengkap (jalur default script, unggah manual MCP + checklist field wajib, skema `events`/Panduan, verifikasi setelah unggah, debugging).
+- `skills/replay/scripts/run_playwright_replay.mjs`: runner Playwright lintas proyek (`REPLAY_RECORD=1` + `--trace=on` + JSON report + panggil `collect.py`). **Jalur default** untuk mengunggah.
+- `skills/replay/scripts/collect.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`: pengumpul report & trace Playwright (Timeline, skema, Panduan bergambar) + uploader REST ke `REPLAY_URL`.
 - `mcp/mcp-config.example.json`: contoh konfigurasi MCP HTTP server.
 - `ci/github-actions-replay.yml`: contoh workflow GitHub Actions untuk upload rekaman CI/CD (tanpa AI agent).
 - `rules/AGENTS-replay-snippet.md`: snippet opsional untuk `AGENTS.md` / `CLAUDE.md`.
+
+Aturan singkat untuk agent:
+1. Unggah lewat `run_playwright_replay.mjs` / `collect.py` (butuh `REPLAY_URL` + `REPLAY_API_KEY` scope `write`). Hasilnya lengkap: langkah, skema, Panduan dengan screenshot, waktu mulai, durasi, folder, batch.
+2. Unggah manual lewat MCP (`request_upload` → PUT video & gambar ke `guideUploadUrls` → `commit_recording`) hanya bila tidak ada trace/script, dan isi semua field di checklist SKILL.md bagian 2 (terutama `startedAt`, `duration`, `projectPath` yang sama per repo, `batchId`, `guideImages`).
+3. Selalu verifikasi dari hasil `commit_recording` (`eventCount`, `hasVideo`, `guideSteps`/`guideImages`, tanpa `guideMissingImages`, `skema`) lalu `get_recording` (`includeEvents: false`: `startedAt`, `batchId`, `video`, `panduan`), dan laporkan ke pengguna bila ada yang hilang.
 
 Dokumentasi integrasi Playwright CI/CD lengkap (GitHub Actions, GitLab CI, troubleshooting, keamanan) ada di [`docs/playwright-cicd.md`](../docs/playwright-cicd.md) dan versi interaktif di halaman **Panduan** (`/panduan`) pada aplikasi web.

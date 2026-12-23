@@ -1,15 +1,17 @@
 ---
 name: replay
-description: Rekam, unggah, cari, dan analisa rekaman pengujian Playwright (video, timeline langkah, network request, console log) di server Replay melalui MCP atau helper script.
+description: Rekam, unggah, cari, dan analisa rekaman pengujian Playwright (video, timeline langkah, Panduan bergambar, network request, console log) di server Replay melalui helper script atau MCP.
 ---
 
 # Replay — Skill Pengujian & Debugging
 
 Gunakan skill ini saat pengguna meminta menjalankan pengujian Playwright untuk direkam ke Replay, mengunggah hasil tes UI, atau menganalisa kegagalan pengujian dari Replay.
 
-## 1. Menjalankan Playwright & mengunggah otomatis
+**Jalur default untuk mengunggah adalah script** (`run_playwright_replay.mjs` / `collect.py`, bagian 1). Script itu otomatis mengisi semua yang dibutuhkan aplikasi: langkah Timeline, skema terbaca, **Panduan** (langkah + screenshot), waktu mulai, durasi, folder yang benar, dan batch. Unggah manual lewat MCP (bagian 2) hanya dipakai bila tidak ada Playwright trace atau script tidak bisa dijalankan, dan agent **wajib** mengisi sendiri semua field di checklist bagian 2. Rekaman yang diunggah manual tanpa field itu muncul tanpa jam mulai, di folder yang salah, tanpa batch, tanpa skema, dan tanpa Panduan.
 
-Gunakan wrapper Node di sebelah skill ini (membutuhkan `REPLAY_URL` dan `REPLAY_API_KEY` di environment untuk unggah ke server remote/hosted):
+## 1. Jalur default: jalankan Playwright & unggah otomatis
+
+Wrapper Node di sebelah skill ini menjalankan tes lalu memanggil `collect.py`. Butuh `REPLAY_URL` dan `REPLAY_API_KEY` (scope `write`) di environment untuk mengunggah; tanpa keduanya hasil hanya disimpan lokal (lihat 2c).
 
 ```sh
 node "<skill-dir>/scripts/run_playwright_replay.mjs" --title "Hasil pengujian pembayaran" -- tests/checkout.spec.ts --project=chromium
@@ -40,7 +42,7 @@ Tanpa `actionTimeout`, klik/isi ke elemen yang tidak muncul menunggu sampai selu
 ### Wajib untuk Timeline skenario
 - Bungkus setiap tahap alur pada tes Playwright dengan **`await test.step('Nama langkah', async () => { ... })`** (atau lampirkan attachment JSON `Replay timeline` berisi array `{ langkah, waktu }`).
 - `trace_capture.py` memiliki fallback membaca aksi browser utama (`goto`/`click`/`fill`/`expect`) dari `trace.zip`, tetapi `test.step(...)` tetap wajib agar judul langkah deskriptif dalam bahasa pengguna.
-- Setelah mengunggah, pastikan rekaman memiliki langkah (`langkah`) dan video/log sesuai hasil aktual (bisa dicek via `get_recording`).
+- Panduan (screenshot per langkah) hanya terbentuk bila trace aktif (`--trace=on`, otomatis lewat wrapper).
 
 Jika hanya ingin memproses file `report.json` Playwright yang sudah ada:
 
@@ -48,18 +50,67 @@ Jika hanya ingin memproses file `report.json` Playwright yang sudah ada:
 python3 "<skill-dir>/scripts/collect.py" /path/ke/report.json /path/ke/repo "Judul pengujian"
 ```
 
-## 2. Mengunggah langsung lewat MCP (tanpa `collect.py`)
+`collect.py` mengunggah gambar Panduan lewat URL presigned (`guideUploadUrls`) lalu mencetak `Replay: terunggah -> <url>`. Setelah itu tetap lakukan verifikasi di bagian 3.
 
-Saat memakai alur MCP (berlaku dengan R2 Presigned PUT URL — nol traffic video melewati Worker):
-1. Panggil **`request_upload`** (`write` scope) dengan:
-   - `title`: judul skenario (maks 200 karakter)
-   - `projectName` & `projectPath`: nama dan absolute path root repo (konsisten per proyek)
-   - `status`: `'passed' | 'failed' | 'skipped' | 'unknown'`
-   - `videoExt`: `'webm'` atau `'mp4'` (`hasVideo: false` jika tanpa video)
-   - `batchId` & `batchLabel` (opsional, disarankan): satu `batchId` yang **sama** untuk semua rekaman dari satu kali menjalankan tes (maks 64 karakter `A-Z a-z 0-9 . _ : -`, mis. uuid hex atau `gh-<GITHUB_RUN_ID>-<GITHUB_RUN_ATTEMPT>`), dan `batchLabel` = judul pemanggilan (maks 200). Rekaman lalu dikelompokkan di tab **Batch** folder; tanpa `batchId` masuk grup "Tanpa batch". `collect.py` mengisi keduanya otomatis.
-2. Unggah file video biner (`<= 250 MB`) dengan HTTP **`PUT`** ke `uploadUrl`.
-   - **Penting:** jangan sertakan header `Authorization: Bearer rk_...` ke `uploadUrl` presigned R2.
-3. Panggil **`commit_recording`** (`write` scope) dengan `uploadToken`, `videoStart` (ISO string saat video mulai atau `null`), `approximate` (`boolean`), dan `events` (array).
+### Punya MCP tapi tidak punya `REPLAY_API_KEY`?
+Script butuh API key, MCP tidak memberikannya. Pilihan, urut dari yang terbaik:
+1. Minta pengguna membuat API key (**Profil & pengaturan → API keys**, scope `read,write`) dan menaruhnya di environment, lalu jalankan jalur default.
+2. Jalankan script **tanpa** `REPLAY_URL`/`REPLAY_API_KEY` sehingga hasilnya tersimpan lokal, lalu unggah file-file itu lewat MCP persis seperti di bagian 2c. Ini jalur paling andal untuk agent yang hanya punya MCP. Dalam mode lokal `collect.py` mencetak satu baris per rekaman: `Replay: disimpan -> <folder>`; setiap `<folder>` itu satu rekaman untuk diunggah.
+
+## 2. Unggah manual lewat MCP (tanpa trace / tanpa script)
+
+Urutannya: `request_upload` → `PUT` video + tiap gambar Panduan → `commit_recording` → verifikasi (bagian 3). Token berlaku 10 menit.
+
+### 2a. `request_upload` (scope `write`) — isi semua field ini
+| Field | Isi | Akibat bila kosong |
+| --- | --- | --- |
+| `title` | Judul skenario, mis. `checkout.spec.ts › bayar dengan VA` (maks 200) | ditolak |
+| `status` | `passed` / `failed` / `skipped` / `unknown` | dianggap `passed` |
+| `startedAt` | ISO waktu tes mulai | jam mulai = waktu unggah |
+| `duration` | Durasi tes dalam **milidetik** | durasi tidak tampil |
+| `projectName` + `projectPath` | Nama repo + **absolute path root repo**, nilai yang **sama** untuk setiap rekaman repo itu | folder ditentukan dari (pemilik, `projectPath`); path lain atau kosong = rekaman masuk folder lain |
+| `reportTitle` | Judul pemanggilan tes (mis. isi `--title`) | — |
+| `batchId` + `batchLabel` | Satu `batchId` untuk **semua** rekaman dari satu kali menjalankan tes (maks 64 karakter `A-Z a-z 0-9 . _ : -`, mis. uuid hex atau `gh-<GITHUB_RUN_ID>-<GITHUB_RUN_ATTEMPT>`); `batchLabel` = judul pemanggilan (maks 200) | masuk grup "Tanpa batch" di tab **Batch** |
+| `hasVideo` / `videoExt` | `true` + `webm`/`mp4`, atau `hasVideo: false` | commit gagal bila video diharapkan tapi tidak di-PUT |
+| `guideImages` | Nama file gambar Panduan, mis. `["001.webp","002.webp"]` (format `NNN.webp`/`NNN.jpg`, maks 200) | tidak ada `guideUploadUrls` → Panduan tanpa gambar |
+
+Hasil: `{ uploadToken, uploadUrl, contentType, guideUploadUrls: { "001.webp": "<url>" , ... }, projectId, runId, expiresAt }`.
+
+### 2b. PUT file
+- Video (`<= 250 MB`): `PUT uploadUrl` dengan `Content-Type: video/webm` (atau `video/mp4`).
+- Tiap gambar: `PUT guideUploadUrls[nama]` dengan `Content-Type: image/webp` atau `image/jpeg`. Maks **512 KB per gambar, 6 MB total**; isi harus WebP/JPEG asli sesuai ekstensi. Hanya nama yang diminta di `guideImages` sesi ini yang diterima; gambar lama dari unggahan sebelumnya tidak pernah dipakai ulang.
+- **Jangan** kirim header `Authorization` ke URL presigned ini. Contoh: `curl -fsS -X PUT -H "Content-Type: image/webp" --data-binary @guide/001.webp "<url>"`.
+
+### 2c. `commit_recording` (scope `write`)
+- `uploadToken`
+- `events`: array linimasa (lihat skema di bawah); setiap event wajib punya `waktu` ISO. Event setelah urutan ke-2.000 **dipotong diam-diam** (tidak ditolak), jadi bila lebih dari itu, pangkas sendiri: simpan semua langkah (`langkah`), console error, dan request gagal (`status` >= 400) lebih dulu, baru sisanya.
+- `videoStart`: ISO waktu frame pertama video (untuk sinkron langkah ↔ video), atau `null`.
+- `approximate`: `true` bila waktu langkah hanya perkiraan.
+- `skema`: `{ "langkah": string[], "ekspektasi": string[], "bukti": string | null }` (bukti = pesan error singkat untuk tes gagal).
+- `guide`: `{ "v": 1, "steps": [ ... ] }` **tanpa** `images` (gambar sudah di-PUT). Field per langkah:
+  - `n` nomor urut (1-based), `text` instruksi berbahasa Indonesia (wajib, maks 500), `action` `click|dblclick|fill|select|check|uncheck|press|hover|upload|goto`
+  - `waktu` ISO waktu aksi (jam yang sama dengan `events[].waktu`), `url` URL halaman, `pageTitle` judul halaman atau `null`
+  - `image` nama file yang di-PUT (`"001.webp"`) atau `null`
+  - `viewport` `{w,h}` ukuran viewport (CSS px) yang ditangkap gambar; `box` `{x,y,w,h}` kotak elemen target dan `point` `{x,y}` titik klik dalam CSS px viewport itu (boleh `null`)
+- Inline base64 `guide.images` masih diterima demi kompatibilitas, tapi hindari: body MCP dibatasi 8 MB.
+
+Hasil commit: `{ ok, projectId, runId, url, eventCount, hasVideo, guideSteps, guideImages, guideMissingImages?, skema }`. `guideMissingImages` = gambar yang dirujuk langkah tetapi tidak diminta di `guideImages`, tidak di-PUT, terlalu besar, atau bukan WebP/JPEG; langkahnya tetap tersimpan dengan `image: null`. Ulangi `request_upload` (token baru) → PUT → commit bila ada gambar yang hilang.
+
+**Dari hasil `collect.py` lokal** (tanpa `REPLAY_URL`/`REPLAY_API_KEY`, file ditulis ke `<skill-dir>/recordings/<projectId>/<runId>/`):
+
+| File lokal | Dikirim sebagai |
+| --- | --- |
+| `../project.json` → `name`, `path` | `request_upload.projectName`, `projectPath` |
+| `run.json` → `title`, `status`, `startedAt`, `duration`, `reportTitle`, `batchId`, `batchLabel` | field `request_upload` yang sama |
+| `video.webm` / `video.mp4` (ada/tidak) | `hasVideo`, `videoExt`; file di-PUT ke `uploadUrl` |
+| `guide/*.webp` / `guide/*.jpg` yang dirujuk `guide.json` | `request_upload.guideImages`; tiap file di-PUT ke `guideUploadUrls[nama]` |
+| `run.json` → `events`, `videoStart`, `approximate` | `commit_recording.events`, `videoStart`, `approximate` |
+| `skema.json` → `langkah`, `ekspektasi`, `bukti` | `commit_recording.skema` |
+| `guide.json` (apa adanya, tanpa `images`) | `commit_recording.guide` |
+
+**Jangan kirim** `id`, `projectId`, dan `video` dari `run.json`: `projectId` lokal adalah hash lain dari folder di server, `runId` diberikan server (pakai `projectId`/`runId` dari hasil `request_upload`), dan `video` hanya path lokal. Field `v` di `skema.json` boleh dibuang; field lain di `run.json` (mis. `annotations`) tidak dikirim.
+
+Satu folder `<runId>` = satu rekaman = satu `request_upload` + satu `commit_recording`. Semua rekaman dari satu kali `collect.py` memakai `batchId` yang sama di `run.json`, jadi tetap satu batch.
 
 ### Skema `events` yang dibaca Player Replay
 
@@ -73,15 +124,31 @@ Setiap elemen dalam `events` wajib punya timestamp ISO pada field `waktu` (atau 
   `{ "type": "console", "level": "error", "message": "Uncaught TypeError: ...", "waktu": "2026-12-17T07:00:02.500Z" }`
 
 ### Batas ukuran & keamanan
-- Maksimal **2.000 event**, body JSON commit `< 8 MB`, dan video `<= 250 MB`.
-- **Jangan pernah** memasukkan HTML penuh, gambar base64, password, token, authorization header, secret, atau cookie ke `events` ataupun ke dalam video.
+- Maksimal **2.000 event** (sisanya dipotong), body JSON commit `< 8 MB` (lewat MCP; REST `upload/commit` 12 MB), video `<= 250 MB`, gambar Panduan 512 KB/gambar & 6 MB total (maks 300 langkah).
+- **Jangan pernah** memasukkan HTML penuh, gambar base64, password, token, authorization header, secret, atau cookie ke `events` ataupun ke dalam video. Gambar Panduan hanya lewat `guideUploadUrls`.
 - Sebelum upload massal, cek **`get_storage_stats`** agar pemakaian R2 tetap aman di bawah batas gratis (10 GB; server otomatis menolak upload di 9.5 GB).
 
-## 3. Debugging & pengelolaan via MCP
+## 3. Verifikasi wajib setelah unggah
+
+Jangan melaporkan "berhasil" sebelum memeriksa hasilnya.
+
+1. **Hasil `commit_recording`** (atau baris `Replay: terunggah -> …` dari `collect.py`, lalu langkah 2):
+   - `eventCount` > 0 (linimasa terisi);
+   - `hasVideo: true` bila tes merekam video;
+   - `guideSteps` > 0 bila ada trace/Panduan, `guideImages` = jumlah gambar yang di-PUT, dan **tidak ada** `guideMissingImages`;
+   - `skema: true`.
+2. **`get_recording`** (`projectId`, `runId`, `includeEvents: false`):
+   - `startedAt` = waktu tes sebenarnya (bukan waktu unggah), `status` sesuai hasil tes, `batchId` terisi, `video` terisi bila ada video, `eventCount` sama dengan hasil commit;
+   - `panduan` berisi jumlah langkah yang sama dengan `guideSteps`, dan `image: true` pada langkah yang seharusnya bergambar;
+   - folder (`projectId`) sama dengan rekaman lain dari repo yang sama (`list_projects`).
+
+Bila ada yang kurang, sampaikan ke pengguna apa yang hilang dan sebabnya (mis. trace tidak aktif, gambar gagal di-PUT, API key tidak ada) — jangan diam-diam melaporkan sukses.
+
+## 4. Debugging & pengelolaan via MCP
 
 - **`get_failure_summary`**: ambil ringkasan langkah, request HTTP `4xx`/`5xx`, dan console error/warning untuk rekaman gagal tanpa membebani context window.
 - **`list_projects`** / **`list_recordings`**: cari proyek atau run berdasarkan filter `projectId`, `status`, dan `query`.
-- **`get_recording`**: baca detail rekaman (`includeEvents: false` untuk metadata & catatan saja). Bila ada Panduan, hasilnya memuat `panduan`: daftar `{ index, text, note? }` per langkah.
+- **`get_recording`**: baca detail rekaman (`includeEvents: false` untuk metadata & catatan saja). Bila ada Panduan, hasilnya memuat `panduan`: daftar `{ index, text, image, note? }` per langkah (`image` = langkah punya gambar).
 - **`add_annotation`**: pasang catatan review pada indeks langkah (`index`, `note`). Dengan `target: "panduan"`, isinya menjadi deskripsi langkah di tab Panduan; ambil `index`-nya dari daftar `panduan` di `get_recording`. Kosongkan `note` untuk menghapus.
 - **`get_share_link`**: buat tautan publik `replay-share` hanya jika diminta pengguna dan rekaman aman dibagikan.
 - **`manage_recording`** / **`manage_folder`**: rename, move, archive/unarchive, delete permanen, atau kelola folder proyek.

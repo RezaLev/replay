@@ -62,6 +62,8 @@ Prosedur ini sudah diuji di stack lokal: jumlah baris di database hasil restore 
 - File rekaman (`/replay-files/*`) dikirim dengan `Cache-Control: private, no-cache`, dan respons share memakai `no-store`, sehingga Cloudflare tidak menyimpannya. Sebagai lapisan tambahan, buat **Cache Rule**: *URI Path starts with `/replay-files/`* → **Bypass cache**. Lakukan hal yang sama untuk `/api/`, `/guide/`, dan `/video/`.
 - Setelah perubahan header cache, lakukan **Purge Cache** (Custom Purge dengan awalan `https://<domain>/replay-files/`, atau Purge Everything) untuk membuang salinan lama.
 - Batas percobaan login dan pendaftaran dihitung per IP dari header `cf-connecting-ip`. Pastikan origin hanya bisa diakses lewat Cloudflare (Tunnel atau firewall), supaya header itu tidak bisa dipalsukan.
+- **D1 (Cloudflare Worker):** sebelum deploy versi yang menerima `guideImages`, jalankan sekali `npx wrangler d1 execute replay-db --remote -c workers/wrangler.app.toml --file=workers/migrate-2026-12-23b.sql` (kolom `pending_uploads.guide_images`). Tanpa itu `upload/init` gagal. Server Node/Postgres menambah kolom ini sendiri saat start.
+- **Batas yang diketahui (unggah presigned):** URL PUT presigned untuk video dan gambar Panduan hanya menandatangani header `host`, jadi R2/S3 tidak membatasi `Content-Type` maupun ukuran saat PUT. Ukuran dan isi gambar Panduan baru diperiksa saat `upload/commit` (gambar tidak valid dihapus, langkahnya tanpa gambar); ukuran video dicatat apa adanya. Objek yang di-PUT tetapi tidak pernah di-commit (token kedaluwarsa) tertinggal di bucket sampai dihapus manual atau lewat lifecycle rule.
 
 ## 5. Checklist konfigurasi
 
@@ -92,7 +94,7 @@ Setiap run, `webServer` di `playwright.config.ts` menjalankan `scripts/e2e-serve
 | Mailpit | SMTP `127.0.0.1:1025`, UI/API `http://127.0.0.1:8025` |
 | Admin seed | `admin@e2e.test` / `e2e-Admin-pass-123` |
 
-Helper ada di `e2e/fixtures.ts`: `login(page, email, pw)`, `apiSession()`, `adminApi()` (sesi admin bersama per worker; batas login 10/menit/IP berlaku untuk seluruh suite), `createApiKey()`, `uploadRecording({ projectName, title, status, startedAt, duration, events, batchId, videoPath })` (lewat `upload/init` → PUT → `upload/commit` yang asli), dan `mailpit.latestEmailTo(addr)` / `mailpit.firstLink(msg)`.
+Helper ada di `e2e/fixtures.ts`: `login(page, email, pw)`, `apiSession()`, `adminApi()` (sesi admin bersama per worker; batas login 10/menit/IP berlaku untuk seluruh suite), `createApiKey()`, `uploadRecording({ projectName, title, status, startedAt, duration, events, batchId, videoPath, guide })` (lewat `upload/init` → PUT video + gambar Panduan ke `guideUploadUrls` → `upload/commit` yang asli), dan `mailpit.latestEmailTo(addr)` / `mailpit.firstLink(msg)`.
 
 Report JSON ditulis ke `test-results/report.json`, di folder yang sama dengan video dan trace, sehingga bisa langsung diproses (`REPLAY_URL`/`REPLAY_API_KEY` kosong → disimpan lokal di `recordings/`):
 

@@ -178,6 +178,7 @@ CREATE TABLE IF NOT EXISTS pending_uploads (
 ALTER TABLE pending_uploads ADD COLUMN IF NOT EXISTS owner_user_id TEXT;
 ALTER TABLE pending_uploads ADD COLUMN IF NOT EXISTS batch_id TEXT;
 ALTER TABLE pending_uploads ADD COLUMN IF NOT EXISTS batch_label TEXT;
+ALTER TABLE pending_uploads ADD COLUMN IF NOT EXISTS guide_images TEXT;
 CREATE INDEX IF NOT EXISTS idx_pending_uploads_expires ON pending_uploads(expires_at);
 `;
 

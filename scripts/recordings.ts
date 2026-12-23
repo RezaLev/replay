@@ -6,7 +6,18 @@ import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash } from 'node:crypto';
 import { buildReport, cleanSkema } from '../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../shared/report/types.ts';
-import { cleanGuide, decodeGuideImages, validGuideNote, withGuideNote, type GuideUpload } from '../shared/guide.ts';
+import {
+  GUIDE_IMAGE_RE,
+  GUIDE_MAX_IMAGE_BYTES,
+  GUIDE_MAX_TOTAL_BYTES,
+  cleanGuide,
+  decodeGuideImages,
+  imageMagicOk,
+  parseGuideImageNames,
+  validGuideNote,
+  withGuideNote,
+  type GuideUpload,
+} from '../shared/guide.ts';
 import { normalizeRunStatus } from '../shared/status.ts';
 import { buildRunHistory, type RunHistory } from '../shared/history.ts';
 import { INVALID_BATCH_MESSAGE, parseBatch } from '../shared/batch.ts';
@@ -523,6 +534,10 @@ interface PendingUpload {
   duration?: number;
   videoExt: 'webm' | 'mp4' | null;
   uploaded: boolean;
+  /** Names requested via guideImages at init; only these are accepted by the upload route. */
+  guideNames: Set<string>;
+  /** Panduan images PUT to guideUploadUrls, held until commit (dev mode has no object storage). */
+  guideImages: Map<string, Uint8Array>;
   expiresAt: number;
 }
 
@@ -552,6 +567,7 @@ export interface InitUploadInput {
   duration?: number;
   hasVideo?: boolean;
   videoExt?: string;
+  guideImages?: unknown;
   baseUrl?: string;
 }
 
@@ -592,6 +608,8 @@ export async function initUpload(input: InitUploadInput) {
 
   const batch = parseBatch(input.batchId, input.batchLabel);
   if (!batch) throw httpError(400, INVALID_BATCH_MESSAGE);
+  const guideImageNames = parseGuideImageNames(input.guideImages);
+  if (!Array.isArray(guideImageNames)) throw httpError(400, guideImageNames.error);
   const status = normalizeRunStatus(input.status);
   const startedAt = typeof input.startedAt === 'string' && Number.isFinite(Date.parse(input.startedAt))
     ? input.startedAt
@@ -618,6 +636,8 @@ export async function initUpload(input: InitUploadInput) {
     duration,
     videoExt,
     uploaded: !hasVideo,
+    guideNames: new Set(guideImageNames),
+    guideImages: new Map(),
     expiresAt,
   });
 
@@ -627,6 +647,7 @@ export async function initUpload(input: InitUploadInput) {
     uploadUrl: hasVideo ? `${base}/api/replay/upload/${uploadToken}` : null,
     method: hasVideo ? 'PUT' : null,
     contentType: videoExt === 'mp4' ? 'video/mp4' : videoExt === 'webm' ? 'video/webm' : null,
+    guideUploadUrls: Object.fromEntries(guideImageNames.map((n) => [n, `${base}/api/replay/upload/${uploadToken}/guide/${n}`])),
     expiresAt: new Date(expiresAt).toISOString(),
     projectId,
     runId,
@@ -691,16 +712,52 @@ export async function writeUploadedVideo(uploadToken: string, req: IncomingMessa
   }
 }
 
-async function writeGuide(dir: string, input: unknown): Promise<void> {
+/** Dev-mode twin of the Worker's guide upload route: keep one Panduan image in memory until commit. */
+export async function writeUploadedGuideImage(uploadToken: string, name: string, req: IncomingMessage): Promise<{ ok: true; bytes: number }> {
+  const entry = getPendingUpload(uploadToken);
+  if (!GUIDE_IMAGE_RE.test(name) || !entry.guideNames.has(name)) {
+    throw httpError(400, 'Nama gambar panduan tidak diminta lewat guideImages saat upload/init.');
+  }
+  const tooBig = `Ukuran gambar panduan melebihi batas ${GUIDE_MAX_IMAGE_BYTES / 1024} KB.`;
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > GUIDE_MAX_IMAGE_BYTES) throw httpError(413, tooBig);
+    chunks.push(chunk);
+  }
+  const bytes = new Uint8Array(Buffer.concat(chunks));
+  if (!imageMagicOk(name, bytes)) throw httpError(400, 'Isi file tidak cocok dengan ekstensi gambar (WebP/JPEG).');
+  entry.guideImages.set(name, bytes);
+  return { ok: true, bytes: bytes.length };
+}
+
+async function writeGuide(dir: string, input: unknown, staged: Map<string, Uint8Array>) {
   const guide = cleanGuide(input);
-  if (!guide) return;
+  if (!guide) return null;
   const images = decodeGuideImages((input as GuideUpload).images, guide);
-  for (const step of guide.steps) if (step.image && !images.has(step.image)) step.image = null;
+  let total = 0;
+  for (const bytes of images.values()) total += bytes.length;
+  for (const step of guide.steps) {
+    const bytes = step.image && !images.has(step.image) ? staged.get(step.image) : undefined;
+    if (bytes && total + bytes.length <= GUIDE_MAX_TOTAL_BYTES) {
+      images.set(step.image!, bytes);
+      total += bytes.length;
+    }
+  }
+  const missing: string[] = [];
+  for (const step of guide.steps) {
+    if (step.image && !images.has(step.image)) {
+      if (!missing.includes(step.image)) missing.push(step.image);
+      step.image = null;
+    }
+  }
   const imgDir = path.join(dir, 'guide');
   await rm(imgDir, { recursive: true, force: true });
   if (images.size) await mkdir(imgDir, { recursive: true });
   for (const [name, bytes] of images) await writeFile(path.join(imgDir, name), bytes);
   await writeJsonAtomic(path.join(dir, 'guide.json'), guide);
+  return { guideSteps: guide.steps.length, guideImages: images.size, guideMissingImages: missing };
 }
 
 export async function commitUpload(input: {
@@ -761,7 +818,7 @@ export async function commitUpload(input: {
   await writeRun(dir, record);
   const skema = cleanSkema(input.skema);
   if (skema) await writeJsonAtomic(path.join(dir, 'skema.json'), { v: 1, ...skema });
-  if (input.guide !== undefined) await writeGuide(dir, input.guide);
+  const savedGuide = input.guide !== undefined ? await writeGuide(dir, input.guide, entry.guideImages) : null;
   pendingUploads.delete(entry.tokenHash);
   invalidateLibrary();
   return {
@@ -769,6 +826,12 @@ export async function commitUpload(input: {
     projectId: entry.projectId,
     runId: entry.runId,
     url: `/recordings/${entry.projectId}/${entry.runId}`,
+    eventCount: events.length,
+    hasVideo: Boolean(entry.videoExt),
+    guideSteps: savedGuide?.guideSteps ?? 0,
+    guideImages: savedGuide?.guideImages ?? 0,
+    ...(savedGuide?.guideMissingImages.length ? { guideMissingImages: savedGuide.guideMissingImages } : {}),
+    skema: Boolean(skema),
   };
 }
 

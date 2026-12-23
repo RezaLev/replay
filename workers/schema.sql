@@ -156,6 +156,7 @@ CREATE TABLE IF NOT EXISTS pending_uploads (
   duration REAL,
   video_ext TEXT,
   video_key TEXT,
+  guide_images TEXT,
   expires_at INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_pending_uploads_expires ON pending_uploads(expires_at);

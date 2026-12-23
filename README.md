@@ -16,7 +16,7 @@ Aplikasi web untuk memutar dan membagikan rekaman pengujian Playwright (video + 
 - **Player sinkron:** memutar video `.webm`/`.mp4` (mendukung HTTP `Range` 206), melompat langsung ke timestamp tiap langkah, inspeksi payload/respons network dan log console, serta catatan langkah (annotations).
 - **Auth & API key:** pendaftaran akun admin pertama di `/login.html`, sesi cookie `httpOnly` (PBKDF2 SHA-256), manajemen API key `rk_…` dengan scope granular (`read`, `write`, `share`), serta monitor kuota penyimpanan.
 - **MCP HTTP endpoint (`/mcp`):** JSON-RPC 2.0 langsung tanpa dependency eksternal (`list_projects`, `list_recordings`, `get_recording`, `get_failure_summary`, `get_storage_stats`, `get_share_link`, `add_annotation`, `manage_recording`, `manage_folder`, `request_upload`, `commit_recording`).
-- **Upload aman hemat bandwidth:** di Cloudflare, `request_upload` / `POST /api/replay/upload/init` menerbitkan **R2 Presigned PUT URL** sekali pakai (10 menit) sehingga file video diunggah langsung ke R2 tanpa membebani CPU/limit body Worker.
+- **Upload aman hemat bandwidth:** di Cloudflare, `request_upload` / `POST /api/replay/upload/init` menerbitkan **R2 Presigned PUT URL** sekali pakai (10 menit) sehingga file video — dan gambar Panduan lewat `guideImages` → `guideUploadUrls` — diunggah langsung ke R2 tanpa membebani CPU/limit body Worker.
 - **Share publik terisolasi:** tautan `/s/<token>` memakai token 256-bit yang di-hash di DB, masa berlaku (`1d`/`7d`/`30d`/`never`), pencabutan instan, CSP ketat, dan penyaringan field sensitif (`password`, `authorization`, `token`, `cookie`, `secret`, `api_key`).
 
 ---
@@ -56,7 +56,7 @@ Cara termudah memasang Replay ke proyek lain (baik untuk AI coding agent maupun 
    - **Dari instance web Anda:** `<REPLAY_URL>/agent-setup.txt` & `<REPLAY_URL>/replay-agent-kit.zip` (juga tersedia di halaman **Pengaturan**).
 
 Isi paket `replay-agent-kit.zip`:
-- `skills/replay/SKILL.md` + `scripts/collect.py`, `trace_capture.py`, `guide_boxes.mjs` (mengukur kotak elemen Panduan langkah untuk trace Playwright baru lewat Chromium headless milik proyek; nonaktifkan dengan `REPLAY_GUIDE_BOXES=0`), `run_playwright_replay.mjs` (runner Playwright lintas repo dengan `--trace=on`, `REPLAY_RECORD=1`, dan upload otomatis ke `REPLAY_URL`).
+- `skills/replay/SKILL.md` + `scripts/collect.py`, `trace_capture.py`, `guide_boxes.mjs` (mengukur kotak elemen Panduan langkah untuk trace Playwright baru lewat Chromium headless milik proyek; nonaktifkan dengan `REPLAY_GUIDE_BOXES=0`), `localize.py` (teks langkah & pesan error berbahasa Indonesia), `run_playwright_replay.mjs` (runner Playwright lintas repo dengan `--trace=on`, `REPLAY_RECORD=1`, dan upload otomatis ke `REPLAY_URL`).
 - `mcp/mcp-config.example.json` (template MCP HTTP `/mcp`).
 - `ci/github-actions-replay.yml` (template workflow CI/CD tanpa agent — cukup isi GitHub Secrets `REPLAY_URL` & `REPLAY_API_KEY`).
 - `rules/AGENTS-replay-snippet.md` (snippet rule opsional untuk `AGENTS.md` / `CLAUDE.md`).

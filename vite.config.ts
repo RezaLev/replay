@@ -15,6 +15,7 @@ import {
   storageStats,
   initUpload,
   writeUploadedVideo,
+  writeUploadedGuideImage,
   commitUpload,
   reportData,
   runHistory,
@@ -340,6 +341,15 @@ function replayApi() {
             return replyJson(res, 200, await initUpload({ ...body, baseUrl: requestBaseUrl(req) }));
           } catch (e) {
             return replyJson(res, errStatus(e) || 400, { error: e instanceof Error ? e.message : 'Gagal memulai upload.' });
+          }
+        }
+        const guideUploadMatch = url.pathname.match(/^\/api\/replay\/upload\/([A-Za-z0-9_-]{43})\/guide\/(\d{3}\.(?:jpg|webp))$/);
+        if (guideUploadMatch) {
+          if (req.method !== 'PUT') return replyJson(res, 405, { error: 'Metode tidak didukung.' });
+          try {
+            return replyJson(res, 200, await writeUploadedGuideImage(guideUploadMatch[1], guideUploadMatch[2], req));
+          } catch (e) {
+            return replyJson(res, errStatus(e) || 400, { error: e instanceof Error ? e.message : 'Gagal mengunggah gambar panduan.' });
           }
         }
         const uploadMatch = url.pathname.match(/^\/api\/replay\/upload\/([A-Za-z0-9_-]{43})$/);

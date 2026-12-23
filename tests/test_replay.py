@@ -198,6 +198,13 @@ class BuildKitTest(unittest.TestCase):
                     'rules/AGENTS-replay-snippet.md',
                 ):
                     self.assertIn(required, names)
+                skill = zf.read('skills/replay/SKILL.md').decode()
+            self.assertIn('guideUploadUrls', skill)  # MCP path carries Panduan images via presigned URLs
+
+    def test_agent_setup_lists_every_script_in_the_zip(self):
+        setup = (Path(build_kit.ROOT) / 'public' / 'agent-setup.txt').read_text(encoding='utf-8')
+        for _, arcname, _ in build_kit.EXTRA_FILES:
+            self.assertIn(Path(arcname).name, setup)
 
 
 class LocalizeTest(unittest.TestCase):
@@ -518,9 +525,12 @@ class BatchTest(unittest.TestCase):
                     for t in ('satu', 'dua')]}]}))
                 return p
             root = d / 'rec'
-            with mock.patch.dict(collect.os.environ, {}, clear=True):
+            err = io.StringIO()
+            with mock.patch.dict(collect.os.environ, {}, clear=True), mock.patch('sys.stderr', err):
                 collect.collect(report('r1'), d, 'Regresi pagi', root=root)
                 collect.collect(report('r2'), d, 'Regresi sore', root=root)
+            saved = [line.split(' -> ', 1)[1] for line in err.getvalue().splitlines() if line.startswith('Replay: disimpan -> ')]
+            self.assertEqual(sorted(saved), sorted(str(p.parent) for p in root.glob('*/*/run.json')))  # local mode prints each folder
             metas = [json.loads(p.read_text()) for p in root.glob('*/*/run.json')]
             by_label = {}
             for m in metas: by_label.setdefault(m['batchLabel'], set()).add(m['batchId'])
@@ -539,6 +549,61 @@ class BatchTest(unittest.TestCase):
             collect.upload_remote('https://replay.example', 'rk_x', {'name': 'p', 'path': '/p'},
                                   {'id': 'r', 'title': 't', 'batchId': 'gh-1-1', 'batchLabel': 'CI'}, None)
         self.assertEqual((bodies[0]['batchId'], bodies[0]['batchLabel']), ('gh-1-1', 'CI'))
+
+
+class GuideUploadTest(unittest.TestCase):
+    GUIDE = {'v': 1, 'steps': [{'n': 1, 'text': 'a', 'image': '001.webp'}, {'n': 2, 'text': 'b', 'image': '002.jpg'},
+                               {'n': 3, 'text': 'c', 'image': '003.webp'}, {'n': 4, 'text': 'd', 'image': None}]}
+    IMAGES = {'001.webp': b'RIFF0000WEBP', '002.jpg': b'\xff\xd8' + b'x' * (600 * 1024), '003.webp': b'RIFF1111WEBP'}
+
+    def run_upload(self, init_extra, fail=()):
+        calls = []
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        def fake_urlopen(req, timeout=None):
+            calls.append(req)
+            if req.full_url.endswith('/init'):
+                return Resp(json.dumps({'uploadToken': 't', 'uploadUrl': None, **init_extra}).encode())
+            if req.full_url in fail: raise collect.urllib.error.URLError('boom')
+            return Resp(json.dumps({'ok': True, 'guideSteps': 4}).encode())
+        meta = {'id': 'r', 'title': 't', 'guide': self.GUIDE, 'guideImages': self.IMAGES}
+        with mock.patch('urllib.request.urlopen', fake_urlopen), mock.patch('sys.stderr', io.StringIO()):
+            collect.upload_remote('https://replay.example', 'rk_x', {'name': 'p', 'path': '/p'}, meta, None)
+        return calls
+
+    def test_presigned_guide_images_are_put_and_commit_carries_steps_only(self):
+        urls = {'001.webp': 'https://r2.example/g1', '003.webp': 'https://r2.example/g3'}
+        calls = self.run_upload({'guideUploadUrls': urls}, fail={'https://r2.example/g3'})
+        init = json.loads(calls[0].data)
+        self.assertEqual(init['guideImages'], ['001.webp', '003.webp'])  # 002 is over the 512 KB per-image limit
+        puts = [c for c in calls if c.get_method() == 'PUT']
+        self.assertEqual([c.full_url for c in puts], ['https://r2.example/g1', 'https://r2.example/g3'])
+        self.assertEqual(puts[0].get_header('Content-type'), 'image/webp')
+        self.assertIsNone(puts[0].get_header('Authorization'))
+        self.assertEqual(puts[0].data, self.IMAGES['001.webp'])
+        commit = json.loads(calls[-1].data)
+        self.assertNotIn('images', commit['guide'])
+        self.assertEqual([s['image'] for s in commit['guide']['steps']], ['001.webp', None, None, None])  # failed PUT -> null
+        self.assertEqual(self.GUIDE['steps'][0]['image'], '001.webp')  # input not mutated
+
+    def test_older_server_without_guide_upload_urls_falls_back_to_inline_base64(self):
+        calls = self.run_upload({})
+        self.assertEqual([c.full_url for c in calls], ['https://replay.example/api/replay/upload/init', 'https://replay.example/api/replay/upload/commit'])
+        commit = json.loads(calls[-1].data)
+        self.assertEqual(sorted(commit['guide']['images']), ['001.webp', '002.jpg', '003.webp'])
+        self.assertEqual(base64.b64decode(commit['guide']['images']['001.webp']), self.IMAGES['001.webp'])
+
+    def test_no_guide_sends_no_guide_images(self):
+        bodies = []
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        def fake_urlopen(req, timeout=None):
+            bodies.append(json.loads(req.data)); return Resp(json.dumps({'uploadToken': 't', 'guideUploadUrls': {}}).encode())
+        with mock.patch('urllib.request.urlopen', fake_urlopen):
+            collect.upload_remote('https://replay.example', 'rk_x', {'name': 'p', 'path': '/p'}, {'id': 'r', 'title': 't'}, None)
+        self.assertNotIn('guideImages', bodies[0]); self.assertIsNone(bodies[1]['guide'])
 
 
 if __name__ == '__main__':

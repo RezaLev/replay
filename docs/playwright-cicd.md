@@ -15,10 +15,11 @@ CI runner ──▶ npx playwright test (REPLAY_RECORD=1, --trace=on)
         └─ scripts/collect.py
              ├─ POST /api/replay/upload/init   (Authorization: Bearer rk_…)
              ├─ PUT  <presigned R2 URL>        (video, tanpa auth header)
-             └─ POST /api/replay/upload/commit (events + token)
+             ├─ PUT  <guideUploadUrls[nama]>   (gambar Panduan, tanpa auth header)
+             └─ POST /api/replay/upload/commit (events + skema + langkah Panduan + token)
 ```
 
-Video diunggah **langsung ke R2** lewat presigned PUT URL, jadi tidak membebani Worker. API key hanya dikirim ke `REPLAY_URL`, tidak pernah ke URL R2.
+Video dan gambar Panduan diunggah **langsung ke R2** lewat presigned PUT URL, jadi tidak membebani Worker. API key hanya dikirim ke `REPLAY_URL`, tidak pernah ke URL R2.
 
 ## Prasyarat
 

@@ -540,9 +540,9 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     assert.deepEqual(mcpNote, { ok: true, guideNotes: { 0: 'Tombol ada di kanan atas.', 1: 'Pakai email kantor.' } });
     const mcpRec = await mcpCall(32, 'get_recording', { projectId: initJson.projectId, runId: initJson.runId, includeEvents: false });
     assert.deepEqual(mcpRec.panduan.slice(0, 3), [
-      { index: 0, text: 'Klik tombol Masuk', note: 'Tombol ada di kanan atas.' },
-      { index: 1, text: 'Isi kolom email', note: 'Pakai email kantor.' },
-      { index: 2, text: 'Gambar WebP' },
+      { index: 0, text: 'Klik tombol Masuk', image: true, note: 'Tombol ada di kanan atas.' },
+      { index: 1, text: 'Isi kolom email', image: false, note: 'Pakai email kantor.' },
+      { index: 2, text: 'Gambar WebP', image: true },
     ]);
     assert.equal((await guideNote(0, '')).status, 200);
 
@@ -1402,6 +1402,181 @@ test('share invitations: at most 3 emails per recipient per hour for non-admins;
     assert.deepEqual([racedBody.invited, racedBody.item.userId, racedBody.item.status], [true, 'u-race', 'pending']);
     assert.equal(Number((sqlite.prepare('SELECT COUNT(*) AS n FROM users WHERE email = ?').get(raceEmail) as { n: number }).n), 1);
     assert.equal(mails.at(-1)!.to, raceEmail);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('Panduan images via guideUploadUrls: init validates names, PUT (proxy + presigned), commit verifies, inline still works', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const now = new Date().toISOString();
+    const base = 'https://app.example.workers.dev';
+    sqlite
+      .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('u-g', 'g@example.com', 'x', 'x', 'user', 'active', ?)")
+      .run(now);
+    sqlite
+      .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+      .run(createHash('sha256').update('tok-g').digest('hex'), 'u-g', Date.now() + 3600_000);
+    const key = ((await (
+      await appWorker.fetch(
+        new Request(`${base}/api/auth/keys`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: 'replay_session=tok-g' },
+          body: JSON.stringify({ name: 'ci', scopes: ['read', 'write'] }),
+        }),
+        env,
+      )
+    ).json()) as { key: string }).key;
+    const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+    type Init = { uploadToken: string; projectId: string; runId: string; guideUploadUrls: Record<string, string> };
+    const init = (body: Record<string, unknown>, e: WorkerEnv = env) =>
+      appWorker.fetch(new Request(`${base}/api/replay/upload/init`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), e);
+    const commit = async (body: Record<string, unknown>) => {
+      const res = await appWorker.fetch(new Request(`${base}/api/replay/upload/commit`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), env);
+      assert.equal(res.status, 200);
+      return (await res.json()) as { guideSteps: number; guideImages: number; guideMissingImages?: string[]; hasVideo: boolean; skema: boolean };
+    };
+    const folder = { projectName: 'web', projectPath: '/work/web', hasVideo: false, title: 'guide.spec.ts › alur' };
+    const webp = (size = 64) => {
+      const b = new Uint8Array(size);
+      b.set([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+      return b;
+    };
+    const jpg = (size = 32) => {
+      const b = new Uint8Array(size);
+      b.set([0xff, 0xd8, 0xff, 0xe0]);
+      return b;
+    };
+    const step = (n: number, image: string | null) => ({
+      n, text: `Langkah ${n}`, action: 'click', waktu: now, url: 'https://app.test/', image,
+      viewport: { w: 1280, h: 720 }, box: { x: 1, y: 2, w: 3, h: 4 }, point: { x: 2, y: 3 },
+    });
+    const storedGuide = async (pid: string, rid: string) =>
+      JSON.parse(await (await env.BUCKET.get(`recordings/${pid}/${rid}/guide.json`))!.text()) as { steps: { image: string | null }[] };
+
+    // Invalid names / types / too many → 400 before anything is stored.
+    for (const guideImages of [['x.png'], ['1.webp'], ['../001.webp'], '001.webp', [42], Array.from({ length: 201 }, (_, i) => `${String(i).padStart(3, '0')}.webp`)]) {
+      const res = await init({ ...folder, guideImages });
+      assert.equal(res.status, 400, JSON.stringify(guideImages).slice(0, 40));
+      assert.match(((await res.json()) as { error: string }).error, /guideImages|gambar panduan/i);
+    }
+    assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get() as { n: number }).n, 0);
+    // No guideImages → empty map (older clients unaffected).
+    assert.deepEqual(((await (await init(folder)).json()) as Init).guideUploadUrls, {});
+
+    // 1. Without S3 credentials: URLs point at the Worker proxy route, which checks size + magic bytes.
+    const res1 = await init({ ...folder, guideImages: ['001.webp', '002.jpg', '003.webp', '001.webp'] });
+    assert.equal(res1.status, 200);
+    const a = (await res1.json()) as Init;
+    assert.deepEqual(Object.keys(a.guideUploadUrls), ['001.webp', '002.jpg', '003.webp']);
+    assert.equal(a.guideUploadUrls['001.webp'], `${base}/api/replay/upload/${a.uploadToken}/guide/001.webp`);
+    const put = (url: string, body: Uint8Array<ArrayBuffer>, type = 'image/webp') =>
+      appWorker.fetch(new Request(url, { method: 'PUT', headers: { 'Content-Type': type }, body }), env);
+    assert.equal((await put(a.guideUploadUrls['001.webp'], webp())).status, 200);
+    assert.equal((await put(a.guideUploadUrls['002.jpg'], webp(), 'image/jpeg')).status, 400); // wrong magic for .jpg
+    assert.equal((await put(a.guideUploadUrls['002.jpg'], jpg(512 * 1024 + 1), 'image/jpeg')).status, 413);
+    assert.equal((await put(`${base}/api/replay/upload/${'A'.repeat(43)}/guide/001.webp`, webp())).status, 401);
+    // Only names requested at init: 004.webp was not requested.
+    assert.equal((await put(`${base}/api/replay/upload/${a.uploadToken}/guide/004.webp`, webp())).status, 400);
+    // Chunked body without Content-Length is still cut off past 512 KB.
+    const chunked = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(webp(300 * 1024));
+        c.enqueue(new Uint8Array(300 * 1024));
+        c.close();
+      },
+    });
+    const chunkedRes = await appWorker.fetch(
+      new Request(a.guideUploadUrls['003.webp'], { method: 'PUT', body: chunked, duplex: 'half' } as RequestInit & { duplex: 'half' }),
+      env,
+    );
+    assert.equal(chunkedRes.status, 413);
+    // An object that bypassed the checks (e.g. a presigned PUT) with the wrong content is rejected at commit.
+    const gk = (name: string) => `recordings/${a.projectId}/${a.runId}/guide/${name}`;
+    await env.BUCKET.put(gk('003.webp'), jpg());
+    const c1 = await commit({ uploadToken: a.uploadToken, events: [], guide: { v: 1, steps: [step(1, '001.webp'), step(2, '002.jpg'), step(3, '003.webp'), step(4, null)] } });
+    assert.equal(c1.guideSteps, 4);
+    assert.equal(c1.guideImages, 1);
+    assert.deepEqual(c1.guideMissingImages, ['002.jpg', '003.webp']);
+    assert.deepEqual((await storedGuide(a.projectId, a.runId)).steps.map((s) => s.image), ['001.webp', null, null, null]);
+    assert.ok(await env.BUCKET.head(gk('001.webp')));
+    assert.equal(await env.BUCKET.head(gk('003.webp')), null); // invalid upload deleted
+    const img = await appWorker.fetch(new Request(`${base}/replay-files/${a.projectId}/${a.runId}/guide/001.webp`, { headers: { Cookie: 'replay_session=tok-g' } }), env);
+    assert.equal(img.status, 200);
+    assert.equal(img.headers.get('content-type'), 'image/webp');
+
+    // 2. With S3 credentials: presigned R2 PUT URLs per image (same mechanism/expiry as the video URL).
+    const r2Env: WorkerEnv = { ...env, R2_ACCOUNT_ID: 'acct123456', R2_BUCKET_NAME: 'replay-recordings', R2_ACCESS_KEY_ID: 'k', R2_SECRET_ACCESS_KEY: 's' };
+    const res2 = await init({ ...folder, title: 'guide.spec.ts › presigned', hasVideo: true, guideImages: ['001.webp', '002.webp'] }, r2Env);
+    const b = (await res2.json()) as Init & { uploadUrl: string };
+    const signed = new URL(b.guideUploadUrls['002.webp']);
+    // With presigned URLs issued, the Worker fallback route is closed.
+    const viaWorker = await appWorker.fetch(
+      new Request(`${base}/api/replay/upload/${b.uploadToken}/guide/001.webp`, { method: 'PUT', body: webp() }),
+      r2Env,
+    );
+    assert.equal(viaWorker.status, 400);
+    assert.equal(signed.hostname, 'acct123456.r2.cloudflarestorage.com');
+    assert.equal(signed.pathname, `/replay-recordings/recordings/${b.projectId}/${b.runId}/guide/002.webp`);
+    assert.equal(signed.searchParams.get('X-Amz-Expires'), new URL(b.uploadUrl).searchParams.get('X-Amz-Expires'));
+    assert.match(signed.searchParams.get('X-Amz-Signature') || '', /^[a-f0-9]{64}$/);
+    // Simulate the client's PUTs to R2: 001 fine, 002 too large (presigned PUTs cannot enforce size).
+    await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/video.webm`, new Uint8Array([1, 2, 3]));
+    await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/guide/001.webp`, webp());
+    await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/guide/002.webp`, webp(512 * 1024 + 1));
+    const c2 = await commit({
+      uploadToken: b.uploadToken,
+      events: [{ langkah: 'Klik', waktu: now }],
+      skema: { langkah: ['Klik'], ekspektasi: [], bukti: null },
+      guide: { v: 1, steps: [step(1, '001.webp'), step(2, '002.webp')] },
+    });
+    assert.deepEqual([c2.guideSteps, c2.guideImages, c2.guideMissingImages, c2.hasVideo, c2.skema], [2, 1, ['002.webp'], true, true]);
+    assert.equal(await env.BUCKET.head(`recordings/${b.projectId}/${b.runId}/guide/002.webp`), null);
+
+    // 3. Inline base64 images keep working, and can be mixed with uploaded ones.
+    const c = (await (await init({ ...folder, title: 'guide.spec.ts › inline', guideImages: ['002.webp'] })).json()) as Init;
+    assert.equal((await put(c.guideUploadUrls['002.webp'], webp())).status, 200);
+    const c3 = await commit({
+      uploadToken: c.uploadToken,
+      guide: { v: 1, steps: [step(1, '001.jpg'), step(2, '002.webp')], images: { '001.jpg': Buffer.from(jpg()).toString('base64') } },
+    });
+    assert.deepEqual([c3.guideSteps, c3.guideImages, c3.guideMissingImages], [2, 2, undefined]);
+    assert.deepEqual((await storedGuide(c.projectId, c.runId)).steps.map((s) => s.image), ['001.jpg', '002.webp']);
+    // No guide at all → guideSteps 0.
+    const d = (await (await init({ ...folder, title: 'guide.spec.ts › tanpa' })).json()) as Init;
+    assert.equal((await commit({ uploadToken: d.uploadToken })).guideSteps, 0);
+
+    // 5. Stale images: re-uploading the same runId never reuses an old object. A requested name that is not PUT
+    // again (old object deleted at init) and an unrequested name still in the bucket both end up missing.
+    const reInit = async (guideImages: string[]) =>
+      (await (await init({ ...folder, title: 'guide.spec.ts › ulang', runId: 'ab'.repeat(10), guideImages })).json()) as Init;
+    const r1 = await reInit(['001.webp', '002.webp']);
+    await put(r1.guideUploadUrls['001.webp'], webp());
+    await put(r1.guideUploadUrls['002.webp'], webp());
+    assert.equal((await commit({ uploadToken: r1.uploadToken, guide: { v: 1, steps: [step(1, '001.webp'), step(2, '002.webp')] } })).guideImages, 2);
+    const r2 = await reInit(['001.webp']);
+    assert.equal(await env.BUCKET.head(`recordings/${r2.projectId}/${r2.runId}/guide/001.webp`), null); // cleared at init
+    const c5 = await commit({ uploadToken: r2.uploadToken, guide: { v: 1, steps: [step(1, '001.webp'), step(2, '002.webp')] } });
+    assert.deepEqual([c5.guideImages, c5.guideMissingImages], [0, ['001.webp', '002.webp']]);
+    assert.equal(await env.BUCKET.head(`recordings/${r2.projectId}/${r2.runId}/guide/002.webp`), null); // stale, removed
+
+    // 4. MCP request_upload accepts guideImages and returns guideUploadUrls; invalid names are an error.
+    const mcp = async (args: Record<string, unknown>) => {
+      const r = await appWorker.fetch(
+        new Request(`${base}/mcp`, {
+          method: 'POST',
+          headers: auth,
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'request_upload', arguments: args } }),
+        }),
+        env,
+      );
+      return ((await r.json()) as { result: { content: { text: string }[]; isError?: boolean } }).result;
+    };
+    const viaMcp = await mcp({ ...folder, title: 'mcp', guideImages: ['001.webp'] });
+    assert.ok(!viaMcp.isError);
+    assert.deepEqual(Object.keys((JSON.parse(viaMcp.content[0].text) as Init).guideUploadUrls), ['001.webp']);
+    assert.equal((await mcp({ ...folder, title: 'mcp', guideImages: ['nope.gif'] })).isError, true);
   } finally {
     sqlite.close();
   }

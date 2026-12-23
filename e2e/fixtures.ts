@@ -89,6 +89,11 @@ export interface UploadRecordingInput {
   batchLabel?: string;
   /** Path file .webm/.mp4; tanpa ini rekaman dibuat dengan hasVideo:false. */
   videoPath?: string;
+  /**
+   * Panduan: steps (lihat shared/guide.ts GuideStep) + isi gambar per nama file. Gambar diminta lewat
+   * `guideImages` di upload/init, di-PUT ke `guideUploadUrls[nama]`, lalu commit hanya mengirim steps.
+   */
+  guide?: { steps: Record<string, unknown>[]; images: Record<string, Uint8Array> };
   /** Default: API key admin (dibuat sekali per worker). */
   apiKey?: string;
   as?: { email: string; password: string };
@@ -98,6 +103,10 @@ export interface UploadedRecording {
   projectId: string;
   runId: string;
   url: string;
+  /** Dari hasil commit: jumlah langkah/gambar Panduan yang tersimpan. */
+  guideSteps: number;
+  guideImages: number;
+  guideMissingImages?: string[];
 }
 
 /** Unggah rekaman lewat alur asli: POST /api/replay/upload/init → PUT video → POST /api/replay/upload/commit. */
@@ -127,6 +136,7 @@ export async function uploadRecording(input: UploadRecordingInput): Promise<Uplo
         ...(input.videoPath ? { videoExt } : {}),
         ...(input.batchId ? { batchId: input.batchId } : {}),
         ...(input.batchLabel ? { batchLabel: input.batchLabel } : {}),
+        ...(input.guide ? { guideImages: Object.keys(input.guide.images) } : {}),
       },
     });
     const init = await initRes.json();
@@ -142,17 +152,35 @@ export async function uploadRecording(input: UploadRecordingInput): Promise<Uplo
       if (!put.ok) throw new Error(`PUT video gagal (${put.status}): ${await put.text()}`);
     }
 
+    for (const [name, bytes] of Object.entries(input.guide?.images || {})) {
+      // guideUploadUrls juga presigned (MinIO): tanpa Authorization.
+      const put = await fetch(init.guideUploadUrls[name], {
+        method: 'PUT',
+        headers: { 'Content-Type': name.endsWith('.webp') ? 'image/webp' : 'image/jpeg' },
+        body: new Uint8Array(bytes),
+      });
+      if (!put.ok) throw new Error(`PUT gambar panduan ${name} gagal (${put.status}): ${await put.text()}`);
+    }
+
     const commitRes = await ctx.post('/api/replay/upload/commit', {
       data: {
         uploadToken: init.uploadToken,
         events,
         videoStart: input.videoPath ? startedAt : null,
         approximate: false,
+        ...(input.guide ? { guide: { v: 1, steps: input.guide.steps } } : {}),
       },
     });
     const commit = await commitRes.json();
     if (!commitRes.ok()) throw new Error(`upload/commit gagal (${commitRes.status()}): ${JSON.stringify(commit)}`);
-    return { projectId: commit.projectId, runId: commit.runId, url: commit.url };
+    return {
+      projectId: commit.projectId,
+      runId: commit.runId,
+      url: commit.url,
+      guideSteps: commit.guideSteps,
+      guideImages: commit.guideImages,
+      guideMissingImages: commit.guideMissingImages,
+    };
   } finally {
     await ctx.dispose();
   }

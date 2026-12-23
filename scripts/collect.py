@@ -63,6 +63,32 @@ def guide_payload(guide, images):
         total += len(data); out['images'][s['image']] = base64.b64encode(data).decode()
     return out
 
+GUIDE_IMAGE_MAX = 512 * 1024  # server limit per image (shared/guide.ts GUIDE_MAX_IMAGE_BYTES)
+
+def guide_upload_names(guide, images):
+    """Image names to request presigned guideUploadUrls for: referenced by a step, present, within limits."""
+    if not guide: return []
+    names, total = [], 0
+    for s in guide.get('steps', []):
+        name = s.get('image'); data = (images or {}).get(name)
+        if data is None or name in names or len(data) > GUIDE_IMAGE_MAX or total + len(data) > GUIDE_UPLOAD_MAX: continue
+        total += len(data); names.append(name)
+    return names[:200]
+
+def put_guide_images(urls, images, names):
+    """PUT each image to its guideUploadUrls entry; returns the names that were stored."""
+    done = set()
+    for name in names:
+        url = (urls or {}).get(name)
+        if not url: continue
+        ctype = 'image/webp' if name.endswith('.webp') else 'image/jpeg'
+        req = urllib.request.Request(url, data=images[name], headers={'Content-Type': ctype, 'User-Agent': USER_AGENT}, method='PUT')
+        try:
+            with urllib.request.urlopen(req, timeout=60) as _: done.add(name)
+        except (OSError, urllib.error.URLError) as err:
+            print(f'Replay: gambar panduan {name} gagal diunggah ({err}).', file=sys.stderr)
+    return done
+
 def write_guide(folder, guide, images):
     """Write guide.json + guide/NNN.(jpg|webp), removing stale files from a previous collect."""
     gdir = folder / 'guide'
@@ -91,12 +117,15 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
     # Cloudflare (error 1010) blocks urllib's default 'Python-urllib' User-Agent, so always send our own.
     headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json', 'User-Agent': USER_AGENT}
     ext = video_path.suffix.lstrip('.').lower() if video_path else None
+    guide, images = meta.get('guide'), meta.get('guideImages') or {}
+    names = guide_upload_names(guide, images)
     init_body = json.dumps({
         'projectName': project_meta['name'], 'projectPath': project_meta['path'],
         'runId': meta['id'], 'title': meta['title'], 'reportTitle': meta.get('reportTitle'),
         'batchId': meta.get('batchId'), 'batchLabel': meta.get('batchLabel'),
         'status': meta.get('status'), 'startedAt': meta.get('startedAt'), 'duration': meta.get('duration'),
         'hasVideo': bool(video_path), 'videoExt': ext or 'webm',
+        **({'guideImages': names} if names else {}),
     }).encode()
     req = urllib.request.Request(f'{base}/api/replay/upload/init', data=init_body, headers=headers, method='POST')
     with urllib.request.urlopen(req, timeout=30) as resp:
@@ -106,17 +135,28 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
         put_req = urllib.request.Request(init_res['uploadUrl'], data=video_path.read_bytes(), headers=put_headers, method='PUT')
         with urllib.request.urlopen(put_req, timeout=120) as _:
             pass
+    if not guide:
+        guide_body = None
+    elif isinstance(init_res.get('guideUploadUrls'), dict):
+        # Images go straight to storage via presigned URLs; the commit carries only the steps.
+        done = put_guide_images(init_res['guideUploadUrls'], images, names)
+        guide_body = {**guide, 'steps': [{**s, 'image': s.get('image') if s.get('image') in done else None} for s in guide['steps']]}
+    else:
+        guide_body = guide_payload(guide, images)  # older server: inline base64 images
     commit_body = json.dumps({
         'uploadToken': init_res['uploadToken'],
         'events': meta.get('events', []),
         'videoStart': meta.get('videoStart'),
         'approximate': meta.get('approximate', False),
         'skema': meta.get('skema'),
-        'guide': guide_payload(meta.get('guide'), meta.get('guideImages')),
+        'guide': guide_body,
     }).encode()
     c_req = urllib.request.Request(f'{base}/api/replay/upload/commit', data=commit_body, headers=headers, method='POST')
     with urllib.request.urlopen(c_req, timeout=30) as c_resp:
-        return json.loads(c_resp.read().decode())
+        result = json.loads(c_resp.read().decode())
+    if guide and isinstance(result, dict) and result.get('guideMissingImages'):
+        print(f'Replay: {len(result["guideMissingImages"])} gambar panduan tidak tersimpan: {", ".join(result["guideMissingImages"])}', file=sys.stderr)
+    return result
 
 def collect(report, project, title, root=None):
     data = json.loads(report.read_text(encoding='utf-8')); evidence = report.parent.resolve(); project = project.resolve()
@@ -177,6 +217,9 @@ def collect(report, project, title, root=None):
                     print(f'Replay: terunggah -> {remote_url.rstrip("/")}{up["url"]}', file=sys.stderr)
             except (OSError, urllib.error.URLError, ValueError, KeyError) as err:
                 print(f'Replay: gagal unggah ke {remote_url} ({err}); tersimpan lokal.', file=sys.stderr)
+        else:
+            # Local mode: the folder holds run.json, skema.json, guide.json, guide/*, video.* (see SKILL.md 2c).
+            print(f'Replay: disimpan -> {folder}', file=sys.stderr)
     return count
 if __name__=='__main__':
     try: print(f'Replay: {collect(Path(sys.argv[1]).resolve(),Path(sys.argv[2]),sys.argv[3])} rekaman disimpan',file=sys.stderr)

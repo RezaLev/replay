@@ -2,7 +2,20 @@ import type { D1Database, R2Bucket, WorkerEnv } from '../env.d.ts';
 import { presignR2PutUrl } from './sigv4.ts';
 import { buildReport, cleanSkema } from '../../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../../shared/report/types.ts';
-import { cleanGuide, decodeGuideImages, guideImageType, validGuideNote, withGuideNote, type GuideData, type GuideUpload } from '../../shared/guide.ts';
+import {
+  GUIDE_MAX_IMAGE_BYTES,
+  GUIDE_MAX_TOTAL_BYTES,
+  cleanGuide,
+  decodeGuideImages,
+  guideImageType,
+  imageMagicOk,
+  GUIDE_IMAGE_RE,
+  parseGuideImageNames,
+  validGuideNote,
+  withGuideNote,
+  type GuideData,
+  type GuideUpload,
+} from '../../shared/guide.ts';
 import { normalizeRunStatus } from '../../shared/status.ts';
 import { HISTORY_LIMIT, toAttempt, type RunHistory } from '../../shared/history.ts';
 import { INVALID_BATCH_MESSAGE, parseBatch } from '../../shared/batch.ts';
@@ -78,13 +91,63 @@ export async function guideObjectKeys(bucket: R2Bucket, projectId: string, runId
   return keys;
 }
 
-async function writeGuide(bucket: R2Bucket, projectId: string, runId: string, input: unknown): Promise<void> {
+/** What commit saved for the Panduan: step count, stored images, and referenced images that were not saved. */
+export interface GuideSaveResult {
+  guideSteps: number;
+  guideImages: number;
+  guideMissingImages: string[];
+}
+
+/**
+ * Writes guide.json and its images. Images come from the inline base64 `images` map or, for names not in
+ * it, from objects the client already PUT to the presigned guideUploadUrls (verified here: present, within
+ * GUIDE_MAX_IMAGE_BYTES / GUIDE_MAX_TOTAL_BYTES, magic bytes match the extension) — but only for names
+ * requested in this session's guideImages. Tolerant: a step whose
+ * image is missing or invalid keeps its text with `image: null`; invalid uploaded objects are deleted.
+ */
+async function writeGuide(
+  bucket: R2Bucket,
+  projectId: string,
+  runId: string,
+  input: unknown,
+  requested: ReadonlySet<string>,
+): Promise<GuideSaveResult | null> {
   const guide = cleanGuide(input);
-  if (!guide) return;
+  if (!guide) return null;
   const previous = await guideObjectKeys(bucket, projectId, runId);
   const images = decodeGuideImages((input as GuideUpload).images, guide);
-  for (const step of guide.steps) if (step.image && !images.has(step.image)) step.image = null;
+  let total = 0;
+  for (const bytes of images.values()) total += bytes.length;
   const keep = new Set<string>([guideJsonKey(projectId, runId)]);
+  const presigned = new Set<string>();
+  const rejected: string[] = [];
+  // Only names requested via guideImages in THIS upload session count; anything else in the bucket (e.g. an
+  // image left by an earlier upload of the same runId) is ignored. Requested names were cleared at init.
+  const wanted = [...new Set(guide.steps.map((s) => s.image).filter((x): x is string => !!x && !images.has(x) && requested.has(x)))];
+  for (const name of wanted) {
+    const key = guideKey(projectId, runId, name);
+    const head = await bucket.head(key);
+    if (!head) continue;
+    let ok = head.size > 0 && head.size <= GUIDE_MAX_IMAGE_BYTES && total + head.size <= GUIDE_MAX_TOTAL_BYTES;
+    if (ok) {
+      const start = await bucket.get(key, { range: { offset: 0, length: 12 } });
+      ok = !!start && imageMagicOk(name, new Uint8Array(await start.arrayBuffer()));
+    }
+    if (!ok) {
+      rejected.push(key);
+      continue;
+    }
+    total += head.size;
+    presigned.add(name);
+    keep.add(key);
+  }
+  const missing: string[] = [];
+  for (const step of guide.steps) {
+    if (step.image && !images.has(step.image) && !presigned.has(step.image)) {
+      if (!missing.includes(step.image)) missing.push(step.image);
+      step.image = null;
+    }
+  }
   for (const [name, bytes] of images) {
     const key = guideKey(projectId, runId, name);
     await bucket.put(key, bytes, { httpMetadata: { contentType: guideImageType(name) } });
@@ -93,8 +156,9 @@ async function writeGuide(bucket: R2Bucket, projectId: string, runId: string, in
   await bucket.put(guideJsonKey(projectId, runId), JSON.stringify(guide), {
     httpMetadata: { contentType: 'application/json; charset=utf-8' },
   });
-  const stale = previous.filter((k) => !keep.has(k));
+  const stale = [...new Set([...previous, ...rejected])].filter((k) => !keep.has(k));
   if (stale.length) await bucket.delete(stale);
+  return { guideSteps: guide.steps.length, guideImages: images.size + presigned.size, guideMissingImages: missing };
 }
 
 interface ProjectRow {
@@ -146,7 +210,14 @@ interface PendingUploadRow {
   duration: number | null;
   video_ext: string | null;
   video_key: string | null;
+  /** JSON array of Panduan image names requested at init (guideImages); null for older rows. */
+  guide_images?: string | null;
   expires_at: number;
+}
+
+function pendingGuideImages(row: PendingUploadRow): Set<string> {
+  const list = parseJsonObject<unknown>(row.guide_images);
+  return new Set(Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string' && GUIDE_IMAGE_RE.test(n)) : []);
 }
 
 function parseJsonObject<T>(raw: string | null | undefined): T | undefined {
@@ -967,7 +1038,33 @@ export interface InitUploadInput {
   duration?: number;
   hasVideo?: boolean;
   videoExt?: string;
+  /** Optional: Panduan image file names (NNN.webp / NNN.jpg, ≤ GUIDE_MAX_UPLOAD_IMAGES) to get presigned PUT URLs for. */
+  guideImages?: unknown;
   baseUrl?: string;
+}
+
+function s3Credentials(env: WorkerEnv) {
+  const bucketName = env.R2_BUCKET_NAME || env.R2_BUCKET;
+  const endpoint = env.R2_ENDPOINT || (env.R2_ACCOUNT_ID ? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : '');
+  return endpoint && bucketName && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY ? { endpoint, bucketName } : null;
+}
+
+/** Presigned R2/S3 PUT URL for `key` when S3 credentials are configured (Worker secrets or the Node server), else null. */
+async function presignedPutUrl(env: WorkerEnv, key: string): Promise<string | null> {
+  const creds = s3Credentials(env);
+  if (!creds || !env.R2_ACCESS_KEY_ID || !env.R2_SECRET_ACCESS_KEY) return null;
+  const { endpoint, bucketName } = creds;
+  return presignR2PutUrl(
+    {
+      endpoint,
+      region: env.R2_REGION || 'auto',
+      bucketName,
+      accessKeyId: env.R2_ACCESS_KEY_ID,
+      secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+    },
+    key,
+    Math.floor(UPLOAD_TTL_MS / 1000),
+  );
 }
 
 export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: AccessActor) {
@@ -1034,6 +1131,8 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
   const reportTitle = typeof input.reportTitle === 'string' ? input.reportTitle.trim().slice(0, 200) || null : null;
   const batch = parseBatch(input.batchId, input.batchLabel);
   if (!batch) throw httpError(400, INVALID_BATCH_MESSAGE);
+  const guideImages = parseGuideImageNames(input.guideImages);
+  if (!Array.isArray(guideImages)) throw httpError(400, guideImages.error);
 
   const uploadToken = randomToken(32);
   const tokenHash = await sha256Hex(uploadToken);
@@ -1043,8 +1142,8 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
   await db
     .prepare(
       `INSERT INTO pending_uploads
-       (token_hash, owner_user_id, project_id, project_name, project_path, run_id, title, report_title, batch_id, batch_label, status, started_at, duration, video_ext, video_key, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (token_hash, owner_user_id, project_id, project_name, project_path, run_id, title, report_title, batch_id, batch_label, status, started_at, duration, video_ext, video_key, guide_images, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       tokenHash,
@@ -1062,30 +1161,26 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
       duration,
       videoExt,
       videoKey,
+      guideImages.length ? JSON.stringify(guideImages) : null,
       expiresAt,
     )
     .run();
 
+  // A requested image must come from this session: drop any object with that name left by an earlier upload
+  // of the same runId, so an image that is requested but never PUT ends up missing instead of stale.
+  if (guideImages.length) await env.BUCKET.delete(guideImages.map((name) => guideKey(projectId, runId, name)));
+
+  const base = (input.baseUrl || '').replace(/\/+$/, '');
   let uploadUrl: string | null = null;
   if (hasVideo && videoKey) {
-    const bucketName = env.R2_BUCKET_NAME || env.R2_BUCKET;
-    const endpoint = env.R2_ENDPOINT || (env.R2_ACCOUNT_ID ? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : '');
-    if (endpoint && bucketName && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY) {
-      uploadUrl = await presignR2PutUrl(
-        {
-          endpoint,
-          region: env.R2_REGION || 'auto',
-          bucketName,
-          accessKeyId: env.R2_ACCESS_KEY_ID,
-          secretAccessKey: env.R2_SECRET_ACCESS_KEY,
-        },
-        videoKey,
-        Math.floor(UPLOAD_TTL_MS / 1000),
-      );
-    } else {
-      const base = (input.baseUrl || '').replace(/\/+$/, '');
-      uploadUrl = `${base}/api/replay/upload/${uploadToken}`;
-    }
+    uploadUrl = (await presignedPutUrl(env, videoKey)) || `${base}/api/replay/upload/${uploadToken}`;
+  }
+  // Panduan images go straight to storage like the video; without S3 credentials they go through the
+  // Worker route PUT /api/replay/upload/<token>/guide/<name>. commit_recording verifies them.
+  const guideUploadUrls: Record<string, string> = {};
+  for (const name of guideImages) {
+    guideUploadUrls[name] =
+      (await presignedPutUrl(env, guideKey(projectId, runId, name))) || `${base}/api/replay/upload/${uploadToken}/guide/${name}`;
   }
 
   return {
@@ -1093,6 +1188,7 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
     uploadUrl,
     method: hasVideo ? 'PUT' : null,
     contentType: videoExt === 'mp4' ? 'video/mp4' : videoExt === 'webm' ? 'video/webm' : null,
+    guideUploadUrls,
     expiresAt: new Date(expiresAt).toISOString(),
     projectId,
     runId,
@@ -1124,6 +1220,49 @@ export async function writeUploadedVideoToR2(env: WorkerEnv, uploadToken: string
   const contentType = row.video_ext === 'mp4' ? 'video/mp4' : 'video/webm';
   await env.BUCKET.put(row.video_key, bodyBuf, { httpMetadata: { contentType } });
   return { ok: true, bytes: bodyBuf.byteLength };
+}
+
+/**
+ * Fallback for guideUploadUrls when storage has no S3 credentials: PUT one Panduan image through the Worker.
+ * Only names requested at init are accepted, and only when presigned URLs were not issued. The body is
+ * read incrementally and aborted past GUIDE_MAX_IMAGE_BYTES (chunked bodies have no Content-Length).
+ */
+export async function writeUploadedGuideImageToR2(
+  env: WorkerEnv,
+  uploadToken: string,
+  name: string,
+  request: Request,
+): Promise<{ ok: true; bytes: number }> {
+  const row = await getPendingUpload(env.DB, uploadToken);
+  if (s3Credentials(env)) throw httpError(400, 'Unggah gambar panduan ke guideUploadUrls (URL presigned) dari upload/init.');
+  if (!GUIDE_IMAGE_RE.test(name) || !pendingGuideImages(row).has(name)) {
+    throw httpError(400, 'Nama gambar panduan tidak diminta lewat guideImages saat upload/init.');
+  }
+  const tooBig = `Ukuran gambar panduan melebihi batas ${GUIDE_MAX_IMAGE_BYTES / 1024} KB.`;
+  if (Number(request.headers.get('content-length') || 0) > GUIDE_MAX_IMAGE_BYTES) throw httpError(413, tooBig);
+  if (!request.body) throw httpError(400, 'File gambar kosong.');
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > GUIDE_MAX_IMAGE_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw httpError(413, tooBig);
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const c of chunks) {
+    bytes.set(c, offset);
+    offset += c.byteLength;
+  }
+  if (!imageMagicOk(name, bytes)) throw httpError(400, 'Isi file tidak cocok dengan ekstensi gambar (WebP/JPEG).');
+  await env.BUCKET.put(guideKey(row.project_id, row.run_id, name), bytes, { httpMetadata: { contentType: guideImageType(name) } });
+  return { ok: true, bytes: bytes.byteLength };
 }
 
 export async function commitUpload(
@@ -1185,7 +1324,7 @@ export async function commitUpload(
   await bucket.put(runJsonKey(row.project_id, row.run_id), JSON.stringify(record, null, 2), {
     httpMetadata: { contentType: 'application/json; charset=utf-8' },
   });
-  if (input.guide !== undefined) await writeGuide(bucket, row.project_id, row.run_id, input.guide);
+  const savedGuide = input.guide !== undefined ? await writeGuide(bucket, row.project_id, row.run_id, input.guide, pendingGuideImages(row)) : null;
 
   const skema = cleanSkema(input.skema);
   const nowIso = new Date().toISOString();
@@ -1257,6 +1396,12 @@ export async function commitUpload(
     projectId: row.project_id,
     runId: row.run_id,
     url: `/recordings/${row.project_id}/${row.run_id}`,
+    eventCount: events.length,
+    hasVideo: Boolean(row.video_key),
+    guideSteps: savedGuide?.guideSteps ?? 0,
+    guideImages: savedGuide?.guideImages ?? 0,
+    ...(savedGuide?.guideMissingImages.length ? { guideMissingImages: savedGuide.guideMissingImages } : {}),
+    skema: Boolean(skema),
   };
 }
 

@@ -26,6 +26,7 @@ import {
   guideKey,
   guideJsonKey,
   writeUploadedVideoToR2,
+  writeUploadedGuideImageToR2,
   type AccessActor,
   type InitUploadInput,
   type ManageRunInput,
@@ -278,6 +279,16 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
       return jsonResponse(await initUpload(env, { ...body, baseUrl: requestBaseUrl(request) }, actorOf(auth.cred.user)));
     } catch (e) {
       return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal memulai upload.' }, errStatus(e) || 400);
+    }
+  }
+
+  const guideUploadMatch = pathname.match(/^\/api\/replay\/upload\/([A-Za-z0-9_-]{43})\/guide\/(\d{3}\.(?:jpg|webp))$/);
+  if (guideUploadMatch) {
+    if (request.method !== 'PUT') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
+    try {
+      return jsonResponse(await writeUploadedGuideImageToR2(env, guideUploadMatch[1], guideUploadMatch[2], request));
+    } catch (e) {
+      return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal mengunggah gambar panduan.' }, errStatus(e) || 400);
     }
   }
 
