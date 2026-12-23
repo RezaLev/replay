@@ -257,6 +257,61 @@ def _snapshot_target(snaps, index):
     label=attrs.get('aria-label') or labels.get(attrs.get('id') or '\0') or attrs.get('placeholder') or None
     return typ,(label.strip()[:80] if isinstance(label,str) and label.strip() else None)
 
+def _snapshot_elements(snaps, index):
+    """(tag, attrs, r) of every element of snaps[index], back-references into earlier snapshots followed (r = the
+    snapshot the node was recorded in)."""
+    def resolve(n,r):
+        if isinstance(n,list) and n and isinstance(n[0],list) and len(n[0])==2:
+            e=r-n[0][0]
+            if 0<=e<=r and e<len(snaps):
+                lst=_snap_nodes(snaps[e]); o=n[0][1]
+                if isinstance(o,int) and 0<=o<len(lst): return lst[o],e
+            return None,r
+        return n,r
+    stack=[(snaps[index].get('html'),index,0)]
+    while stack:
+        n,r,depth=stack.pop()
+        n,r=resolve(n,r)
+        if depth>400 or not (isinstance(n,list) and n and isinstance(n[0],str)): continue
+        yield n[0],(n[1] if len(n)>1 and isinstance(n[1],dict) else {}),r
+        for c in reversed(n[2:]): stack.append((c,r,depth+1))
+
+def _scroll_state(snaps, index):
+    """Scroll offsets recorded in a snapshot (document and inner scrollers, document order)."""
+    return [(a.get('__playwright_scroll_top_'),a.get('__playwright_scroll_left_')) for _,a,_ in _snapshot_elements(snaps,index)
+            if '__playwright_scroll_top_' in a or '__playwright_scroll_left_' in a]
+
+_IDENTITY_ATTRS=('id','name','data-testid','data-test','data-cy','aria-label','href','placeholder','title','role','type','for')
+
+def _target_identity(snaps, index):
+    """(tag, identifying attributes) of the action's target (__playwright_target__) in a snapshot, or None."""
+    for tag,a,_ in _snapshot_elements(snaps,index):
+        if '__playwright_target__' in a: return tag.upper(),tuple((k,a[k]) for k in _IDENTITY_ATTRS if k in a)
+    return None
+
+def _target_still_there(snaps, index, ident):
+    """True when the target is in the snapshot: still marked, or re-rendered as an element with the same tag and
+    identifying attributes (frameworks often replace the clicked node)."""
+    tag,keys=ident
+    for t,a,_ in _snapshot_elements(snaps,index):
+        if '__playwright_target__' in a: return True
+        if t.upper()==tag and all(a.get(k)==v for k,v in keys): return True
+    return False
+
+def _jpeg_size(data):
+    """(width, height) of a JPEG from its SOF marker, or None."""
+    i=2
+    while i+9<len(data):
+        if data[i]!=0xFF: return None
+        m=data[i+1]
+        if m in (0xD8,0x01) or 0xD0<=m<=0xD7: i+=2; continue
+        ln=int.from_bytes(data[i+2:i+4],'big')
+        if m in (0xC0,0xC1,0xC2,0xC3,0xC5,0xC6,0xC7,0xC9,0xCA,0xCB,0xCD,0xCE,0xCF):
+            h=int.from_bytes(data[i+5:i+7],'big'); w=int.from_bytes(data[i+7:i+9],'big')
+            return (w,h) if w and h else None
+        i+=2+ln
+    return None
+
 def _redact(value, secrets):
     """Replace every secret value (and its URL-encoded form) inside strings of a JSON-like value with MASK."""
     if not secrets: return value
@@ -451,6 +506,11 @@ def _flat_picture(a):
 GUIDE_BLANK_BPP = 0.008
 GUIDE_NAV_WINDOW = 3000   # ms after a navigation in which to look for the loaded page's picture
 GUIDE_HOVER_MERGE = 2000  # ms: a hover right before a click on the same page is just the way there
+# Video highlight timing (GuideStep.boxFrom / boxUntil): Playwright logs these once the target can be acted on; when the
+# action had to wait for it (moving / appearing) or scrolled it into view, frames before that show it elsewhere.
+_SETTLED = re.compile(r'^\s*(done scrolling|element is visible|element is .*stable)')
+_UNSETTLED = re.compile(r'^\s*element is (not stable|not visible|outside of the viewport)')
+GUIDE_FRAME_WAIT = 500    # ms after the moment looked for in which the next screencast frame must arrive
 
 def _blank_frame(z, f):
     """True when screencast frame f=(ts, ref, w, h) is (nearly) one flat colour, judged by its JPEG size."""
@@ -496,6 +556,51 @@ def _drop_repeated_nav_images(steps, prints):
         else: same=False
         if same: s['_noimg']=True
 
+def _frame_wall(f, base):
+    """Wall-clock ms of screencast frame f: when the page painted it (frameSwapWallTime, the time the video places it
+    at), else when Playwright received it."""
+    return f[4] if len(f)>4 and f[4] is not None else base+f[0]
+
+def _next_frame(fl, base, wall):
+    """Wall time of the first screencast frame painted at/after `wall` (within GUIDE_FRAME_WAIT), else None."""
+    for f in fl:
+        w=_frame_wall(f,base)
+        if w>=wall: return w if w<=wall+GUIDE_FRAME_WAIT else None
+    return None
+
+def _highlight_timing(z, s, raw_frames, snap_at):
+    """Video highlight fields of a step (GuideStep.frame / boxFrom / boxUntil), see shared/guide.ts."""
+    out={}
+    if s['action']=='goto' or not (s['box'] or s['point']): return out
+    base=s['_base']; fl=s['_fl']; cid=s['_cid']; mono=s['_mono']; lg=s.get('_logs') or []
+    if fl:
+        f=min(fl,key=lambda f:abs(f[0]-mono))
+        try: size=_jpeg_size(z.read(f[1])[:65536])
+        except KeyError: size=None
+        if size: out['frame']={'w':size[0],'h':size[1]}
+    act=snap_at.get(s['_snap']) or snap_at.get(('action',cid))
+    bef=snap_at.get(('before',cid)); aft=snap_at.get(('after',cid))
+    scrolled=False
+    if act and bef and act[0]==bef[0] and act[0] in raw_frames:
+        try: scrolled=_scroll_state(raw_frames[act[0]],bef[1])!=_scroll_state(raw_frames[act[0]],act[1])
+        except (IndexError,TypeError): scrolled=False
+    if scrolled or any(_UNSETTLED.match(m) for tm,m in lg if tm<=mono):
+        t0=max((tm for tm,m in lg if tm<=mono and _SETTLED.match(m)),default=mono)
+        w=_next_frame(fl,base,base+t0)
+        if w is not None: out['boxFrom']=iso(w)
+    if act and aft and aft[0] in raw_frames and act[0] in raw_frames:
+        # the target left the page with the action (removed, or a new document without it was loaded); a target
+        # without identifying attributes can't be told from a re-rendered copy, so it keeps the plain window
+        try:
+            ident=_target_identity(raw_frames[act[0]],act[1])
+            gone=bool(ident and ident[1]) and not _target_still_there(raw_frames[aft[0]],aft[1],ident)
+        except (IndexError,TypeError): gone=False
+        if gone:
+            end=base+max(s['_end'],mono)
+            w=_next_frame(fl,base,end)
+            out['boxUntil']=iso(w if w is not None else end)
+    return out
+
 def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
     """Step-by-step guide: one step per user action with the screencast frame just before it and the target box.
     Failed retry attempts / caught failures are left out, a hover that only leads to the next click is merged into it,
@@ -530,7 +635,7 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
                     fl=raw_frames.setdefault(sn['frameId'],[]); fl.append(sn)
                     if ctx_opts: frame_ctx.setdefault(sn['frameId'],ctx_opts)
                     if sn.get('snapshotName'): snap_at[sn['snapshotName']]=(sn['frameId'],len(fl)-1)
-                    if sn.get('phase')=='action': snap_at[('action',sid)]=(sn['frameId'],len(fl)-1)
+                    if sn.get('phase') in ('action','before','after'): snap_at[(sn['phase'],sid)]=(sn['frameId'],len(fl)-1)
                     if isinstance(sn.get('timestamp'),(int,float)) and not str(sn.get('frameUrl') or '').startswith('about:'):
                         psnaps.setdefault(sn.get('pageId'),[]).append((sn['timestamp'],sn['frameId'],len(fl)-1))
                     if sid in calls and sid not in targets_dom:
@@ -543,7 +648,8 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
             elif t=='screencast-frame':
                 ref=j.get('file') or (f"resources/{j['sha1']}" if j.get('sha1') else None)
                 if ref and ref in z.namelist():
-                    frames.setdefault(j.get('pageId'),[]).append((j.get('timestamp',0),ref,j.get('width'),j.get('height')))
+                    sw=j.get('frameSwapWallTime')
+                    frames.setdefault(j.get('pageId'),[]).append((j.get('timestamp',0),ref,j.get('width'),j.get('height'),sw if isinstance(sw,(int,float)) else None))
         if base is None: continue
         for fl in frames.values(): fl.sort(key=lambda f:f[0])
         default_page=next(iter(frames),None)
@@ -594,7 +700,7 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
                 'url':scrub(url) if url else None,'pageTitle':None,
                 'ref':pick[1] if pick else None,'viewport':viewport,'box':box,'point':point,'_cid':cid,'_snap':inp.get('snap'),
                 '_page':page,'_mono':marker,'_start':start,'_end':end if isinstance(end,(int,float)) else start,'_fl':fl,'_psnaps':psnaps.get(page) or [],'_calls':page_calls.get(page) or [],
-                '_group':tc and tc.get('step'),'_base':base,'_failed':cid==final or (err and cid not in nodes)})
+                '_group':tc and tc.get('step'),'_base':base,'_failed':cid==final or (err and cid not in nodes),'_logs':lg})
     steps.sort(key=lambda s:s['_t'])
     # a hover immediately followed by a pointer action on the same page only shows the way to that element
     steps=[s for i,s in enumerate(steps) if not (s['action']=='hover' and i+1<len(steps) and steps[i+1]['action'] in ('click','dblclick','check','uncheck')
@@ -654,10 +760,12 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
             except KeyError: pass
         step={'n':n,'text':s['text'],'action':s['action'],'waktu':s['waktu'],'url':s['url'],'pageTitle':s['pageTitle'],
               'image':name,'viewport':s['viewport'] if name or s['viewport'] else None,'box':s['box'],'point':s['point']}
+        step.update(_highlight_timing(z,s,raw_frames,snap_at))
         if s['_group']: step['group']=str(scrub(s['_group']))[:200]
         if vpage and s['_page']!=vpage: step['inVideo']=False
         if s['_failed']: step['failed']=True
         out.append(step)
+    _NODE_CACHE.clear()
     return {'v':1,'steps':out}, images
 
 def capture(file, project_root=None):

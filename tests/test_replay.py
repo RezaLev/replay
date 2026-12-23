@@ -801,6 +801,100 @@ class GuideQualityTest(unittest.TestCase):
                 self.assertTrue(trace_capture._blank_frame(z, (0, 'missing.jpeg', 1280, 720)))
 
 
+def sized_jpg(w, h, tag=b''):
+    """JPEG-shaped bytes with a real SOF0 header (w x h) and enough payload not to count as a blank frame."""
+    sof = b'\xff\xc0' + (17).to_bytes(2, 'big') + b'\x08' + h.to_bytes(2, 'big') + w.to_bytes(2, 'big') + b'\x03' + b'\x01\x22\x00\x02\x11\x01\x03\x11\x01'
+    app0 = b'\xff\xe0' + (16).to_bytes(2, 'big') + b'JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00'
+    return b'\xff\xd8' + app0 + sof + b'\xff\xda' + tag + bytes(range(256)) * 40 + b'\xff\xd9'
+
+
+def make_highlight_trace(path):
+    """c1: click that scrolls its target into view (scroll offsets differ before/at the action) and removes it;
+    c2: click on a settled target that stays. Screencast frames carry frameSwapWallTime (wall clock)."""
+    W = 1_700_000_000_000; base = W - 1000
+    ctx = {'type': 'context-options', 'wallTime': W, 'monotonicTime': 1000, 'options': {'viewport': {'width': 1280, 'height': 900}}}
+    def snap(cid, phase, html, name=None):
+        return {'type': 'frame-snapshot', 'snapshot': {'callId': cid, 'phase': phase, 'pageId': 'p1', 'frameId': 'f1', 'frameUrl': 'http://app.test/',
+                'isMainFrame': True, 'html': html, 'viewport': {'width': 1280, 'height': 900}, 'timestamp': 0, **({'snapshotName': name} if name else {})}}
+    frame = lambda n, mono, swap: {'type': 'screencast-frame', 'pageId': 'p1', 'file': f'screencast/f{n}.jpeg', 'width': 1280, 'height': 900,
+                                   'timestamp': mono, 'frameSwapWallTime': base + swap}
+    btn = ['BUTTON', {'id': 'b'}]; tgt = ['BUTTON', {'id': 'b', '__playwright_target__': ''}]
+    lines = [
+        ctx,
+        frame(1, 1100, 1098),
+        {'type': 'before', 'callId': 'c1', 'class': 'Frame', 'method': 'click', 'startTime': 1200, 'params': {'selector': '#b'}},
+        snap('c1', 'before', ['HTML', {}, ['BODY', {}, btn]]),
+        {'type': 'log', 'callId': 'c1', 'time': 1210, 'message': 'attempting click action'},
+        {'type': 'log', 'callId': 'c1', 'time': 1290, 'message': '  scrolling into view if needed'},
+        {'type': 'log', 'callId': 'c1', 'time': 1300, 'message': '  done scrolling'},
+        snap('c1', 'action', ['HTML', {'__playwright_scroll_top_': '900'}, ['BODY', {}, tgt]], 'input@c1'),
+        {'type': 'input', 'callId': 'c1', 'inputSnapshot': 'input@c1', 'point': {'x': 50, 'y': 60}, 'box': {'x': 10, 'y': 40, 'width': 80, 'height': 40}},
+        {'type': 'log', 'callId': 'c1', 'time': 1305, 'message': '  performing click action'},
+        frame(2, 1299, 1296),   # painted before the scroll finished: not the first frame with the target in view
+        frame(3, 1330, 1326),
+        {'type': 'after', 'callId': 'c1', 'endTime': 1340},
+        snap('c1', 'after', ['HTML', {'__playwright_scroll_top_': '900'}, ['BODY', {}]]),  # target removed
+        frame(4, 1360, 1355),
+        {'type': 'before', 'callId': 'c2', 'class': 'Frame', 'method': 'click', 'startTime': 2000, 'params': {'selector': '#c'}},
+        snap('c2', 'before', ['HTML', {'__playwright_scroll_top_': '900'}, ['BODY', {}, ['A', {'id': 'c'}]]]),
+        {'type': 'log', 'callId': 'c2', 'time': 2010, 'message': 'attempting click action'},
+        {'type': 'log', 'callId': 'c2', 'time': 2011, 'message': '  element is visible, enabled and stable'},
+        {'type': 'log', 'callId': 'c2', 'time': 2012, 'message': '  done scrolling'},
+        snap('c2', 'action', ['HTML', {'__playwright_scroll_top_': '900'}, ['BODY', {}, ['A', {'id': 'c', '__playwright_target__': ''}]]], 'input@c2'),
+        {'type': 'input', 'callId': 'c2', 'inputSnapshot': 'input@c2', 'point': {'x': 5, 'y': 5}, 'box': {'x': 0, 'y': 0, 'width': 10, 'height': 10}},
+        {'type': 'log', 'callId': 'c2', 'time': 2015, 'message': '  performing click action'},
+        {'type': 'after', 'callId': 'c2', 'endTime': 2020},
+        snap('c2', 'after', ['HTML', {'__playwright_scroll_top_': '900'}, ['BODY', {}, ['A', {'id': 'c', '__playwright_target__': ''}]]]),
+        frame(5, 2040, 2036),
+    ]
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('0-trace.trace', '\n'.join(json.dumps(x) for x in lines))
+        for i in range(1, 6): z.writestr(f'screencast/f{i}.jpeg', sized_jpg(640, 450, str(i).encode()))
+    return base
+
+
+class HighlightTimingTest(unittest.TestCase):
+    """GuideStep.frame / boxFrom / boxUntil: what the Player needs to put the video highlight on the right frames."""
+    def capture(self):
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / 'trace.zip'; base = make_highlight_trace(trace)
+            with mock.patch.object(trace_capture.shutil, 'which', return_value=None):  # no node: recorded boxes only
+                return base, trace_capture.capture(trace, d)
+
+    def test_scrolled_and_removed_target(self):
+        base, r = self.capture()
+        c1, c2 = r['guide']['steps']
+        self.assertEqual(c1['waktu'], trace_capture.iso(base + 1305))  # the moment the click reached the page
+        self.assertEqual(c1['frame'], {'w': 640, 'h': 450})  # screencast frame px (video draws it top-left, padded)
+        # scrolled into view: the box is right from the first frame painted after "done scrolling" (f3, not f2)
+        self.assertEqual(c1['boxFrom'], trace_capture.iso(base + 1326))
+        # the click removed its target: the highlight ends with the first frame after the call (f4)
+        self.assertEqual(c1['boxUntil'], trace_capture.iso(base + 1355))
+        self.assertEqual(r['videoStart'], trace_capture.iso(base + 1100))
+
+    def test_settled_target_that_stays_keeps_the_plain_window(self):
+        _, r = self.capture()
+        c2 = r['guide']['steps'][1]
+        self.assertNotIn('boxFrom', c2); self.assertNotIn('boxUntil', c2)
+        self.assertEqual(c2['frame'], {'w': 640, 'h': 450})
+
+    def test_rerendered_target_counts_as_still_there(self):
+        snaps = [{'html': ['HTML', {}, ['BODY', {}, ['BUTTON', {'id': 'save', 'class': 'a', '__playwright_target__': ''}]]]},
+                 {'html': ['HTML', {}, ['BODY', {}, ['BUTTON', {'id': 'save', 'class': 'a busy', 'disabled': ''}]]]},
+                 {'html': ['HTML', {}, ['BODY', {}, ['BUTTON', {'id': 'other'}]]]},
+                 {'html': ['HTML', {}, ['BODY', {}, [[3, 0]]]]}]  # back-reference to the first snapshot's button
+        ident = trace_capture._target_identity(snaps, 0)
+        self.assertEqual(ident, ('BUTTON', (('id', 'save'),)))
+        self.assertTrue(trace_capture._target_still_there(snaps, 1, ident))   # same id, new node (no marker)
+        self.assertFalse(trace_capture._target_still_there(snaps, 2, ident))  # removed
+        self.assertTrue(trace_capture._target_still_there(snaps, 3, ident))   # unchanged subtree, marker via reference
+
+    def test_jpeg_size(self):
+        self.assertEqual(trace_capture._jpeg_size(sized_jpg(1280, 720)), (1280, 720))
+        self.assertIsNone(trace_capture._jpeg_size(fake_jpg(b'x')))
+        self.assertIsNone(trace_capture._jpeg_size(b''))
+
+
 class LocatorTextTest(unittest.TestCase):
     def d(self, loc):
         return localize.describe_locator(loc)[0].replace('**', '')

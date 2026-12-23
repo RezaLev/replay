@@ -31,6 +31,11 @@ export interface GuideStep {
   group?: string | null;     // title of the enclosing test.step (Panduan sections follow the video timeline)
   inVideo?: boolean;         // false: happened in another browser window than the video (no "Lihat di video"); missing = true
   failed?: boolean;          // true: the action that made the test fail
+  // Video highlight precision (kit >= this version; optional, older recordings lack them — see shared/highlight.ts):
+  frame?: { w: number; h: number }; // px size of the screencast frames the viewport was recorded at (the video shows
+                                    // them at its top-left, padded to the video size)
+  boxFrom?: string;          // ISO: first video frame where the target is at `box` (it was scrolled into view / moving / appearing)
+  boxUntil?: string;         // ISO: first video frame without the target (the action removed it or loaded another page)
 }
 
 export interface GuideData {
@@ -91,6 +96,15 @@ const ACTIONS: ReadonlySet<string> = new Set(['click', 'dblclick', 'fill', 'sele
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? v.slice(0, max) : null);
 
+const isoTime = (v: unknown): string | null => (typeof v === 'string' && v.length <= 40 && Number.isFinite(Date.parse(v)) ? v : null);
+
+function frameSize(v: unknown): { w: number; h: number } | null {
+  if (!v || typeof v !== 'object') return null;
+  const o = v as Record<string, unknown>;
+  const w = num(o.w), h = num(o.h);
+  return w && h && w > 0 && h > 0 && w <= 16384 && h <= 16384 ? { w, h } : null;
+}
+
 function box(v: unknown): GuideBox | null {
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
@@ -128,6 +142,9 @@ export function cleanGuide(input: unknown): GuideData | null {
       ...(str(s.group, 200) ? { group: str(s.group, 200) } : {}),
       ...(s.inVideo === false ? { inVideo: false } : {}),
       ...(s.failed === true ? { failed: true } : {}),
+      ...(frameSize(s.frame) ? { frame: frameSize(s.frame)! } : {}),
+      ...(isoTime(s.boxFrom) ? { boxFrom: isoTime(s.boxFrom)! } : {}),
+      ...(isoTime(s.boxUntil) ? { boxUntil: isoTime(s.boxUntil)! } : {}),
     });
   }
   return steps.length ? { v: 1, steps } : null;

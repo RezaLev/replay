@@ -281,8 +281,9 @@ dialog.gd-lightbox::backdrop { background: rgb(24 16 48 / .6); }
 }
 
 /* step highlights over the video */
-.vh-layer { position: absolute; z-index: 1; pointer-events: none; overflow: hidden; opacity: 0; transition: opacity .12s linear; }
-.vh-layer.on { opacity: 1; }
+/* fades in quickly (the box is already where the action lands) and goes away at once (it may no longer be there) */
+.vh-layer { position: absolute; z-index: 1; pointer-events: none; overflow: hidden; opacity: 0; }
+.vh-layer.on { opacity: 1; transition: opacity .08s linear; }
 .vh-chip {
   position: absolute; max-width: 70%; display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 9px 4px 5px; border-radius: 999px;
   background: rgb(24 16 48 / .82); color: #fff; font-size: 12px; line-height: 1.35; box-shadow: 0 2px 8px rgb(0 0 0 / .3);
