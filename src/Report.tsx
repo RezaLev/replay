@@ -103,6 +103,7 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
           {rows.map(s => {
             const run = project.runs.find(r => r.id === s.runId);
             const expanded = openIds.has(s.id);
+            const hasVideo = !!run?.video && !run.deleted;
             return (
               <React.Fragment key={s.id}>
                 <tr className={`report-row${expanded ? ' open' : ''}`}>
@@ -125,7 +126,7 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
                 </tr>
                 {expanded && (
                   <tr className="report-detail-row">
-                    <td colSpan={5}>
+                    <td colSpan={hasVideo ? 3 : 5}>
                       <div className="report-detail">
                         {!s.hasSkema && <p className="hint">Skema belum tersedia — jalankan ulang pengujian dengan versi collect terbaru.</p>}
                         <div><h4>Langkah</h4>{s.langkah.length ? <ol>{s.langkah.map((x, i) => <li key={i}>{rich(x)}</li>)}</ol> : <p className="hint">—</p>}</div>
@@ -133,6 +134,11 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
                         {s.bukti && <div className="report-bukti"><h4>Bukti</h4><p>{s.bukti}</p></div>}
                       </div>
                     </td>
+                    {hasVideo && (
+                      <td colSpan={2} className="report-preview">
+                        <video src={`${run.video}#t=0.5`} controls muted preload="metadata" playsInline aria-label={`Pratinjau video ${s.name}`} />
+                      </td>
+                    )}
                   </tr>
                 )}
               </React.Fragment>
