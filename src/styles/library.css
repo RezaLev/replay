@@ -129,6 +129,14 @@
 .report-bukti { grid-column: 1 / -1; }
 .report-bukti p { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--background); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .report-replay { height: 32px; font-size: 14px; padding: 0 12px; }
+.report-log { margin-right: 6px; }
+@media (max-width: 600px) {
+  .report-replay { width: 32px; padding: 0; justify-content: center; }
+  .report-replay .report-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .report-log { margin-right: 4px; }
+  .report-table th.report-col-id, .report-table td.report-id { display: none; }
+  .report-table .report-name .lib-title, .report-table .report-name .lib-sub { white-space: normal; overflow-wrap: anywhere; }
+}
 
 /* ---------- dialogs (ui-dialog additions) ---------- */
 .ui-dialog-eyebrow { display: block; margin-bottom: 6px; color: var(--muted-foreground); font-size: 12px; font-weight: 500; }

@@ -41,7 +41,7 @@ export function ExportMenu({ projectId }: { projectId: string }) {
   );
 }
 
-export default function Report({ project, onOpen }: { project: Project; onOpen: (project: Project, run: RunSummary) => void }) {
+export default function Report({ project, onOpen, onLog }: { project: Project; onOpen: (project: Project, run: RunSummary) => void; onLog?: (run: RunSummary) => void }) {
   const [data, setData] = useState<ReportData | null>(null);
   const [error, setError] = useState('');
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
@@ -76,7 +76,7 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
         <thead>
           <tr>
             <th className="report-col-chev"><span className="sr-only">Detail</span></th>
-            <th>ID</th>
+            <th className="report-col-id">ID</th>
             <th>Skenario</th>
             <th>Hasil</th>
             <th className="lib-col-actions"><span className="sr-only">Aksi</span></th>
@@ -103,7 +103,8 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
                   </td>
                   <td><span className={`ui-badge ui-badge-${BADGE[s.hasil]}`}>{LABEL[s.hasil]}</span></td>
                   <td className="lib-col-actions">
-                    {run && <button type="button" className="ui-btn report-replay" onClick={() => onOpen(project, run)}><Icon name="play" size={14} /> Buka replay</button>}
+                    {run && onLog && <button type="button" className="ui-btn report-replay report-log" aria-label={`Log pengujian ${s.name}`} title="Riwayat pengujian skenario ini" onClick={e => { e.stopPropagation(); onLog(run); }}><Icon name="history" size={14} /> <span className="report-btn-label">Log</span></button>}
+                    {run && <button type="button" className="ui-btn report-replay" onClick={() => onOpen(project, run)}><Icon name="play" size={14} /> <span className="report-btn-label">Buka replay</span></button>}
                   </td>
                 </tr>
                 {expanded && (

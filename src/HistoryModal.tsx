@@ -12,12 +12,14 @@ export interface HistoryModalProps {
   onClose: () => void;
   /** Opens an attempt (the modal closes itself first). */
   onOpenRun: (projectId: string, runId: string) => void;
+  /** Player: highlight the open run ("Sedang dibuka") and don't reopen it. Folder view passes false so every row opens. */
+  markCurrent?: boolean;
 }
 
 const duration = (ms: number | null) => (ms === null || !Number.isFinite(ms) ? '—' : formatTime(Math.round(ms / 1000)));
 
 /** "Riwayat pengujian": how many times a scenario was tested and when. Reusable from the Player and the folder view. */
-export default function HistoryModal({ projectId, runId, onClose, onOpenRun }: HistoryModalProps) {
+export default function HistoryModal({ projectId, runId, onClose, onOpenRun, markCurrent = true }: HistoryModalProps) {
   const [data, setData] = useState<RunHistory | null>(null);
   const [error, setError] = useState('');
 
@@ -38,7 +40,7 @@ export default function HistoryModal({ projectId, runId, onClose, onOpenRun }: H
 
   const open = (id: string) => {
     onClose();
-    if (id !== runId) onOpenRun(projectId, id);
+    if (!markCurrent || id !== runId) onOpenRun(projectId, id);
   };
 
   return (
@@ -63,22 +65,25 @@ export default function HistoryModal({ projectId, runId, onClose, onOpenRun }: H
               Dites <strong>{data.total}</strong> kali · Lulus <strong>{data.passed}</strong> · Gagal <strong className={data.failed ? 'bad' : ''}>{data.failed}</strong>
             </p>
             <ol className="history-list" aria-label="Daftar percobaan">
-              {data.attempts.map((a, i) => (
+              {data.attempts.map((a, i) => {
+                const current = markCurrent && a.current;
+                return (
                 <li key={a.runId}>
                   <button
                     type="button"
-                    className={`history-row${a.current ? ' is-current' : ''}`}
-                    aria-current={a.current ? 'true' : undefined}
+                    className={`history-row${current ? ' is-current' : ''}`}
+                    aria-current={current ? 'true' : undefined}
                     onClick={() => open(a.runId)}
                   >
                     <span className="history-num">#{data.total - i}</span>
                     <StatusBadge status={a.status} />
                     <span className="history-time">{formatDateTimeWib(a.startedAt)}</span>
-                    {a.current && <span className="history-current">Sedang dibuka</span>}
+                    {current && <span className="history-current">Sedang dibuka</span>}
                     <span className="history-dur" title="Durasi">{duration(a.duration)}</span>
                   </button>
                 </li>
-              ))}
+                );
+              })}
             </ol>
             {data.total > data.attempts.length && (
               <p className="ui-dialog-text">Menampilkan {data.attempts.length} percobaan terbaru dari {data.total}.</p>

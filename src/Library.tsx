@@ -15,6 +15,7 @@ import {
 import { PageTitle } from './TopBar.tsx';
 import { pref } from './pref.ts';
 import UiDialog from './UiDialog.tsx';
+import HistoryModal from './HistoryModal.tsx';
 import { LIBRARY_SEARCH_ID } from './librarySearch.ts';
 import { formatDateTimeWib, formatRelDayTimeWib, formatTime, playerHeading, splitTitle, StatusBadge } from './utils.tsx';
 import type { LibraryTab } from './routes.ts';
@@ -45,9 +46,10 @@ interface RecordingRowProps {
   onToggleMenu: () => void;
   onCloseMenu: () => void;
   onAction: (project: Project, run: RunSummary, action: RecordingAction) => void;
+  onLog: (project: Project, run: RunSummary) => void;
 }
 
-function RecordingRow({ run, project, showOwner, onOpen, menuOpen, onToggleMenu, onCloseMenu, onAction }: RecordingRowProps) {
+function RecordingRow({ run, project, showOwner, onOpen, menuOpen, onToggleMenu, onCloseMenu, onAction, onLog }: RecordingRowProps) {
   const heading = playerHeading(run.title, project.name);
   const canManage = run.access !== 'shared' && run.access !== 'admin';
   const open = () => { if (!run.deleted) onOpen(project, run); };
@@ -93,15 +95,23 @@ function RecordingRow({ run, project, showOwner, onOpen, menuOpen, onToggleMenu,
       )}
       <td className="lib-col-time" title={run.startedAt ? formatDateTimeWib(run.startedAt) : undefined}>{formatRelDayTimeWib(run.startedAt)}</td>
       <td className="lib-col-actions" onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); }}>
-        {canManage && (
-          <RecordingDropdown project={project} run={run} open={menuOpen} onToggle={onToggleMenu} onClose={onCloseMenu} onAction={onAction} />
-        )}
+        {canManage
+          ? <RecordingDropdown project={project} run={run} open={menuOpen} onToggle={onToggleMenu} onClose={onCloseMenu} onAction={onAction} onLog={() => onLog(project, run)} />
+          : !run.deleted && <LogButton title={run.title} onClick={() => onLog(project, run)} />}
       </td>
     </tr>
   );
 }
 
-function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMenu, onAction }: RecordingRowProps) {
+function LogButton({ title, onClick }: { title: string; onClick: () => void }) {
+  return (
+    <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon record-manage lib-log-btn" aria-label={`Log pengujian ${title}`} title="Riwayat pengujian" onClick={e => { e.stopPropagation(); onClick(); }}>
+      <Icon name="history" size={16} />
+    </button>
+  );
+}
+
+function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMenu, onAction, onLog }: RecordingRowProps) {
   const heading = playerHeading(run.title, project.name);
   const { name, context } = splitTitle(heading.title);
   const suite = context.join(' › ');
@@ -116,9 +126,11 @@ function RecordingCard({ run, project, onOpen, menuOpen, onToggleMenu, onCloseMe
         <span className="lib-card-play" aria-hidden="true"><Icon name="play" size={18} /></span>
         {hasDuration(run.duration) && <span className="lib-card-dur" title={longLength(run.duration)}>{shortLength(run.duration)}</span>}
       </div>
-      {canManage && (
+      {(canManage || !run.deleted) && (
         <div className="lib-card-menu">
-          <RecordingDropdown project={project} run={run} open={menuOpen} onToggle={onToggleMenu} onClose={onCloseMenu} onAction={onAction} />
+          {canManage
+            ? <RecordingDropdown project={project} run={run} open={menuOpen} onToggle={onToggleMenu} onClose={onCloseMenu} onAction={onAction} onLog={() => onLog(project, run)} />
+            : <LogButton title={run.title} onClick={() => onLog(project, run)} />}
         </div>
       )}
       <div className="lib-card-body">
@@ -203,14 +215,18 @@ interface LibraryProps {
   folderId: string | null;
   onTabChange: (tab: LibraryTab) => void;
   onFolderChange: (folderId: string | null) => void;
+  /** Opens a run by id (from the "Log" / Riwayat pengujian modal). */
+  onOpenRun: (projectId: string, runId: string) => void;
 }
 
-export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onGuide, onAddFolder, onNotify, tab, folderId, onTabChange }: LibraryProps) {
+export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onGuide, onAddFolder, onNotify, tab, folderId, onTabChange, onOpenRun }: LibraryProps) {
   const [query, setQuery] = useState('');
   const [target, setTarget] = useState<ManageTarget | null>(null);
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
+  const [logTarget, setLogTarget] = useState<{ projectId: string; runId: string } | null>(null);
+  const openLog = (project: Project, run: RunSummary) => { setMenuKey(null); setLogTarget({ projectId: project.id, runId: run.id }); };
   const [folderView, setFolderView] = useState<'skema' | 'rekaman' | 'batch'>('skema');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sort, setSort] = useState<SortKey>('newest');
@@ -313,7 +329,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
             <button type="button" role="tab" aria-selected={folderView === 'batch'} onClick={() => setFolderView('batch')}>Batch <span className="ui-count">{batches.filter(b => b.batchId).length}</span></button>
           </div>
         )}
-        {skemaView && selected ? <Report project={selected} onOpen={onOpen} /> : batchView && selected ? <Batches project={selected} batches={batches} onOpen={onOpen} /> : <>
+        {skemaView && selected ? <Report project={selected} onOpen={onOpen} onLog={run => openLog(selected, run)} /> : batchView && selected ? <Batches project={selected} batches={batches} onOpen={onOpen} /> : <>
           {!loading && !error && view.length > 0 && (
             <section className="lib-strip" aria-label="Ringkasan">
               <div>
@@ -370,7 +386,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
                 <div className="lib-grid">
                   {recordings.map(({ project, run }) => {
                     const key = `${project.id}:${run.id}`;
-                    return <RecordingCard key={key} project={project} run={run} showOwner={showOwner} onOpen={onOpen} menuOpen={menuKey === key} onToggleMenu={() => setMenuKey(menuKey === key ? null : key)} onCloseMenu={() => setMenuKey(k => k === key ? null : k)} onAction={handleMenuAction} />;
+                    return <RecordingCard key={key} project={project} run={run} showOwner={showOwner} onOpen={onOpen} menuOpen={menuKey === key} onToggleMenu={() => setMenuKey(menuKey === key ? null : key)} onCloseMenu={() => setMenuKey(k => k === key ? null : k)} onAction={handleMenuAction} onLog={openLog} />;
                   })}
                   {onGuide && tab === 'recordings' && !selected && !q && statusFilter === 'all' && recordings.length < 6 && (
                     <div className="lib-onboard">
@@ -400,7 +416,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
                   <tbody>
                     {recordings.map(({ project, run }) => {
                       const key = `${project.id}:${run.id}`;
-                      return <RecordingRow key={key} project={project} run={run} showOwner={showOwner} onOpen={onOpen} menuOpen={menuKey === key} onToggleMenu={() => setMenuKey(menuKey === key ? null : key)} onCloseMenu={() => setMenuKey(k => k === key ? null : k)} onAction={handleMenuAction} />;
+                      return <RecordingRow key={key} project={project} run={run} showOwner={showOwner} onOpen={onOpen} menuOpen={menuKey === key} onToggleMenu={() => setMenuKey(menuKey === key ? null : key)} onCloseMenu={() => setMenuKey(k => k === key ? null : k)} onAction={handleMenuAction} onLog={openLog} />;
                     })}
                   </tbody>
                 </table>
@@ -415,6 +431,16 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
         </>}
       </main>
       {target && <ManageDialog key={`${target.project.id}-${target.run.id}-${target.action}`} target={target} projects={projects} onClose={() => setTarget(null)} onDone={onRefresh} onNotify={onNotify} />}
+      {logTarget && (
+        <HistoryModal
+          key={`${logTarget.projectId}-${logTarget.runId}`}
+          projectId={logTarget.projectId}
+          runId={logTarget.runId}
+          markCurrent={false}
+          onClose={() => setLogTarget(null)}
+          onOpenRun={onOpenRun}
+        />
+      )}
       {emptyTrashOpen && <EmptyTrashDialog count={trash.length} onClose={() => setEmptyTrashOpen(false)} onDone={onRefresh} onNotify={onNotify} />}
     </>
   );

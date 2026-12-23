@@ -82,6 +82,8 @@ interface RecordingDropdownProps {
   onClose: () => void;
   onAction: (project: Project, run: RunSummary, action: RecordingAction) => void;
   variant?: 'card' | 'header';
+  /** Adds a "Log" item (Riwayat pengujian) at the top of the menu. */
+  onLog?: () => void;
 }
 
 export function RecordingDropdown({
@@ -92,6 +94,7 @@ export function RecordingDropdown({
   onClose,
   onAction,
   variant = 'card',
+  onLog,
 }: RecordingDropdownProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [openUp, setOpenUp] = useState(false);
@@ -128,6 +131,13 @@ export function RecordingDropdown({
       </button>
       {open && (
         <div className={`record-dropdown ui-menu${openUp ? ' up' : ''}`} role="menu">
+          {onLog && !run.deleted && <>
+            <button type="button" role="menuitem" aria-label={`Log pengujian ${run.title}`} onClick={() => { onClose(); onLog(); }}>
+              <Icon name="history" size={15} />
+              <span>Log</span>
+            </button>
+            <div className="ui-menu-sep" role="separator" />
+          </>}
           {items.map((item, i) => item[0] === 'sep'
             ? <div key={`sep-${i}`} className="ui-menu-sep" role="separator" />
             : (

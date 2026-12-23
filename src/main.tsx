@@ -425,6 +425,7 @@ function App() {
             folderId={route.folderId}
             onTabChange={(tab) => navigate({ view: 'library', tab, folderId: null })}
             onFolderChange={(folderId) => navigate({ view: 'library', tab: 'recordings', folderId })}
+            onOpenRun={(projectId, runId) => navigate({ view: 'player', projectId, runId })}
           />
         )}
         {route.view === 'settings' && <Settings user={authUser} onNotify={showToast} />}
