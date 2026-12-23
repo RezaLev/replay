@@ -1,7 +1,7 @@
 import { request } from '@playwright/test';
 import { BASE_URL, adminApi, expect, login, test, uploadRecording } from './fixtures.ts';
 
-// Import skenario: katalog semua tes di folder → tab Skema menampilkan Berhasil / Gagal / Tidak dijalankan,
+// Import skenario: katalog semua tes di folder → tab Skema menampilkan Berhasil / Gagal / Belum dijalankan,
 // juga untuk penerima share folder.
 
 const A = 'login.spec.ts › Masuk › Login berhasil';
@@ -59,15 +59,15 @@ test('import skenario: skenario yang belum dijalankan tampil di Skema untuk pemi
     await openSkema();
   });
 
-  await test.step('Kartu: Berhasil 1, Gagal 1, Tidak dijalankan 2, tingkat keberhasilan 50.0%', async () => {
+  await test.step('Kartu: Berhasil 1, Gagal 1, Belum dijalankan 2, tingkat keberhasilan 50.0%', async () => {
     await expect(card('Total pengecekan')).toContainText('4');
     await expect(card('Berhasil')).toContainText('1');
     await expect(card('Gagal')).toContainText('1');
-    await expect(card('Tidak dijalankan')).toContainText('2');
+    await expect(card('Belum dijalankan')).toContainText('2');
     await expect(card('Tingkat keberhasilan')).toContainText('50.0%');
     await expect(rows).toHaveCount(4);
-    await expect(row('Hapus barang')).toContainText('Tidak dijalankan');
-    await expect(row('Ubah foto profil')).toContainText('Tidak dijalankan');
+    await expect(row('Hapus barang')).toContainText('Belum dijalankan');
+    await expect(row('Ubah foto profil')).toContainText('Belum dijalankan');
   });
 
   await test.step('Skenario yang belum dijalankan tidak punya tombol Log dan Buka replay', async () => {
@@ -85,8 +85,8 @@ test('import skenario: skenario yang belum dijalankan tampil di Skema untuk pemi
     await expect(report.getByLabel('Pratinjau video Hapus barang')).toHaveCount(0);
   });
 
-  await test.step('Kartu Tidak dijalankan memfilter 2 skenario; pencarian tetap jalan', async () => {
-    await card('Tidak dijalankan').click();
+  await test.step('Kartu Belum dijalankan memfilter 2 skenario; pencarian tetap jalan', async () => {
+    await card('Belum dijalankan').click();
     await expect(rows).toHaveCount(2);
     await report.getByRole('searchbox', { name: 'Cari skenario' }).fill('profil');
     await expect(rows).toHaveCount(1);
@@ -97,7 +97,7 @@ test('import skenario: skenario yang belum dijalankan tampil di Skema untuk pemi
     await page.setViewportSize({ width: 390, height: 844 });
     await openSkema();
     await expect(row('Hapus barang')).toBeVisible();
-    await expect(row('Hapus barang').getByText('Tidak dijalankan')).toBeVisible();
+    await expect(row('Hapus barang').getByText('Belum dijalankan')).toBeVisible();
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 
@@ -111,7 +111,7 @@ test('import skenario: skenario yang belum dijalankan tampil di Skema untuk pemi
     await expect(card('Total pengecekan')).toContainText('3');
     await expect(row('Ubah foto profil')).toHaveCount(0);
     await expect(row('Login berhasil')).toContainText('Berhasil');
-    await expect(card('Tidak dijalankan')).toContainText('1');
+    await expect(card('Belum dijalankan')).toContainText('1');
   });
 
   await test.step('Bagikan folder ke klien (user baru)', async () => {
@@ -127,8 +127,8 @@ test('import skenario: skenario yang belum dijalankan tampil di Skema untuk pemi
     await login(page, viewer.email, viewer.password);
     await openSkema();
     await expect(card('Total pengecekan')).toContainText('3');
-    await expect(card('Tidak dijalankan')).toContainText('1');
-    await expect(row('Hapus barang')).toContainText('Tidak dijalankan');
+    await expect(card('Belum dijalankan')).toContainText('1');
+    await expect(row('Hapus barang')).toContainText('Belum dijalankan');
     await report.getByRole('button', { name: 'Buka detail Hapus barang' }).click();
     await expect(report.locator('.report-detail').getByText('Belum pernah dijalankan.')).toBeVisible();
   });
@@ -171,7 +171,7 @@ test('import skenario: 2000 skenario sekali import (Postgres), daftar kosong tid
       await page.getByRole('tab', { name: 'Skema' }).click();
       const summary = page.getByRole('region', { name: 'Skema pengujian' }).locator('.report-summary');
       await expect(summary.getByRole('button', { name: /^Tingkat keberhasilan/ })).toContainText('—');
-      await expect(summary.getByRole('button', { name: /^Tidak dijalankan/ })).toContainText('2000');
+      await expect(summary.getByRole('button', { name: /^Belum dijalankan/ })).toContainText('2000');
     });
   } finally {
     await ctx.dispose();

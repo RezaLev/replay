@@ -1,4 +1,4 @@
--- D1 upgrade for Import skenario (scenario catalog per folder, shown in the Skema tab as "Tidak dijalankan").
+-- D1 upgrade for Import skenario (scenario catalog per folder, shown in the Skema tab as "Belum dijalankan").
 -- schema.sql contains the same statement for fresh databases; the Node/Postgres server creates it at boot.
 -- Idempotent. Apply BEFORE deploying the Worker that reads it (the Skema report queries this table):
 --   npx wrangler d1 execute replay-db --remote -c workers/wrangler.app.toml --file=workers/migrate-2026-12-23c.sql

@@ -3,7 +3,7 @@
 ## Tujuan
 Agent (lewat skill/MCP) mengunggah **daftar semua skenario** di spec Playwright ke folder Replay, tanpa harus
 menjalankan semuanya. Klien yang menerima folder itu melihat di tab **Skema** seluruh cakupan pengujian:
-mana yang **Berhasil**, **Gagal**, dan mana yang **Tidak dijalankan / belum dites**.
+mana yang **Berhasil**, **Gagal**, dan mana yang **Belum dijalankan / belum dites**.
 
 ## Kondisi sekarang
 - Skema (`GET /api/replay/report`, `shared/report/build.ts`) hanya dibangun dari **runs** (rekaman) + tabel
@@ -34,7 +34,7 @@ scenario_catalog(project_id, title, file, line, langkah JSON, tags JSON, importe
    rusak tidak menghapus katalog; `merge` kosong = tidak ada perubahan.
 4. **MCP**: tool `import_scenarios` (args sama), di Worker + `scripts/mcp.ts` (dev). `list_recordings`/report MCP
    ikut menampilkan skenario belum dites.
-5. **Skema**: `buildReport` menggabungkan katalog + run. Skenario katalog tanpa run → **Tidak dijalankan**
+5. **Skema**: `buildReport` menggabungkan katalog + run. Skenario katalog tanpa run → **Belum dijalankan**
    (tidak memengaruhi tingkat keberhasilan; kartu filter ihsan langsung bisa dipakai). Detail baris menampilkan
    langkah rencana + catatan "Belum pernah dijalankan". Ekspor PDF/Excel/CSV/MD ikut.
    Hak akses: hanya pembaca penuh folder (pemilik, admin, share folder); share per-rekaman tidak melihat katalog.
@@ -49,7 +49,7 @@ Unit (Python: parse `--list`, judul cocok dengan `walk()`, ekstraksi `test.step`
 lalu rekaman diunggah ke Replay seperti biasa.
 
 ## Keputusan (dikonfirmasi 2026-12-23)
-1. Skenario belum pernah dijalankan → status **Tidak dijalankan** (sama dengan test.skip), tidak memengaruhi tingkat keberhasilan.
+1. Skenario belum pernah dijalankan → status **Belum dijalankan** (sama dengan test.skip), tidak memengaruhi tingkat keberhasilan.
 2. Import ulang mengganti katalog; tes yang dihapus dari kode tapi punya rekaman lama **tetap tampil dari rekaman**.
 3. Runner kit meng-import katalog **otomatis tiap run** (`--list` semua tes, tanpa filter argumen) + bisa manual
    (script `import_scenarios.py` / MCP `import_scenarios`).

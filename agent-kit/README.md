@@ -4,7 +4,7 @@ Isi paket ini:
 
 - `skills/replay/SKILL.md`: instruksi skill lengkap (jalur default script, unggah manual MCP + checklist field wajib, skema `events`/Panduan, verifikasi setelah unggah, debugging).
 - `skills/replay/scripts/run_playwright_replay.mjs`: runner Playwright lintas proyek (import katalog skenario + `REPLAY_RECORD=1` + `--trace=on` + JSON report + panggil `collect.py`). **Jalur default** untuk mengunggah.
-- `skills/replay/scripts/import_scenarios.py`: import skenario — unggah daftar **semua** tes repo (`playwright test --list`) ke folder agar tab Skema juga menampilkan skenario yang **Tidak dijalankan**. Dipanggil otomatis oleh runner; manual: `python3 import_scenarios.py --run <root repo>`.
+- `skills/replay/scripts/import_scenarios.py`: import skenario — unggah daftar **semua** tes repo (`playwright test --list`) ke folder agar tab Skema juga menampilkan skenario yang **Belum dijalankan**. Dipanggil otomatis oleh runner; manual: `python3 import_scenarios.py --run <root repo>`.
 - `skills/replay/scripts/collect.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`: pengumpul report & trace Playwright (Timeline, skema, Panduan bergambar) + uploader REST ke `REPLAY_URL`.
 - `mcp/mcp-config.example.json`: contoh konfigurasi MCP HTTP server.
 - `ci/github-actions-replay.yml`: contoh workflow GitHub Actions untuk upload rekaman CI/CD (tanpa AI agent).

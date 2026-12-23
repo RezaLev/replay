@@ -7,7 +7,7 @@ test('skema: 3 status, kartu status memfilter tabel, dan pencarian skenario', as
   const suffix = Date.now().toString(36);
   const projectName = `Skema filter ${suffix}`;
 
-  const rec = await test.step('Unggah 3 skenario: Berhasil, Gagal, Tidak dijalankan', async () => {
+  const rec = await test.step('Unggah 3 skenario: Berhasil, Gagal, Belum dijalankan', async () => {
     const rec = await uploadRecording({ projectName, title: 'login.spec.ts › Login berhasil', status: 'passed', startedAt: '2026-12-22T01:00:00.000Z' });
     await uploadRecording({ projectName, title: 'cart.spec.ts › Tambah barang', status: 'failed', startedAt: '2026-12-22T02:00:00.000Z' });
     await uploadRecording({ projectName, title: 'cart.spec.ts › Hapus barang', status: 'skipped', startedAt: '2026-12-22T03:00:00.000Z' });
@@ -29,10 +29,10 @@ test('skema: 3 status, kartu status memfilter tabel, dan pencarian skenario', as
     await expect(card('Total pengecekan')).toContainText('3');
     await expect(card('Berhasil')).toContainText('1');
     await expect(card('Gagal')).toContainText('1');
-    await expect(card('Tidak dijalankan')).toContainText('1');
+    await expect(card('Belum dijalankan')).toContainText('1');
     await expect(card('Tingkat keberhasilan')).toContainText('50.0%');
     await expect(rows).toHaveCount(3);
-    await expect(report.getByText('Tidak dijalankan', { exact: true }).last()).toBeVisible();
+    await expect(report.getByText('Belum dijalankan', { exact: true }).last()).toBeVisible();
   });
 
   await test.step('Klik kartu Gagal → hanya skenario gagal', async () => {
@@ -42,15 +42,15 @@ test('skema: 3 status, kartu status memfilter tabel, dan pencarian skenario', as
     await expect(rows.first()).toContainText('Tambah barang');
   });
 
-  await test.step('Klik kartu Tidak dijalankan → hanya skenario yang dilewati', async () => {
-    await card('Tidak dijalankan').click();
+  await test.step('Klik kartu Belum dijalankan → hanya skenario yang dilewati', async () => {
+    await card('Belum dijalankan').click();
     await expect(card('Gagal')).toHaveAttribute('aria-pressed', 'false');
     await expect(rows).toHaveCount(1);
     await expect(rows.first()).toContainText('Hapus barang');
   });
 
   await test.step('Klik kartu yang sama lagi → filter dilepas', async () => {
-    await card('Tidak dijalankan').click();
+    await card('Belum dijalankan').click();
     await expect(rows).toHaveCount(3);
   });
 

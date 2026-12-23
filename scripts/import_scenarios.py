@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Import skenario: upload the list of ALL Playwright scenarios of a repo to its Replay folder, without running them.
 
-The Skema tab then shows every planned scenario; the ones that never ran appear as "Tidak dijalankan".
+The Skema tab then shows every planned scenario; the ones that never ran appear as "Belum dijalankan".
 
   python3 import_scenarios.py <list.json> <project_root> [--merge]
   python3 import_scenarios.py --run <project_root> [--runner "npx playwright"] [-c playwright.config.ts] [--project chromium] [--merge]

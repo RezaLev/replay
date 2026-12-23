@@ -2,7 +2,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import type { Hasil, ReportData, ReportFormat } from './types.ts';
 
-export const LABEL: Record<Hasil, string> = { passed: 'Berhasil', failed: 'Gagal', flaky: 'Tidak stabil', skipped: 'Tidak dijalankan' };
+export const LABEL: Record<Hasil, string> = { passed: 'Berhasil', failed: 'Gagal', flaky: 'Tidak stabil', skipped: 'Belum dijalankan' };
 const HEAD = ['ID', 'Skenario', 'Langkah', 'Ekspektasi', 'Hasil'];
 const plain = (s: string) => s.replace(/\*\*/g, '');
 const numbered = (a: string[]) => (a.length ? a.map((x, i) => `${i + 1}. ${x}`).join('\n') : '—');
@@ -35,7 +35,7 @@ export function toMd(d: ReportData): Uint8Array {
     '# Laporan Hasil Pengujian', '', `**${d.projectName}**`, '', `Dibuat pada: ${stamp(d.generatedAt)}`, '',
     '## Ringkasan', '',
     `- Total pengecekan: **${m.total}**`, `- Tingkat keberhasilan: **${rateText(d)}**`,
-    `- Berhasil: **${m.passed}**`, `- Gagal: **${m.failed}**`, `- Tidak stabil: **${m.flaky}**`, `- Tidak dijalankan: **${m.skipped}**`, '',
+    `- Berhasil: **${m.passed}**`, `- Gagal: **${m.failed}**`, `- Tidak stabil: **${m.flaky}**`, `- Belum dijalankan: **${m.skipped}**`, '',
     `**${verdict(d)}**`, '', '## Skenario pengujian', '',
     `| ${HEAD.join(' | ')} |`, `|${HEAD.map(() => '---').join('|')}|`,
     ...cells(d).map((r) => `| ${r.map(esc).join(' | ')} |`),
@@ -102,7 +102,7 @@ export async function toPdf(d: ReportData): Promise<Uint8Array> {
   text(d.projectName, M, y, bold, 11); y -= 14;
   text(`Dibuat pada: ${stamp(d.generatedAt)}`, M, y); y -= 20;
   text('Ringkasan', M, y, bold, 11); y -= 14;
-  for (const l of [`Total pengecekan: ${m.total}`, `Tingkat keberhasilan: ${rateText(d)}`, `Berhasil: ${m.passed}   Gagal: ${m.failed}   Tidak stabil: ${m.flaky}   Tidak dijalankan: ${m.skipped}`, verdict(d)]) { text(l, M, y); y -= lead; }
+  for (const l of [`Total pengecekan: ${m.total}`, `Tingkat keberhasilan: ${rateText(d)}`, `Berhasil: ${m.passed}   Gagal: ${m.failed}   Tidak stabil: ${m.flaky}   Belum dijalankan: ${m.skipped}`, verdict(d)]) { text(l, M, y); y -= lead; }
   y -= 8;
   header();
   for (const row of cells(d)) {

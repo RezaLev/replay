@@ -363,7 +363,7 @@ use: {
       {/* 5 ------------------------------------------------------------------------------------------------ */}
       <section id="guide-import">
         <SectionTitle n={5}>Import skenario</SectionTitle>
-        <p>Rekaman hanya mencatat tes yang dijalankan. Import skenario mengunggah <strong>daftar semua tes</strong> di repo ke folder, tanpa menjalankannya. Tab <strong>Skema</strong> lalu menampilkan cakupan lengkap — <strong>Berhasil</strong>, <strong>Gagal</strong>, dan <strong>Tidak dijalankan</strong> — sehingga klien yang menerima folder tahu apa yang sudah dites dan apa yang belum.</p>
+        <p>Rekaman hanya mencatat tes yang dijalankan. Import skenario mengunggah <strong>daftar semua tes</strong> di repo ke folder, tanpa menjalankannya. Tab <strong>Skema</strong> lalu menampilkan cakupan lengkap — <strong>Berhasil</strong>, <strong>Gagal</strong>, dan <strong>Belum dijalankan</strong> — sehingga klien yang menerima folder tahu apa yang sudah dites dan apa yang belum.</p>
         <h3>Otomatis di wrapper</h3>
         <p>Sebelum tes berjalan, wrapper memanggil <code className="doc-wrap">playwright test --list --reporter=json</code> untuk <strong>semua</strong> tes (filter seperti file spec atau <code>--grep</code> diabaikan; hanya <code>-c/--config</code> dan <code>--project</code> yang ikut). Daftar itu diimpor ke folder yang sama dengan rekaman. Gagal mengambil daftar atau mengimpor hanya memberi peringatan; tes tetap dijalankan. Matikan dengan <code>--no-import</code>.</p>
         <h3>Manual</h3>
@@ -430,7 +430,7 @@ jobs:
         <ul className="doc-list">
           <li><code>if: always()</code> memastikan rekaman tetap terunggah saat tes gagal — justru saat itulah replay paling dibutuhkan.</li>
           <li><strong>Satu batch per run CI</strong>: semua rekaman satu workflow run (termasuk shard matrix) memakai batch <code className="doc-wrap">gh-&lt;GITHUB_RUN_ID&gt;-&lt;GITHUB_RUN_ATTEMPT&gt;</code>; re-run menjadi batch baru. Label batch = isi <code>--title</code>.</li>
-          <li><strong>Katalog ikut diimpor</strong> tiap run, jadi tab Skema menampilkan skenario yang tidak dijalankan CI sebagai <em>Tidak dijalankan</em>.</li>
+          <li><strong>Katalog ikut diimpor</strong> tiap run, jadi tab Skema menampilkan skenario yang belum dijalankan CI sebagai <em>Belum dijalankan</em>.</li>
           <li><code className="doc-wrap">--project-root "$&#123;&#123; github.workspace &#125;&#125;"</code> menjaga semua run masuk folder yang sama.</li>
         </ul>
         <p>Panduan lengkap (GitLab CI, troubleshooting, keamanan) ada di <code>docs/playwright-cicd.md</code> pada repository.</p>
@@ -452,7 +452,7 @@ jobs:
         <p>Pintasan keyboard di video: <kbd>Spasi</kbd> putar/jeda, <kbd>←</kbd> <kbd>→</kbd> 5 detik, <kbd>[</kbd> <kbd>]</kbd> langkah, <kbd>,</kbd> <kbd>.</kbd> frame, <kbd>&lt;</kbd> <kbd>&gt;</kbd> kecepatan.</p>
         <h3>Tab folder: Rekaman | Skema | Batch</h3>
         <ul className="doc-list">
-          <li><strong>Skema</strong> (terbuka pertama): kartu <em>Tingkat keberhasilan</em>, <em>Total pengecekan</em>, <em>Berhasil</em>, <em>Gagal</em>, dan <em>Tidak dijalankan</em>. Klik kartu status untuk menyaring tabel, klik lagi untuk melepas. Kolom <em>Cari skenario</em> mencari ID, nama, atau file. Buka baris untuk melihat <em>Langkah</em>, <em>Ekspektasi</em>, <em>Bukti</em> kegagalan, dan pratinjau video. Tombol <strong>Log</strong> membuka Riwayat; <strong>Buka replay</strong> membuka rekamannya.</li>
+          <li><strong>Skema</strong> (terbuka pertama): kartu <em>Tingkat keberhasilan</em>, <em>Total pengecekan</em>, <em>Berhasil</em>, <em>Gagal</em>, dan <em>Belum dijalankan</em>. Klik kartu status untuk menyaring tabel, klik lagi untuk melepas. Kolom <em>Cari skenario</em> mencari ID, nama, atau file. Buka baris untuk melihat <em>Langkah</em>, <em>Ekspektasi</em>, <em>Bukti</em> kegagalan, dan pratinjau video. Tombol <strong>Log</strong> membuka Riwayat; <strong>Buka replay</strong> membuka rekamannya.</li>
           <li><strong>Rekaman</strong>: semua rekaman folder dengan filter <em>Semua / Berhasil / Gagal</em>, pencarian, dan urutan.</li>
           <li><strong>Batch</strong>: satu baris per kali menjalankan tes — waktu mulai, jumlah Berhasil/Gagal, dan tingkat keberhasilan. Buka baris untuk daftar skenario yang dijalankan. Rekaman tanpa info batch dikumpulkan di <em>Tanpa batch</em>.</li>
         </ul>
@@ -460,7 +460,7 @@ jobs:
         <DocTable label="Status skenario" head={['Status', 'Artinya']} rows={[
           [<span key="ok" className="ui-badge ui-badge-ok">Berhasil</span>, 'Percobaan terbaru lulus dan tidak pernah gagal sebelumnya.'],
           [<span key="bad" className="ui-badge ui-badge-bad">Gagal</span>, <>Percobaan terbaru gagal, <strong>atau</strong> flaky: terbaru lulus tetapi pernah gagal sebelumnya.</>],
-          [<span key="muted" className="ui-badge ui-badge-muted">Tidak dijalankan</span>, <>Dilewati (<code>test.skip</code>) atau ada di katalog tapi belum pernah dijalankan. Tidak dihitung di tingkat keberhasilan.</>],
+          [<span key="muted" className="ui-badge ui-badge-muted">Belum dijalankan</span>, <>Dilewati (<code>test.skip</code>) atau ada di katalog tapi belum pernah dijalankan. Tidak dihitung di tingkat keberhasilan.</>],
         ]} />
         <p><strong>Ekspor</strong> (tombol di tab Skema) mengunduh laporan dalam format <strong>PDF</strong>, <strong>Excel</strong> (.xlsx), <strong>CSV</strong>, atau <strong>Markdown</strong>, lengkap dengan skenario yang belum dijalankan.</p>
       </section>
@@ -482,7 +482,7 @@ jobs:
         <p>Di dialog <strong>Bagikan</strong> folder, bagian <strong>Akses publik</strong> → pilih masa berlaku → <strong>Jadikan publik</strong>. Siapa pun dengan tautan bisa melihat folder tanpa login: tab Rekaman, Skema (dengan ekspor), dan Batch, serta membuka tiap rekaman. Satu folder punya satu tautan; <strong>Buat tautan baru</strong> mematikan yang lama, dan <strong>Jadikan privat</strong> mencabutnya.</p>
         <h3>Siapa melihat apa</h3>
         <DocTable label="Hak akses" head={['Peran', 'Rekaman', 'Skema + katalog', 'Batch', 'Kelola & import']} rows={ACCESS} />
-        <p><em>Lengkap</em> berarti semua skenario folder, termasuk yang <strong>Tidak dijalankan</strong> dari katalog. Admin melihat folder semua pengguna. Riwayat penerima share rekaman hanya berisi percobaan yang dibagikan kepadanya.</p>
+        <p><em>Lengkap</em> berarti semua skenario folder, termasuk yang <strong>Belum dijalankan</strong> dari katalog. Admin melihat folder semua pengguna. Riwayat penerima share rekaman hanya berisi percobaan yang dibagikan kepadanya.</p>
         <Callout tone="warn" icon="shield">Link publik bisa diteruskan ke siapa saja. Pakai masa berlaku sesingkat mungkin dan hanya untuk rekaman dari data dummy.</Callout>
       </section>
 
@@ -530,7 +530,7 @@ curl -H "Authorization: Bearer rk_…" ${origin}/api/replay/projects
           <Faq q="Rekaman dari repo yang sama masuk ke folder berbeda">
             <p>Folder ditentukan oleh pemilik + <code>projectPath</code>. Jalankan selalu dengan <code>--project-root</code> yang sama (root repo); di CI pakai <code>$&#123;&#123; github.workspace &#125;&#125;</code>. Folder yang dibuat manual dengan <em>Path proyek</em> juga otomatis menerima rekaman dari path itu.</p>
           </Faq>
-          <Faq q="Kenapa skenario saya “Tidak dijalankan”?">
+          <Faq q="Kenapa skenario saya “Belum dijalankan”?">
             <p>Skenario itu ada di katalog tapi belum punya rekaman, atau tesnya di-<code>skip</code>. Bila sebenarnya sudah dijalankan, pastikan judulnya cocok: format <code>file › describe › nama tes</code> dan <code>projectPath</code> yang sama dengan rekaman. Status ini tidak memengaruhi tingkat keberhasilan.</p>
           </Faq>
           <Faq q="Muncul “Terlalu banyak percobaan” (429)">

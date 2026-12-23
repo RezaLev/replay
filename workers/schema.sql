@@ -118,7 +118,7 @@ CREATE TABLE IF NOT EXISTS scenarios (
 );
 
 -- Planned scenarios of a folder (Import skenario): every Playwright test in the repo, run or not. The Skema tab
--- shows catalog titles without a run as "Tidak dijalankan". Replaced/merged by POST /api/replay/scenarios/import.
+-- shows catalog titles without a run as "Belum dijalankan". Replaced/merged by POST /api/replay/scenarios/import.
 CREATE TABLE IF NOT EXISTS scenario_catalog (
   project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
   title TEXT NOT NULL,

@@ -59,14 +59,14 @@ test('buildReport: a run missing from the catalog still shows; no catalog = old 
   assert.match(md, /Belum ada pengecekan yang dijalankan\./);
 });
 
-test('exports carry not-run rows as "Tidak dijalankan" with their planned steps', async () => {
+test('exports carry not-run rows as "Belum dijalankan" with their planned steps', async () => {
   const r = buildReport('p', 'P', [run('r1', 'a.spec.ts › Jalan', 'passed', '2026-12-22T00:00:00Z')], [
     { title: 'a.spec.ts › Belum', langkah: ['Langkah rencana'] },
   ]);
   const csv = new TextDecoder().decode(toCsv(r));
-  assert.match(csv, /"ID-001","Belum","1\. Langkah rencana","—","Tidak dijalankan","—"/);
+  assert.match(csv, /"ID-001","Belum","1\. Langkah rencana","—","Belum dijalankan","—"/);
   const md = new TextDecoder().decode(toMd(r));
-  assert.match(md, /- Tidak dijalankan: \*\*1\*\*/);
+  assert.match(md, /- Belum dijalankan: \*\*1\*\*/);
   for (const f of ['pdf', 'xlsx'] as const) assert.ok((await exportReport(r, f)).body.byteLength > 100);
 });
 

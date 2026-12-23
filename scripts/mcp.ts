@@ -40,7 +40,7 @@ const TOOLS = [
   {
     name: 'list_projects',
     description:
-      'Daftar semua folder proyek dan ringkasan rekamannya. Folder yang punya katalog skenario (import_scenarios) membawa catalog {scenarios, notRun}: notRun = skenario yang belum pernah dijalankan (tampil "Tidak dijalankan" di tab Skema).',
+      'Daftar semua folder proyek dan ringkasan rekamannya. Folder yang punya katalog skenario (import_scenarios) membawa catalog {scenarios, notRun}: notRun = skenario yang belum pernah dijalankan (tampil "Belum dijalankan" di tab Skema).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
   },
@@ -242,7 +242,7 @@ const TOOLS = [
   {
     name: 'import_scenarios',
     description:
-      'Import skenario: unggah daftar SEMUA skenario Playwright di repo ke folder tanpa menjalankannya, agar tab Skema (dan klien yang menerima folder) melihat cakupan pengujian lengkap — Berhasil, Gagal, dan Tidak dijalankan (skenario katalog yang belum punya rekaman; tidak dihitung di tingkat keberhasilan). ' +
+      'Import skenario: unggah daftar SEMUA skenario Playwright di repo ke folder tanpa menjalankannya, agar tab Skema (dan klien yang menerima folder) melihat cakupan pengujian lengkap — Berhasil, Gagal, dan Belum dijalankan (skenario katalog yang belum punya rekaman; tidak dihitung di tingkat keberhasilan). ' +
       'Alur: import_scenarios → jalankan tes → unggah rekaman (collect.py / request_upload). Bila kit tersedia pakai `python3 import_scenarios.py --run <root repo>` (runner kit sudah melakukannya otomatis tiap run). ' +
       'title HARUS sama persis dengan judul rekaman: "file › describe › nama tes" (format collect.py / reporter JSON `npx playwright test --list --reporter=json`), agar skenario yang sudah dijalankan cocok. ' +
       'Folder: projectName + projectPath (path absolut repo yang SAMA dengan unggahan rekaman; folder dibuat bila belum ada) atau projectId folder milik Anda. Hanya pemilik folder yang bisa mengimpor. mode=replace (bawaan) mengganti katalog folder (daftar kosong ditolak agar katalog tidak terhapus); merge hanya menambah/memperbarui. Rekaman tidak pernah dihapus. Wajib API key scope write.',

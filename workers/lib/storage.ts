@@ -1921,7 +1921,7 @@ const CATALOG_IMPORTS_PER_MINUTE = 30;
 
 /**
  * Import skenario: store the folder's planned scenarios (playwright test --list) so the Skema tab shows the
- * ones that never ran as "Tidak dijalankan". The folder is found like upload/init (owner + projectPath, created
+ * ones that never ran as "Belum dijalankan". The folder is found like upload/init (owner + projectPath, created
  * when missing) or given as projectId (owner only, like uploading). mode 'replace' (default) swaps the whole
  * catalog; 'merge' only upserts. Runs are never touched: a test removed from the code keeps showing from its runs.
  */

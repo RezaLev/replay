@@ -10,7 +10,7 @@ interface ReportData { summary: { total: number; passed: number; failed: number;
 // UI shows 3 statuses; flaky counts as failed.
 type Status = 'passed' | 'failed' | 'skipped';
 const toStatus = (h: Hasil): Status => (h === 'flaky' ? 'failed' : h);
-const LABEL: Record<Status, string> = { passed: 'Berhasil', failed: 'Gagal', skipped: 'Tidak dijalankan' };
+const LABEL: Record<Status, string> = { passed: 'Berhasil', failed: 'Gagal', skipped: 'Belum dijalankan' };
 const BADGE: Record<Status, string> = { passed: 'ok', failed: 'bad', skipped: 'muted' };
 const FORMATS = [['pdf', 'PDF'], ['xlsx', 'Excel'], ['csv', 'CSV'], ['md', 'Markdown']] as const;
 
@@ -80,7 +80,7 @@ export default function Report({ project, onOpen, onLog, reportUrl }: { project:
         <button type="button" onClick={() => setFilter(null)}><span>Total pengecekan</span><strong>{m.total}</strong></button>
         <button type="button" aria-pressed={filter === 'passed'} onClick={() => pick('passed')}><span>Berhasil</span><strong className="ok">{m.passed}</strong></button>
         <button type="button" aria-pressed={filter === 'failed'} onClick={() => pick('failed')}><span>Gagal</span><strong className={failed ? 'bad' : ''}>{failed}</strong></button>
-        <button type="button" aria-pressed={filter === 'skipped'} onClick={() => pick('skipped')}><span>Tidak dijalankan</span><strong>{m.skipped}</strong></button>
+        <button type="button" aria-pressed={filter === 'skipped'} onClick={() => pick('skipped')}><span>Belum dijalankan</span><strong>{m.skipped}</strong></button>
       </div>
       <div className="report-tools">
         <label className="lib-search">

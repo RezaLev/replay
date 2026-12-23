@@ -24,7 +24,7 @@ function parseArgs(argv) {
       console.log(
         'Pemakaian: node run_playwright_replay.mjs [--title "Judul"] [--project-root /path/repo] [--runner "npx playwright"] [--no-import] -- [argumen playwright...]\n' +
           'Sebelum tes dijalankan, daftar SEMUA tes (playwright test --list) diimpor ke folder Replay lewat import_scenarios.py\n' +
-          'agar tab Skema juga menampilkan skenario yang tidak dijalankan. --no-import melewati langkah ini.',
+          'agar tab Skema juga menampilkan skenario yang belum dijalankan. --no-import melewati langkah ini.',
       );
       process.exit(0);
     }
@@ -45,7 +45,7 @@ function listArgs(pwArgs) {
 
 /**
  * Import skenario: list ALL tests (no filter args, nothing runs) and send them to the folder's catalog, so the
- * Skema tab shows the scenarios this run skips as "Tidak dijalankan". Never fails the test run: only warns.
+ * Skema tab shows the scenarios this run skips as "Belum dijalankan". Never fails the test run: only warns.
  */
 function importCatalogList(cmd, runnerArgs, pwArgs, tmpDir) {
   const importPy = path.join(scriptDir, 'import_scenarios.py');

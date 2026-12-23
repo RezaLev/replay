@@ -110,7 +110,7 @@ Catatan:
 - `--project-root` wajib diisi dengan absolute path repo agar nama folder proyek di Replay konsisten.
 - Argumen setelah `--` diteruskan apa adanya ke `playwright test` (filter spec, `--project`, `--grep`, dll.).
 - Untuk repo private yang tidak ingin mengunduh kit saat CI, copy folder `agent-kit/skills/replay/` langsung ke repo (mis. `scripts/replay/`) dan panggil script dari sana.
-- Sebelum tes, runner mengimpor **katalog semua skenario** (`playwright test --list`, tanpa filter; hanya `-c/--config` dan `--project` yang ikut) sehingga tab **Skema** juga menampilkan skenario yang **Tidak dijalankan** — klien melihat cakupan lengkap walau CI hanya menjalankan sebagian tes. Gagal import hanya memberi peringatan. Matikan dengan `--no-import` sebelum `--`.
+- Sebelum tes, runner mengimpor **katalog semua skenario** (`playwright test --list`, tanpa filter; hanya `-c/--config` dan `--project` yang ikut) sehingga tab **Skema** juga menampilkan skenario yang **Belum dijalankan** — klien melihat cakupan lengkap walau CI hanya menjalankan sebagian tes. Gagal import hanya memberi peringatan. Matikan dengan `--no-import` sebelum `--`.
 - PR dari fork tidak menerima GitHub Secrets — `collect.py` otomatis skip upload dan tes tetap berjalan normal.
 
 ## 3. GitLab CI (contoh)

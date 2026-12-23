@@ -2008,7 +2008,7 @@ test('import skenario: catalog lands in the upload/init folder, replace/merge, a
 
     // Exports include the not-run rows.
     const csv = await (await appWorker.fetch(new Request(`${base}/api/replay/export?projectId=${projectId}&format=csv`, { headers: { Cookie: owner } }), env)).text();
-    assert.match(csv, /"Hapus barang","1\. Buka keranjang\n2\. Klik Hapus","—","Tidak dijalankan"/);
+    assert.match(csv, /"Hapus barang","1\. Buka keranjang\n2\. Klik Hapus","—","Belum dijalankan"/);
 
     // merge upserts only; replace drops catalog-only titles while a run's title keeps showing from the run.
     const merged = (await (await post('/api/replay/scenarios/import', { projectId, mode: 'merge', scenarios: [S('extra.spec.ts › E')] })).json()) as Record<string, unknown>;
