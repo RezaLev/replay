@@ -68,7 +68,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
   function renderFolderRow(p: Project, canManage: boolean, showOwner = false) {
     const open = canManage && menu?.project.id === p.id;
     const hint = !canManage && p.ownerEmail ? `Dari ${p.ownerEmail}` : p.name;
-    const sub = showOwner && p.ownerEmail ? p.ownerEmail : '';
+    const sub = showOwner && p.ownerEmail ? p.ownerEmail : canManage && p.publicVisibility === 'public' ? 'Publik' : canManage && (p.sharedWithCount || 0) > 0 ? 'Dibagikan' : '';
     const hasMenu = canManage && !!onFolderAction;
     return (
       <div key={p.id} className={`sb-folder-row${open ? ' menu-open' : ''}${hasMenu ? ' has-menu' : ''}`}>

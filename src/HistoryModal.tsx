@@ -62,7 +62,7 @@ export default function HistoryModal({ projectId, runId, onClose, onOpenRun, mar
         ) : (
           <>
             <p className="history-summary" data-testid="history-summary">
-              Dites <strong>{data.total}</strong> kali · Lulus <strong>{data.passed}</strong> · Gagal <strong className={data.failed ? 'bad' : ''}>{data.failed}</strong>
+              Dites <strong>{data.total}</strong> kali · Berhasil <strong>{data.passed}</strong> · Gagal <strong className={data.failed ? 'bad' : ''}>{data.failed}</strong>
             </p>
             <ol className="history-list" aria-label="Daftar percobaan">
               {data.attempts.map((a, i) => {

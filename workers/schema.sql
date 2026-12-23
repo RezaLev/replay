@@ -139,6 +139,15 @@ CREATE TABLE IF NOT EXISTS shares (
   created_at TEXT NOT NULL
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_shares_run ON shares(project_id, run_id);
+CREATE TABLE IF NOT EXISTS project_public_links (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  token_hash TEXT NOT NULL UNIQUE,
+  token TEXT NOT NULL,
+  expires_at TEXT,
+  created_by TEXT,
+  created_at TEXT NOT NULL
+);
+
 
 CREATE TABLE IF NOT EXISTS user_shares (
   id TEXT PRIMARY KEY,

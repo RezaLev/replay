@@ -4,7 +4,7 @@ test('batch: rekaman dikelompokkan per pemanggilan tes di tab Batch folder', asy
   const suffix = Date.now().toString(36);
   const projectName = `Folder batch ${suffix}`;
 
-  const { a1, a2 } = await test.step('Unggah batch A (lulus + gagal), batch B (2 lulus), dan 1 rekaman tanpa batch', async () => {
+  const { a1, a2 } = await test.step('Unggah batch A (berhasil + gagal), batch B (2 berhasil), dan 1 rekaman tanpa batch', async () => {
     const batchA = { batchId: `a-${suffix}`, batchLabel: 'Regresi pagi' };
     const batchB = { batchId: `b-${suffix}`, batchLabel: 'Regresi sore' };
     const a1 = await uploadRecording({ projectName, title: 'login.spec.ts › Login berhasil', status: 'passed', startedAt: '2026-12-22T01:00:00.000Z', duration: 4000, ...batchA });
@@ -37,12 +37,12 @@ test('batch: rekaman dikelompokkan per pemanggilan tes di tab Batch folder', asy
     await expect(rows.nth(2)).toContainText('Tanpa batch');
   });
 
-  await test.step('Hitungan lulus/gagal/total per batch benar', async () => {
-    await expect(rows.nth(0).getByTestId('batch-counts')).toHaveText(/Lulus 2\s*Gagal 0\s*Total 2/);
+  await test.step('Hitungan berhasil/gagal/total per batch benar', async () => {
+    await expect(rows.nth(0).getByTestId('batch-counts')).toHaveText(/Berhasil 2\s*Gagal 0\s*Total 2/);
     await expect(rows.nth(0)).toContainText('100%');
-    await expect(rows.nth(1).getByTestId('batch-counts')).toHaveText(/Lulus 1\s*Gagal 1\s*Total 2/);
+    await expect(rows.nth(1).getByTestId('batch-counts')).toHaveText(/Berhasil 1\s*Gagal 1\s*Total 2/);
     await expect(rows.nth(1)).toContainText('50%');
-    await expect(rows.nth(2).getByTestId('batch-counts')).toHaveText(/Lulus 1\s*Gagal 0\s*Total 1/);
+    await expect(rows.nth(2).getByTestId('batch-counts')).toHaveText(/Berhasil 1\s*Gagal 0\s*Total 1/);
   });
 
   const scenarios = page.getByRole('list', { name: 'Skenario Regresi pagi' }).getByRole('button');
@@ -51,7 +51,7 @@ test('batch: rekaman dikelompokkan per pemanggilan tes di tab Batch folder', asy
     await page.getByRole('button', { name: 'Buka batch Regresi pagi' }).click();
     await expect(scenarios).toHaveCount(2);
     await expect(scenarios.nth(0)).toContainText('Login berhasil');
-    await expect(scenarios.nth(0)).toContainText('Lulus');
+    await expect(scenarios.nth(0)).toContainText('Berhasil');
     await expect(scenarios.nth(0)).toContainText('22 Des 2026 · 08:00:00 WIB');
     await expect(scenarios.nth(0)).toContainText('0:04');
     await expect(scenarios.nth(1)).toContainText('Password salah');

@@ -6,7 +6,7 @@ test('finder: opsi Log membuka riwayat pengujian dari tab Skema dan menu ⋯ rek
   const titleA = 'login.spec.ts › Login berhasil';
   const titleB = 'cart.spec.ts › Tambah barang';
 
-  const { b } = await test.step('Unggah 3 percobaan skenario A (lulus, gagal, lulus) dan 1 skenario B di satu folder', async () => {
+  const { b } = await test.step('Unggah 3 percobaan skenario A (berhasil, gagal, berhasil) dan 1 skenario B di satu folder', async () => {
     const a = [];
     for (const [status, startedAt] of [
       ['passed', '2026-12-20T01:00:00.000Z'],
@@ -36,7 +36,7 @@ test('finder: opsi Log membuka riwayat pengujian dari tab Skema dan menu ⋯ rek
     await page.getByRole('button', { name: 'Log pengujian Login berhasil', exact: true }).click();
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole('heading', { name: 'Login berhasil' })).toBeVisible();
-    await expect(dialog.getByTestId('history-summary')).toHaveText('Dites 3 kali · Lulus 2 · Gagal 1');
+    await expect(dialog.getByTestId('history-summary')).toHaveText('Dites 3 kali · Berhasil 2 · Gagal 1');
     await expect(rows).toHaveCount(3);
     await expect(rows.nth(0)).not.toContainText('Sedang dibuka');
   });
@@ -52,7 +52,7 @@ test('finder: opsi Log membuka riwayat pengujian dari tab Skema dan menu ⋯ rek
     await page.getByRole('button', { name: `Kelola rekaman ${titleB}`, exact: true }).click();
     await page.getByRole('menuitem', { name: `Log pengujian ${titleB}`, exact: true }).click();
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByTestId('history-summary')).toHaveText('Dites 1 kali · Lulus 1 · Gagal 0');
+    await expect(dialog.getByTestId('history-summary')).toHaveText('Dites 1 kali · Berhasil 1 · Gagal 0');
     await expect(rows).toHaveCount(1);
   });
 

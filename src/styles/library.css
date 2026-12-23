@@ -123,7 +123,7 @@
 .report-table td.report-status-cell, .report-table td.lib-col-actions { white-space: nowrap; }
 .report-name { display: block; width: 100%; max-width: 100%; padding: 0; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .report-row.open td { background: color-mix(in oklch, var(--primary-soft) 45%, var(--card)); }
-.report-detail-row td { padding: 0; height: auto; background: color-mix(in oklch, var(--muted) 50%, transparent); }
+.report-detail-row td { padding: 0; vertical-align: top; height: auto; background: color-mix(in oklch, var(--muted) 50%, transparent); }
 .report-detail-row:hover td { background: color-mix(in oklch, var(--muted) 50%, transparent) !important; }
 .report-detail { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 28px; padding: 12px 16px 16px 56px; }
 .report-detail h4 { margin: 0 0 6px; color: var(--foreground); font-size: 14px; font-weight: 500; }
@@ -342,6 +342,19 @@ select.ui-input { appearance: auto; }
 .report-tools .lib-search { flex: 0 1 360px; }
 .report-table { margin-top: 16px; }
 .lib-stats strong { font-weight: 700; }
+
+/* ---------- folder sharing: status pill + public link box ---------- */
+.lib-share { gap: 8px; }
+.share-pill { margin-left: 8px; font-weight: 500; vertical-align: middle; }
+.public-link { display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: color-mix(in oklch, var(--canvas) 50%, white); }
+.public-link-head { display: flex; gap: 12px; align-items: flex-start; }
+.public-link-head > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.public-link-head small { color: var(--muted-foreground); font-size: 13px; }
+.public-link-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--primary-soft); color: var(--primary); }
+.public-link-url { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.public-link-url small { grid-column: 1 / -1; color: var(--muted-foreground); font-size: 12px; }
+.public-link-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.public-link-actions .ui-field { flex: 1 1 140px; margin: 0; }
 
 /* ---------- batches (Batch tab) ---------- */
 .batch-time { white-space: nowrap; font-variant-numeric: tabular-nums; }

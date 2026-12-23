@@ -41,9 +41,9 @@ test('riwayat pengujian: percobaan skenario yang sama dalam satu folder', async 
   });
 
   await test.step('Ringkasan dan 3 baris, terbaru di atas, run aktif ditandai', async () => {
-    await expect(dialog.getByTestId('history-summary')).toHaveText('Dites 3 kali · Lulus 2 · Gagal 1');
+    await expect(dialog.getByTestId('history-summary')).toHaveText('Dites 3 kali · Berhasil 2 · Gagal 1');
     await expect(rows).toHaveCount(3);
-    await expect(rows.nth(0)).toContainText('Lulus');
+    await expect(rows.nth(0)).toContainText('Berhasil');
     await expect(rows.nth(0)).toContainText('22 Des 2026 · 10:00:00 WIB');
     await expect(rows.nth(1)).toContainText('Gagal');
     await expect(rows.nth(1)).toContainText('21 Des 2026 · 09:00:00 WIB');
