@@ -117,6 +117,10 @@
 .report-toggle[aria-expanded="true"] .icon { transform: rotate(90deg); }
 .report-id { white-space: nowrap; }
 .ui-table td.report-id { color: var(--muted-foreground); font-weight: 500; font-size: 12px; font-family: var(--mono); }
+/* long scenario names (up to 200 chars) wrap instead of pushing Hasil/Aksi off-screen */
+.report-table .report-name .lib-title, .report-table .report-name .lib-sub { white-space: normal; overflow-wrap: anywhere; }
+.report-table td.report-name-cell { width: 100%; }
+.report-table td.report-status-cell, .report-table td.lib-col-actions { white-space: nowrap; }
 .report-name { display: block; width: 100%; max-width: 100%; padding: 0; border: 0; background: transparent; text-align: left; font: inherit; color: inherit; cursor: pointer; }
 .report-row.open td { background: color-mix(in oklch, var(--primary-soft) 45%, var(--card)); }
 .report-detail-row td { padding: 0; height: auto; background: color-mix(in oklch, var(--muted) 50%, transparent); }
@@ -198,6 +202,8 @@ select.ui-input { appearance: auto; }
   .report-table tr.report-row > td.report-status-cell { grid-column: 2; }
   .report-table tr.report-row > td.lib-col-actions { grid-column: 3; grid-row: 1 / span 2; white-space: nowrap; }
   .report-table tr.report-row > td.report-id { display: none; }
+  /* the detail spans the whole row width (its colSpan counts columns the grid rows no longer have) */
+  .report-table tr.report-detail-row, .report-table tr.report-detail-row > td { display: block; }
 }
 @media (max-width: 560px) {
   .lib-sort { margin-left: 0; }

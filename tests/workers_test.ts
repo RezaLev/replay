@@ -1932,3 +1932,214 @@ test('kit version: public GET /api/replay/kit-version, kitVersion in upload/init
   const zip = unzipSync(new Uint8Array(await readFile(path.join(rootDir, 'public', 'replay-agent-kit.zip'))));
   assert.equal(new TextDecoder().decode(zip['skills/replay/VERSION']).trim(), KIT_VERSION);
 });
+
+test('import skenario: catalog lands in the upload/init folder, replace/merge, access rules, Skema + exports, MCP, folder delete', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const now = new Date().toISOString();
+    const base = 'https://app.example.workers.dev';
+    const session = (userId: string, email: string, role = 'user') => {
+      sqlite
+        .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', ?, 'active', ?)")
+        .run(userId, email, role, now);
+      const token = `tok-${userId}`;
+      sqlite
+        .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+        .run(createHash('sha256').update(token).digest('hex'), userId, Date.now() + 3600_000);
+      return `replay_session=${token}`;
+    };
+    const owner = session('u-owner', 'owner@example.com');
+    const folderGuest = session('u-folder', 'folder@example.com');
+    const recGuest = session('u-rec', 'rec@example.com');
+    const stranger = session('u-none', 'none@example.com');
+    const admin = session('u-admin', 'admin@example.com', 'admin');
+    const makeKey = async (scopes: string[]) =>
+      ((await (
+        await appWorker.fetch(
+          new Request(`${base}/api/auth/keys`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: owner }, body: JSON.stringify({ name: 'k', scopes }) }),
+          env,
+        )
+      ).json()) as { key: string }).key;
+    const key = await makeKey(['read', 'write']);
+    const readKey = await makeKey(['read']);
+    const auth = (k = key) => ({ 'Content-Type': 'application/json', Authorization: `Bearer ${k}` });
+    const post = (pathname: string, body: unknown, headers: Record<string, string> = auth()) =>
+      appWorker.fetch(new Request(`${base}${pathname}`, { method: 'POST', headers, body: JSON.stringify(body) }), env);
+    const folder = { projectName: 'shop', projectPath: '/repo/shop/' };
+    const S = (title: string, langkah: string[] = []) => ({ title, file: title.split(' › ')[0], line: 3, langkah });
+    const A = 'login.spec.ts › Login berhasil';
+    const B = 'cart.spec.ts › Tambah barang';
+    const C = 'cart.spec.ts › Hapus barang';
+    const D = 'profil.spec.ts › Ubah foto';
+
+    // A run uploaded first (as collect.py does) → its folder.
+    const init = await post('/api/replay/upload/init', { ...folder, title: A, status: 'passed', startedAt: '2026-12-22T01:00:00.000Z', hasVideo: false });
+    assert.equal(init.status, 200);
+    const { uploadToken, projectId, runId: runA } = (await init.json()) as { uploadToken: string; projectId: string; runId: string };
+    assert.equal((await post('/api/replay/upload/commit', { uploadToken, events: [] })).status, 200);
+
+    // Import with the same name/path (trailing slash cleaned like upload/init) → same folder.
+    const imp = await post('/api/replay/scenarios/import', { ...folder, scenarios: [S(A), S(B), S(C, ['Buka keranjang', 'Klik Hapus']), S(D), S(D)] });
+    assert.equal(imp.status, 200);
+    assert.deepEqual(await imp.json(), { ok: true, projectId, url: `/folders/${projectId}`, mode: 'replace', imported: 4, removed: 0 });
+
+    const report = async (cookie: string) => {
+      const res = await appWorker.fetch(new Request(`${base}/api/replay/report?projectId=${projectId}`, { headers: { Cookie: cookie } }), env);
+      return { status: res.status, body: (await res.json()) as { summary: Record<string, number>; scenarios: { name: string; hasil: string; runId: string; notRun?: boolean; langkah: string[] }[] } };
+    };
+    const full = await report(owner);
+    assert.deepEqual(full.body.summary, { total: 4, passed: 1, failed: 0, flaky: 0, skipped: 3, judged: 1, rate: 100 });
+    const hapus = full.body.scenarios.find((s) => s.name === 'Hapus barang')!;
+    assert.deepEqual([hapus.hasil, hapus.runId, hapus.notRun, hapus.langkah], ['skipped', '', true, ['Buka keranjang', 'Klik Hapus']]);
+    assert.equal(full.body.scenarios.find((s) => s.name === 'Login berhasil')!.notRun, undefined);
+
+    // Folder share and admin see the catalog; a recording-only share sees just its run; strangers nothing.
+    const share = sqlite.prepare(
+      'INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    );
+    share.run('s1', 'folder', projectId, '', 'u-folder', 'u-owner', now);
+    share.run('s2', 'recording', projectId, runA, 'u-rec', 'u-owner', now);
+    assert.equal((await report(folderGuest)).body.summary.total, 4);
+    assert.equal((await report(admin)).body.summary.total, 4);
+    const rec = await report(recGuest);
+    assert.equal(rec.status, 200);
+    assert.deepEqual(rec.body.scenarios.map((s) => s.name), ['Login berhasil']);
+    assert.equal((await report(stranger)).status, 403);
+
+    // Exports include the not-run rows.
+    const csv = await (await appWorker.fetch(new Request(`${base}/api/replay/export?projectId=${projectId}&format=csv`, { headers: { Cookie: owner } }), env)).text();
+    assert.match(csv, /"Hapus barang","1\. Buka keranjang\n2\. Klik Hapus","—","Tidak dijalankan"/);
+
+    // merge upserts only; replace drops catalog-only titles while a run's title keeps showing from the run.
+    const merged = (await (await post('/api/replay/scenarios/import', { projectId, mode: 'merge', scenarios: [S('extra.spec.ts › E')] })).json()) as Record<string, unknown>;
+    assert.deepEqual([merged.imported, merged.removed], [1, 0]);
+    assert.equal((await report(owner)).body.summary.total, 5);
+    const replaced = (await (await post('/api/replay/scenarios/import', { ...folder, scenarios: [S(B), S(C)] })).json()) as Record<string, unknown>;
+    assert.deepEqual([replaced.projectId, replaced.imported, replaced.removed], [projectId, 2, 3]);
+    assert.deepEqual((await report(owner)).body.scenarios.map((s) => s.name).sort(), ['Hapus barang', 'Login berhasil', 'Tambah barang']);
+
+    // Session auth works too (same as upload/init); a new path creates its folder like a first upload would.
+    const viaSession = await post('/api/replay/scenarios/import', { projectName: 'baru', projectPath: '/repo/baru', scenarios: [S(A)] }, {
+      'Content-Type': 'application/json', Cookie: owner, Origin: base,
+    });
+    assert.equal(viaSession.status, 200);
+    const newId = ((await viaSession.json()) as { projectId: string }).projectId;
+    assert.equal(sqlite.prepare('SELECT owner_user_id, path FROM projects WHERE id = ?').get(newId)?.path, '/repo/baru');
+    const init2 = await post('/api/replay/upload/init', { projectName: 'baru', projectPath: '/repo/baru', title: A, hasVideo: false });
+    assert.equal(((await init2.json()) as { projectId: string }).projectId, newId);
+
+    // Rejections: read-only key, someone else's folder, bad mode, invalid list, missing folder, no auth.
+    assert.equal((await post('/api/replay/scenarios/import', { ...folder, scenarios: [S(A)] }, auth(readKey))).status, 403);
+    const foreign = await post('/api/replay/scenarios/import', { projectId, scenarios: [S(A)] }, { 'Content-Type': 'application/json', Cookie: folderGuest, Origin: base });
+    assert.equal(foreign.status, 403);
+    assert.equal((await post('/api/replay/scenarios/import', { ...folder, mode: 'wipe', scenarios: [] })).status, 400);
+    assert.equal((await post('/api/replay/scenarios/import', { ...folder, scenarios: [{ title: '' }] })).status, 400);
+    // An empty replace (a broken --list) never wipes the catalog; an empty merge is a no-op.
+    const before = sqlite.prepare('SELECT COUNT(*) AS n FROM scenario_catalog WHERE project_id = ?').get(projectId)?.n;
+    const empty = await post('/api/replay/scenarios/import', { ...folder, scenarios: [] });
+    assert.equal(empty.status, 400);
+    assert.match(((await empty.json()) as { error: string }).error, /Daftar skenario kosong: katalog tidak diganti/);
+    const emptyMerge = await post('/api/replay/scenarios/import', { ...folder, mode: 'merge', scenarios: [] });
+    assert.equal(emptyMerge.status, 200);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM scenario_catalog WHERE project_id = ?').get(projectId)?.n, before);
+    assert.ok(Number(before) > 0);
+    assert.equal((await post('/api/replay/scenarios/import', { projectName: 'x', scenarios: [S(A)] })).status, 400);
+    assert.equal((await post('/api/replay/scenarios/import', { projectId: 'f'.repeat(16), scenarios: [S(A)] })).status, 404);
+    assert.equal((await post('/api/replay/scenarios/import', { ...folder, scenarios: [S(A)] }, { 'Content-Type': 'application/json' })).status, 401);
+
+    // MCP: import_scenarios (write scope) and list_projects catalog counts.
+    const mcp = async (name: string, args: Record<string, unknown>, k = key) => {
+      const res = await post('/mcp', { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }, auth(k));
+      const result = ((await res.json()) as { result: { content: { text: string }[]; isError?: boolean } }).result;
+      return { isError: Boolean(result.isError), text: result.content[0].text };
+    };
+    const viaMcp = await mcp('import_scenarios', { projectId, mode: 'merge', scenarios: [S(D)] });
+    assert.equal(viaMcp.isError, false, viaMcp.text);
+    assert.equal((JSON.parse(viaMcp.text) as { imported: number }).imported, 1);
+    assert.equal((await mcp('import_scenarios', { projectId, scenarios: [S(A)] }, readKey)).isError, true);
+    const projects = JSON.parse((await mcp('list_projects', {})).text) as { id: string; catalog?: { scenarios: number; notRun: number } }[];
+    assert.deepEqual(projects.find((p) => p.id === projectId)!.catalog, { scenarios: 3, notRun: 3 });
+
+    // Deleting the folder removes its catalog.
+    const del = await appWorker.fetch(
+      new Request(`${base}/api/replay/projects/action`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: owner, Origin: base }, body: JSON.stringify({ action: 'delete', projectId }) }),
+      env,
+    );
+    assert.equal(del.status, 200);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM scenario_catalog WHERE project_id = ?').get(projectId)?.n, 0);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('import skenario: 2000 scenarios go in a few multi-row INSERTs (≤ 100 bound params each), replace stays atomic', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const now = new Date().toISOString();
+    const base = 'https://app.example.workers.dev';
+    sqlite.prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('u1', 'u1@example.com', 'x', 'x', 'user', 'active', ?)").run(now);
+    sqlite.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(createHash('sha256').update('tok-u1').digest('hex'), 'u1', Date.now() + 3600_000);
+    const batches: { sql: string; params: number }[][] = [];
+    const realPrepare = env.DB.prepare.bind(env.DB);
+    const meta = new WeakMap<object, { sql: string; params: number }>();
+    env.DB.prepare = (query: string) => {
+      const stmt = realPrepare(query);
+      const realBind = stmt.bind.bind(stmt);
+      stmt.bind = (...values: unknown[]) => {
+        const bound = realBind(...values);
+        meta.set(bound, { sql: query, params: values.length });
+        return bound;
+      };
+      return stmt;
+    };
+    const realBatch = env.DB.batch.bind(env.DB);
+    env.DB.batch = async (statements) => {
+      batches.push(statements.map((s) => meta.get(s) || { sql: '?', params: 0 }));
+      return realBatch(statements);
+    };
+    const post = (body: unknown) =>
+      appWorker.fetch(
+        new Request(`${base}/api/replay/scenarios/import`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: 'replay_session=tok-u1' },
+          body: JSON.stringify(body),
+        }),
+        env,
+      );
+    const scenarios = Array.from({ length: 2000 }, (_, i) => ({
+      title: `suite${i % 7}.spec.ts › Skenario nomor ${i} dengan judul 'kutip' ?`,
+      file: `suite${i % 7}.spec.ts`,
+      line: i + 1,
+      langkah: [`Langkah ${i}`, 'Klik **Simpan**'],
+      tags: i % 2 ? ['@smoke'] : [],
+    }));
+    const res = await post({ projectName: 'besar', projectPath: '/repo/besar', scenarios });
+    assert.equal(res.status, 200, await res.clone().text());
+    const { projectId, imported } = (await res.json()) as { projectId: string; imported: number };
+    assert.equal(imported, 2000);
+    const last = batches[batches.length - 1];
+    const inserts = last.filter((s) => s.sql.includes('INSERT INTO scenario_catalog'));
+    assert.equal(inserts.length, 80);
+    assert.ok(last.length <= 82, `${last.length} statements`);
+    assert.ok(last.every((s) => s.params <= 100));
+    assert.ok(last.some((s) => s.sql.startsWith('DELETE FROM scenario_catalog')));
+    const rows = sqlite.prepare('SELECT title, line, langkah, tags FROM scenario_catalog WHERE project_id = ? ORDER BY line').all(projectId) as { title: string; line: number; langkah: string; tags: string }[];
+    assert.equal(rows.length, 2000);
+    assert.deepEqual({ ...rows[1] }, { title: scenarios[1].title, line: 2, langkah: JSON.stringify(scenarios[1].langkah), tags: '["@smoke"]' });
+
+    // A failing batch rolls back: the previous catalog survives (delete + inserts are one transaction).
+    const broken = [...scenarios.slice(0, 30)];
+    env.DB.batch = async (statements) => {
+      const realRun = statements[statements.length - 1].run.bind(statements[statements.length - 1]);
+      statements[statements.length - 1].run = async () => {
+        await realRun();
+        throw new Error('boom');
+      };
+      return realBatch(statements);
+    };
+    assert.equal((await post({ projectId, scenarios: broken })).status, 400);
+    assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM scenario_catalog WHERE project_id = ?').get(projectId) as { n: number }).n, 2000);
+  } finally {
+    sqlite.close();
+  }
+});

@@ -1,7 +1,8 @@
 import type { D1Database, R2Bucket, WorkerEnv } from '../env.d.ts';
 import { presignR2PutUrl, type PresignPutHeaders } from './sigv4.ts';
 import { buildReport, cleanSkema } from '../../shared/report/build.ts';
-import type { ReportData, SkemaInput } from '../../shared/report/types.ts';
+import type { CatalogEntry, ReportData, SkemaInput } from '../../shared/report/types.ts';
+import { cleanCatalog, cleanCatalogMode } from '../../shared/report/catalog.ts';
 import {
   GUIDE_MAX_IMAGE_BYTES,
   GUIDE_MAX_TOTAL_BYTES,
@@ -698,6 +699,7 @@ export async function deleteProject(
     db.prepare('DELETE FROM user_shares WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM shares WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM runs WHERE project_id = ?').bind(projectId),
+    db.prepare('DELETE FROM scenario_catalog WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM projects WHERE id = ?').bind(projectId),
   ]);
   return { ok: true };
@@ -1126,6 +1128,36 @@ async function presignedPutUrl(env: WorkerEnv, key: string, lock: PresignPutHead
   );
 }
 
+/** projectName/projectPath of an upload (or scenario import), cleaned exactly like upload/init. */
+function cleanUploadFolder(input: { projectName?: unknown; projectPath?: unknown }): { cleanPath: string; cleanProjectName: string } {
+  const rawPath = typeof input.projectPath === 'string' ? input.projectPath.trim().slice(0, 300) : '';
+  const cleanPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
+  const cleanProjectName =
+    typeof input.projectName === 'string' && input.projectName.trim()
+      ? input.projectName.trim().slice(0, 100)
+      : cleanPath
+        ? cleanPath.split('/').filter(Boolean).pop() || 'Unggahan'
+        : 'Unggahan';
+  return { cleanPath, cleanProjectName };
+}
+
+/**
+ * Folder id for (owner, projectPath): the owner's folder with that path, else the id the folder gets when it is
+ * created (hash of owner + path, or + name without a path). upload/init and scenario import share this, so an
+ * import and collect.py runs of the same repo land in the same folder.
+ */
+async function folderIdForPath(db: D1Database, actor: AccessActor, cleanPath: string, cleanProjectName: string): Promise<string> {
+  if (cleanPath) {
+    const owned = await db
+      .prepare('SELECT id FROM projects WHERE owner_user_id = ? AND path = ?')
+      .bind(actor.userId, cleanPath)
+      .first<{ id: string }>();
+    if (owned) return owned.id;
+  }
+  const seed = `${actor.userId}:${cleanPath || `manual:${cleanProjectName}`}`;
+  return (await sha256Hex(seed)).slice(0, 16);
+}
+
 export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: AccessActor) {
   const { DB: db } = env;
   const now = Date.now();
@@ -1149,14 +1181,7 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
   if (!cleanTitle) throw httpError(400, 'Judul rekaman wajib diisi.');
 
   let projectId = typeof input.projectId === 'string' && validProjectId(input.projectId) ? input.projectId : '';
-  const rawPath = typeof input.projectPath === 'string' ? input.projectPath.trim().slice(0, 300) : '';
-  const cleanPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
-  const cleanProjectName =
-    typeof input.projectName === 'string' && input.projectName.trim()
-      ? input.projectName.trim().slice(0, 100)
-      : cleanPath
-        ? cleanPath.split('/').filter(Boolean).pop() || 'Unggahan'
-        : 'Unggahan';
+  const { cleanPath, cleanProjectName } = cleanUploadFolder(input);
 
   if (projectId) {
     const existing = await db
@@ -1168,17 +1193,7 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
     }
     if (!existing && !input.projectName) throw httpError(404, 'Folder proyek tidak ditemukan.');
   } else {
-    if (cleanPath) {
-      const owned = await db
-        .prepare('SELECT id FROM projects WHERE owner_user_id = ? AND path = ?')
-        .bind(actor.userId, cleanPath)
-        .first<{ id: string }>();
-      if (owned) projectId = owned.id;
-    }
-    if (!projectId) {
-      const seed = `${actor.userId}:${cleanPath || `manual:${cleanProjectName}`}`;
-      projectId = (await sha256Hex(seed)).slice(0, 16);
-    }
+    projectId = await folderIdForPath(db, actor, cleanPath, cleanProjectName);
   }
 
   const runId = typeof input.runId === 'string' && RUN_RE.test(input.runId) ? input.runId : randomHex(10);
@@ -1699,7 +1714,155 @@ export async function reportData(db: D1Database, projectId: string, actor: Acces
       langkah: skema?.langkah ?? [], ekspektasi: skema?.ekspektasi ?? [], bukti: skema?.bukti ?? null, hasSkema: Boolean(skema),
     };
   });
-  return buildReport(project.id, project.name, inputs);
+  // The catalog lists every planned scenario of the folder: only full readers (owner, admin, folder share) see it.
+  const catalog = isFullRead ? await readCatalog(db, projectId) : [];
+  return buildReport(project.id, project.name, inputs, catalog);
+}
+
+async function readCatalog(db: D1Database, projectId: string): Promise<CatalogEntry[]> {
+  const { results } = await db
+    .prepare('SELECT title, file, line, langkah, tags FROM scenario_catalog WHERE project_id = ?')
+    .bind(projectId)
+    .all<{ title: string; file: string | null; line: number | null; langkah: string | null; tags: string | null }>();
+  const strings = (raw: string | null) => {
+    const v = safeJson(raw);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  };
+  return results.map((r) => ({
+    title: r.title,
+    file: r.file || '',
+    line: r.line === null || r.line === undefined ? null : Number(r.line),
+    langkah: strings(r.langkah),
+    tags: strings(r.tags),
+  }));
+}
+
+export interface ImportScenariosInput {
+  projectId?: unknown;
+  projectName?: unknown;
+  projectPath?: unknown;
+  scenarios?: unknown;
+  mode?: unknown;
+}
+
+/** Imports per user per minute (the kit imports once per test run). */
+const CATALOG_IMPORTS_PER_MINUTE = 30;
+
+/**
+ * Import skenario: store the folder's planned scenarios (playwright test --list) so the Skema tab shows the
+ * ones that never ran as "Tidak dijalankan". The folder is found like upload/init (owner + projectPath, created
+ * when missing) or given as projectId (owner only, like uploading). mode 'replace' (default) swaps the whole
+ * catalog; 'merge' only upserts. Runs are never touched: a test removed from the code keeps showing from its runs.
+ */
+export async function importScenarios(db: D1Database, actor: AccessActor, input: ImportScenariosInput) {
+  const mode = cleanCatalogMode(input.mode);
+  if (!mode) throw httpError(400, "mode harus 'replace' atau 'merge'.");
+  const scenarios = cleanCatalog(input.scenarios);
+  if (!Array.isArray(scenarios)) throw httpError(400, scenarios.error);
+  // An empty list is almost always a broken `playwright test --list` (e.g. a spec with a syntax error): never let it
+  // wipe the catalog the client sees. merge with nothing is a harmless no-op.
+  if (mode === 'replace' && scenarios.length === 0) {
+    throw httpError(400, "Daftar skenario kosong: katalog tidak diganti. Periksa hasil 'playwright test --list' (mungkin ada galat di file spec), atau pakai mode 'merge'.");
+  }
+  if (await rateLimited(db, `catalog-import:${actor.userId}`, CATALOG_IMPORTS_PER_MINUTE)) {
+    throw httpError(429, 'Terlalu banyak import skenario. Coba lagi sebentar lagi.');
+  }
+
+  let projectId: string;
+  let projectName: string;
+  let projectPath: string;
+  if (input.projectId !== undefined && input.projectId !== null && input.projectId !== '') {
+    if (typeof input.projectId !== 'string') throw httpError(400, 'Identitas folder tidak valid.');
+    const project = await assertProjectWriteAccess(db, input.projectId, actor);
+    ({ id: projectId, name: projectName, path: projectPath } = project);
+  } else {
+    if (typeof input.projectPath !== 'string' || !input.projectPath.trim()) {
+      throw httpError(400, 'Isi projectPath (path absolut repo, sama dengan collect.py) atau projectId.');
+    }
+    const { cleanPath, cleanProjectName } = cleanUploadFolder(input);
+    projectId = await folderIdForPath(db, actor, cleanPath, cleanProjectName);
+    projectName = cleanProjectName;
+    projectPath = cleanPath;
+    const existing = await db
+      .prepare('SELECT owner_user_id FROM projects WHERE id = ?')
+      .bind(projectId)
+      .first<{ owner_user_id: string | null }>();
+    if (existing && existing.owner_user_id !== actor.userId) {
+      throw httpError(403, 'Anda hanya dapat mengimpor skenario ke folder milik sendiri.');
+    }
+  }
+
+  const { results: before } = await db
+    .prepare('SELECT title FROM scenario_catalog WHERE project_id = ?')
+    .bind(projectId)
+    .all<{ title: string }>();
+  const incoming = new Set(scenarios.map((x) => x.title));
+  const removed = mode === 'replace' ? before.filter((r) => !incoming.has(r.title)).length : 0;
+  const nowIso = new Date().toISOString();
+  await db.batch([
+    db
+      .prepare('INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING')
+      .bind(projectId, projectName, projectPath, actor.userId, nowIso),
+    ...(mode === 'replace' ? [db.prepare('DELETE FROM scenario_catalog WHERE project_id = ?').bind(projectId)] : []),
+    ...catalogInserts(db, projectId, scenarios, nowIso),
+  ]);
+  return { ok: true, projectId, url: `/folders/${projectId}`, mode, imported: scenarios.length, removed };
+}
+
+/** Rows per multi-row INSERT: 4 bound values each stays within D1's 100 bound parameters per query. */
+const CATALOG_ROWS_PER_INSERT = 25;
+
+/**
+ * Upserts for a catalog as few multi-row INSERTs as D1 allows (2000 scenarios = 80 statements). project_id
+ * (validated 16-hex id), imported_at (our ISO time) and line (validated integer) are written as SQL literals so each
+ * row binds only its 4 free-text values.
+ */
+function catalogInserts(db: D1Database, projectId: string, scenarios: CatalogEntry[], nowIso: string) {
+  if (!ID_RE.test(projectId) || !/^[0-9TZ:.-]+$/.test(nowIso)) throw httpError(500, 'Identitas folder tidak valid.');
+  const out = [];
+  for (let i = 0; i < scenarios.length; i += CATALOG_ROWS_PER_INSERT) {
+    const chunk = scenarios.slice(i, i + CATALOG_ROWS_PER_INSERT);
+    const values = chunk.map((x) => {
+      const line = typeof x.line === 'number' && Number.isInteger(x.line) ? String(x.line) : 'NULL';
+      return `('${projectId}', ?, ?, ${line}, ?, ?, '${nowIso}')`;
+    });
+    out.push(
+      db
+        .prepare(
+          `INSERT INTO scenario_catalog (project_id, title, file, line, langkah, tags, imported_at)
+           VALUES ${values.join(', ')}
+           ON CONFLICT (project_id, title) DO UPDATE SET
+             file = excluded.file, line = excluded.line, langkah = excluded.langkah, tags = excluded.tags, imported_at = excluded.imported_at`,
+        )
+        .bind(...chunk.flatMap((x) => [x.title, x.file || '', JSON.stringify(x.langkah), JSON.stringify(x.tags || [])])),
+    );
+  }
+  return out;
+}
+
+/**
+ * Catalog size and never-run scenarios per folder the actor fully reads (owner, admin, folder share), for MCP
+ * list_projects. Recording-only shares are left out, like in the Skema report.
+ */
+export async function catalogCounts(db: D1Database, actor: AccessActor): Promise<Map<string, { scenarios: number; notRun: number }>> {
+  const { results } = await db
+    .prepare(
+      `SELECT c.project_id, COUNT(*) AS total,
+              SUM(CASE WHEN EXISTS (
+                SELECT 1 FROM runs r
+                WHERE r.project_id = c.project_id AND r.title = c.title AND r.deleted_at IS NULL AND r.archived_at IS NULL
+              ) THEN 0 ELSE 1 END) AS not_run
+       FROM scenario_catalog c
+       JOIN projects p ON p.id = c.project_id
+       WHERE ? = 'admin' OR p.owner_user_id = ? OR EXISTS (
+         SELECT 1 FROM user_shares us
+         WHERE us.resource_type = 'folder' AND us.project_id = c.project_id AND us.shared_with_user_id = ?
+       )
+       GROUP BY c.project_id`,
+    )
+    .bind(actor.role, actor.userId, actor.userId)
+    .all<{ project_id: string; total: number; not_run: number }>();
+  return new Map(results.map((r) => [r.project_id, { scenarios: Number(r.total), notRun: Number(r.not_run || 0) }]));
 }
 
 /**

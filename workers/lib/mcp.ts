@@ -1,9 +1,11 @@
 import type { WorkerEnv } from '../env.d.ts';
 import {
+  catalogCounts,
   commitUpload,
   createProject,
   deleteProject,
   getFailureSummary,
+  importScenarios,
   initUpload,
   library,
   manageRunAction,
@@ -31,12 +33,14 @@ const SCOPES: Record<string, ApiScope> = {
   manage_folder: 'write',
   request_upload: 'write',
   commit_recording: 'write',
+  import_scenarios: 'write',
 };
 
 const TOOLS = [
   {
     name: 'list_projects',
-    description: 'Daftar semua folder proyek dan ringkasan rekamannya.',
+    description:
+      'Daftar semua folder proyek dan ringkasan rekamannya. Folder yang punya katalog skenario (import_scenarios) membawa catalog {scenarios, notRun}: notRun = skenario yang belum pernah dijalankan (tampil "Tidak dijalankan" di tab Skema).',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { readOnlyHint: true, destructiveHint: false },
   },
@@ -235,6 +239,43 @@ const TOOLS = [
     },
     annotations: { readOnlyHint: false, destructiveHint: false },
   },
+  {
+    name: 'import_scenarios',
+    description:
+      'Import skenario: unggah daftar SEMUA skenario Playwright di repo ke folder tanpa menjalankannya, agar tab Skema (dan klien yang menerima folder) melihat cakupan pengujian lengkap — Berhasil, Gagal, dan Tidak dijalankan (skenario katalog yang belum punya rekaman; tidak dihitung di tingkat keberhasilan). ' +
+      'Alur: import_scenarios → jalankan tes → unggah rekaman (collect.py / request_upload). Bila kit tersedia pakai `python3 import_scenarios.py --run <root repo>` (runner kit sudah melakukannya otomatis tiap run). ' +
+      'title HARUS sama persis dengan judul rekaman: "file › describe › nama tes" (format collect.py / reporter JSON `npx playwright test --list --reporter=json`), agar skenario yang sudah dijalankan cocok. ' +
+      'Folder: projectName + projectPath (path absolut repo yang SAMA dengan unggahan rekaman; folder dibuat bila belum ada) atau projectId folder milik Anda. Hanya pemilik folder yang bisa mengimpor. mode=replace (bawaan) mengganti katalog folder (daftar kosong ditolak agar katalog tidak terhapus); merge hanya menambah/memperbarui. Rekaman tidak pernah dihapus. Wajib API key scope write.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        projectId: { type: 'string', description: 'Opsional: 16 hex projectId folder milik Anda (menggantikan projectName/projectPath)' },
+        projectName: { type: 'string', maxLength: 100, description: 'Nama folder (biasanya nama repo)' },
+        projectPath: { type: 'string', maxLength: 300, description: 'Path absolut repo, sama dengan yang dipakai saat unggah rekaman' },
+        mode: { type: 'string', enum: ['replace', 'merge'], default: 'replace' },
+        scenarios: {
+          type: 'array',
+          maxItems: 2000,
+          description: 'Semua skenario; judul ganda hanya disimpan sekali.',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', maxLength: 500, description: 'Judul skenario, mis. "login.spec.ts › Masuk › email benar"' },
+              file: { type: 'string', maxLength: 300 },
+              line: { type: 'integer', minimum: 0 },
+              langkah: { type: 'array', maxItems: 50, items: { type: 'string', maxLength: 300 }, description: 'Langkah rencana (judul test.step)' },
+              tags: { type: 'array', maxItems: 20, items: { type: 'string', maxLength: 60 } },
+            },
+            required: ['title'],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ['scenarios'],
+      additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false },
+  },
 ];
 
 function flatRuns(projects: ProjectWithRuns[]) {
@@ -247,8 +288,10 @@ async function callTool(name: string, args: Record<string, unknown>, cred: AuthC
   const actor = { userId: cred.user.id, role: cred.user.role };
 
   switch (name) {
-    case 'list_projects':
-      return library(env.DB, actor);
+    case 'list_projects': {
+      const [projects, catalog] = await Promise.all([library(env.DB, actor), catalogCounts(env.DB, actor)]);
+      return projects.map((p) => (catalog.has(p.id) ? { ...p, catalog: catalog.get(p.id) } : p));
+    }
     case 'list_recordings': {
       const projectId = args.projectId as string | undefined;
       const status = args.status as string | undefined;
@@ -379,6 +422,14 @@ async function callTool(name: string, args: Record<string, unknown>, cred: AuthC
         },
         actor,
       );
+    case 'import_scenarios':
+      return importScenarios(env.DB, actor, {
+        projectId: args.projectId,
+        projectName: args.projectName,
+        projectPath: args.projectPath,
+        scenarios: args.scenarios,
+        mode: args.mode,
+      });
     default:
       throw httpError(404, `Tool tidak dikenal: ${name}`);
   }

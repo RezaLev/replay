@@ -15,11 +15,22 @@ export interface SkemaInput {
 
 export type Hasil = 'passed' | 'failed' | 'flaky' | 'skipped';
 
+/** One planned scenario of a folder (scenario_catalog row / catalog.json entry), imported from `playwright test --list`. */
+export interface CatalogEntry {
+  title: string; // same format as run titles: file › describe › test
+  file?: string;
+  line?: number | null;
+  langkah: string[]; // planned steps (test.step titles)
+  tags?: string[];
+}
+
 export interface ScenarioRow extends SkemaInput {
   id: string; // ID-001
   name: string; // test title (last segment of title)
   file: string;
   hasil: Hasil;
+  /** Catalog scenario that was never run: runId is '' (no replay/log), hasil 'skipped', langkah = planned steps. */
+  notRun?: boolean;
 }
 
 export interface ReportSummary {
@@ -28,7 +39,9 @@ export interface ReportSummary {
   failed: number;
   flaky: number;
   skipped: number;
-  rate: number; // percent, 1 decimal
+  /** passed + failed + flaky: rows that count toward rate. 0 (e.g. a folder with only a catalog) → show rate as "—". */
+  judged: number;
+  rate: number; // percent, 1 decimal; 0 when judged is 0
 }
 
 export interface ReportData {

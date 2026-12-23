@@ -2,7 +2,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import type { Hasil, ReportData, ReportFormat } from './types.ts';
 
-export const LABEL: Record<Hasil, string> = { passed: 'Berhasil', failed: 'Gagal', flaky: 'Tidak stabil', skipped: 'Dilewati' };
+export const LABEL: Record<Hasil, string> = { passed: 'Berhasil', failed: 'Gagal', flaky: 'Tidak stabil', skipped: 'Tidak dijalankan' };
 const HEAD = ['ID', 'Skenario', 'Langkah', 'Ekspektasi', 'Hasil'];
 const plain = (s: string) => s.replace(/\*\*/g, '');
 const numbered = (a: string[]) => (a.length ? a.map((x, i) => `${i + 1}. ${x}`).join('\n') : '—');
@@ -10,7 +10,13 @@ const stamp = (iso: string) => iso.slice(0, 16).replace('T', ' ');
 const cells = (d: ReportData) =>
   d.scenarios.map((s) => [s.id, s.name, numbered(s.langkah), numbered(s.ekspektasi), LABEL[s.hasil]]);
 const verdict = (d: ReportData) =>
-  d.summary.failed || d.summary.flaky ? 'Ada pengecekan yang perlu diperiksa.' : 'Semua pengecekan berjalan lancar.';
+  d.summary.failed || d.summary.flaky
+    ? 'Ada pengecekan yang perlu diperiksa.'
+    : judged(d) ? 'Semua pengecekan berjalan lancar.' : 'Belum ada pengecekan yang dijalankan.';
+/** Rows counted in the success rate (older ReportData without `judged`: derive it). */
+const judged = (d: ReportData) => d.summary.judged ?? d.summary.passed + d.summary.failed + d.summary.flaky;
+/** "50.0%", or "—" when nothing was judged (e.g. a folder with only not-run catalog scenarios). */
+export const rateText = (d: ReportData) => (judged(d) ? `${d.summary.rate.toFixed(1)}%` : '—');
 
 export function toCsv(d: ReportData): Uint8Array {
   const q = (v: string) => {
@@ -28,8 +34,8 @@ export function toMd(d: ReportData): Uint8Array {
   const out = [
     '# Laporan Hasil Pengujian', '', `**${d.projectName}**`, '', `Dibuat pada: ${stamp(d.generatedAt)}`, '',
     '## Ringkasan', '',
-    `- Total pengecekan: **${m.total}**`, `- Tingkat keberhasilan: **${m.rate.toFixed(1)}%**`,
-    `- Berhasil: **${m.passed}**`, `- Gagal: **${m.failed}**`, `- Tidak stabil: **${m.flaky}**`, `- Dilewati: **${m.skipped}**`, '',
+    `- Total pengecekan: **${m.total}**`, `- Tingkat keberhasilan: **${rateText(d)}**`,
+    `- Berhasil: **${m.passed}**`, `- Gagal: **${m.failed}**`, `- Tidak stabil: **${m.flaky}**`, `- Tidak dijalankan: **${m.skipped}**`, '',
     `**${verdict(d)}**`, '', '## Skenario pengujian', '',
     `| ${HEAD.join(' | ')} |`, `|${HEAD.map(() => '---').join('|')}|`,
     ...cells(d).map((r) => `| ${r.map(esc).join(' | ')} |`),
@@ -96,7 +102,7 @@ export async function toPdf(d: ReportData): Promise<Uint8Array> {
   text(d.projectName, M, y, bold, 11); y -= 14;
   text(`Dibuat pada: ${stamp(d.generatedAt)}`, M, y); y -= 20;
   text('Ringkasan', M, y, bold, 11); y -= 14;
-  for (const l of [`Total pengecekan: ${m.total}`, `Tingkat keberhasilan: ${m.rate.toFixed(1)}%`, `Berhasil: ${m.passed}   Gagal: ${m.failed}   Tidak stabil: ${m.flaky}   Dilewati: ${m.skipped}`, verdict(d)]) { text(l, M, y); y -= lead; }
+  for (const l of [`Total pengecekan: ${m.total}`, `Tingkat keberhasilan: ${rateText(d)}`, `Berhasil: ${m.passed}   Gagal: ${m.failed}   Tidak stabil: ${m.flaky}   Tidak dijalankan: ${m.skipped}`, verdict(d)]) { text(l, M, y); y -= lead; }
   y -= 8;
   header();
   for (const row of cells(d)) {

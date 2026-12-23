@@ -19,6 +19,7 @@ import {
   commitUpload,
   reportData,
   runHistory,
+  importScenarios,
   type ManageRunInput,
   type InitUploadInput,
 } from './scripts/recordings.ts';
@@ -346,6 +347,20 @@ function replayApi() {
             return replyJson(res, 200, await initUpload({ ...body, baseUrl: requestBaseUrl(req) }));
           } catch (e) {
             return replyJson(res, errStatus(e) || 400, { error: e instanceof Error ? e.message : 'Gagal memulai upload.' });
+          }
+        }
+        if (url.pathname === '/api/replay/scenarios/import') {
+          if (req.method !== 'POST') return replyJson(res, 405, { error: 'Metode tidak didukung.' });
+          if (!originOk(req)) return replyJson(res, 403, { error: 'Asal permintaan tidak diizinkan.' });
+          const cred = await requireAuth(req, res, 'write');
+          if (!cred) return;
+          if (!req.headers['content-type']?.startsWith('application/json')) return replyJson(res, 415, { error: 'Format permintaan tidak didukung.' });
+          const raw = await readBody(req, 4 * 1024 * 1024);
+          if (raw === null) return replyJson(res, 413, { error: 'Daftar skenario terlalu besar.' });
+          try {
+            return replyJson(res, 200, await importScenarios(JSON.parse(raw || '{}')));
+          } catch (e) {
+            return replyJson(res, errStatus(e) || 400, { error: e instanceof SyntaxError ? 'Permintaan tidak valid.' : e instanceof Error ? e.message : 'Gagal mengimpor skenario.' });
           }
         }
         const guideUploadMatch = url.pathname.match(/^\/api\/replay\/upload\/([A-Za-z0-9_-]{43})\/guide\/(\d{3}\.(?:jpg|webp))$/);

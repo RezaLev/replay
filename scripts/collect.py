@@ -12,13 +12,18 @@ def scrub(value):
     if isinstance(value, list): return [scrub(v) for v in value]
     return value
 
-def walk(suite, prefix=()):
+def walk_specs(suite, prefix=()):
+    """(title, spec, test) for every test in a Playwright JSON suite; title = 'file › describe › test'.
+    import_scenarios.py uses this too, so catalog titles equal run titles exactly."""
     name = suite.get('title', '')
     prefix = (*prefix, name) if name else prefix
     for spec in suite.get('specs', []):
         for test in spec.get('tests', []):
-            yield ' › '.join((*prefix, spec.get('title', 'Pengujian'))), test
-    for child in suite.get('suites', []): yield from walk(child, prefix)
+            yield ' › '.join((*prefix, spec.get('title', 'Pengujian'))), spec, test
+    for child in suite.get('suites', []): yield from walk_specs(child, prefix)
+
+def walk(suite, prefix=()):
+    for title, _spec, test in walk_specs(suite, prefix): yield title, test
 
 def read_timeline(attempt, evidence):
     for a in attempt.get('attachments', []):
@@ -191,8 +196,10 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
         print(f'Replay: {len(result["guideMissingImages"])} gambar panduan tidak tersimpan: {", ".join(result["guideMissingImages"])}', file=sys.stderr)
     return result
 
-def collect(report, project, title, root=None):
-    data = json.loads(report.read_text(encoding='utf-8')); evidence = report.parent.resolve(); project = project.resolve()
+def local_project(project, root=None):
+    """Local folder of a repo: recordings/<sha256(path)[:16]>/project.json (kept name wins). Returns (meta, dir).
+    meta name/path are also what uploads send as projectName/projectPath (server folder = owner + path)."""
+    project = Path(project).resolve()
     root = Path(root) if root else Path(__file__).resolve().parents[1] / 'recordings'; project_id = hashlib.sha256(str(project).encode()).hexdigest()[:16]
     runs = root / project_id; runs.mkdir(parents=True, exist_ok=True)
     project_meta = {'id': project_id, 'name': project.name, 'path': str(project)}
@@ -203,6 +210,12 @@ def collect(report, project, title, root=None):
     except (OSError, ValueError):
         pass
     (runs / 'project.json').write_text(json.dumps(project_meta, ensure_ascii=False),encoding='utf-8')
+    return project_meta, runs
+
+def collect(report, project, title, root=None):
+    data = json.loads(report.read_text(encoding='utf-8')); evidence = report.parent.resolve(); project = project.resolve()
+    project_meta, runs = local_project(project, root)
+    project_id = project_meta['id']
     count=0; batch_id=new_batch_id(); batch_label=(title or '').strip()[:200] or None
     for suite in data.get('suites', []):
       for name, test in walk(suite):

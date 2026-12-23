@@ -5,7 +5,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash } from 'node:crypto';
 import { buildReport, cleanSkema } from '../shared/report/build.ts';
-import type { ReportData, SkemaInput } from '../shared/report/types.ts';
+import type { CatalogEntry, ReportData, SkemaInput } from '../shared/report/types.ts';
+import { RUN_TITLE_MAX, cleanCatalog, cleanCatalogMode } from '../shared/report/catalog.ts';
 import { KIT_VERSION } from '../shared/kitVersion.ts';
 import {
   GUIDE_IMAGE_RE,
@@ -860,7 +861,72 @@ export async function reportData(projectId: string): Promise<ReportData> {
       langkah: skema?.langkah ?? [], ekspektasi: skema?.ekspektasi ?? [], bukti: skema?.bukti ?? null, hasSkema: Boolean(skema),
     });
   }
-  return buildReport(projectId, project.name, inputs);
+  return buildReport(projectId, project.name, inputs, await readLocalCatalog(projectId));
+}
+
+/** recordings/<projectId>/catalog.json, written by import_scenarios.py (local mode) or importScenarios() below. */
+async function readLocalCatalog(projectId: string): Promise<CatalogEntry[]> {
+  try {
+    const raw = JSON.parse(await readFile(path.join(root, projectId, 'catalog.json'), 'utf8')) as { scenarios?: unknown };
+    const clean = cleanCatalog(raw?.scenarios);
+    return Array.isArray(clean) ? clean : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Dev-mode twin of catalogCounts() in workers/lib/storage.ts: catalog size + never-run scenarios per folder. */
+export async function catalogCounts(): Promise<Map<string, { scenarios: number; notRun: number }>> {
+  const out = new Map<string, { scenarios: number; notRun: number }>();
+  const key = (t: string) => t.slice(0, RUN_TITLE_MAX);
+  for (const p of await library()) {
+    const catalog = await readLocalCatalog(p.id);
+    if (!catalog.length) continue;
+    const ran = new Set(p.runs.filter((r) => !r.archivedAt).map((r) => key(r.title)));
+    out.set(p.id, { scenarios: catalog.length, notRun: catalog.filter((c) => !ran.has(key(c.title))).length });
+  }
+  return out;
+}
+
+/** Dev-mode twin of importScenarios() in workers/lib/storage.ts: folder = sha256(projectPath) like collect.py local mode. */
+export async function importScenarios(input: { projectId?: unknown; projectName?: unknown; projectPath?: unknown; scenarios?: unknown; mode?: unknown }) {
+  const mode = cleanCatalogMode(input.mode);
+  if (!mode) throw httpError(400, "mode harus 'replace' atau 'merge'.");
+  const scenarios = cleanCatalog(input.scenarios);
+  if (!Array.isArray(scenarios)) throw httpError(400, scenarios.error);
+  if (mode === 'replace' && scenarios.length === 0) {
+    throw httpError(400, "Daftar skenario kosong: katalog tidak diganti. Periksa hasil 'playwright test --list' (mungkin ada galat di file spec), atau pakai mode 'merge'.");
+  }
+  let projectId: string;
+  if (typeof input.projectId === 'string' && input.projectId) {
+    if (!validProjectId(input.projectId)) throw httpError(400, 'Identitas folder tidak valid.');
+    try {
+      await access(path.join(root, input.projectId, 'project.json'));
+    } catch {
+      throw httpError(404, 'Folder tidak ditemukan.');
+    }
+    projectId = input.projectId;
+  } else {
+    const rawPath = typeof input.projectPath === 'string' ? input.projectPath.trim().slice(0, 300) : '';
+    const cleanPath = rawPath.length > 1 ? rawPath.replace(/\/+$/, '') : rawPath;
+    if (!cleanPath) throw httpError(400, 'Isi projectPath (path absolut repo, sama dengan collect.py) atau projectId.');
+    const name = typeof input.projectName === 'string' && input.projectName.trim() ? input.projectName.trim().slice(0, 100) : path.basename(cleanPath);
+    projectId = createHash('sha256').update(cleanPath).digest('hex').slice(0, 16);
+    const projectFile = path.join(root, projectId, 'project.json');
+    await mkdir(path.dirname(projectFile), { recursive: true });
+    try {
+      await access(projectFile);
+    } catch {
+      await writeJsonAtomic(projectFile, { id: projectId, name, path: cleanPath });
+    }
+  }
+  const before = await readLocalCatalog(projectId);
+  const incoming = new Set(scenarios.map((x) => x.title));
+  const next = mode === 'replace' ? scenarios : [...before.filter((x) => !incoming.has(x.title)), ...scenarios];
+  const removed = mode === 'replace' ? before.filter((x) => !incoming.has(x.title)).length : 0;
+  await writeJsonAtomic(path.join(root, projectId, 'catalog.json'), { v: 1, importedAt: new Date().toISOString(), scenarios: next });
+  invalidateLibrary();
+  return { ok: true, projectId, url: `/folders/${projectId}`, mode, imported: scenarios.length, removed };
 }
 
 /** Dev-mode twin of runHistory() in workers/lib/storage.ts (single user: the whole folder is readable). */

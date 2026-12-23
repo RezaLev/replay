@@ -24,7 +24,7 @@ rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/repl
 Isi zip:
 - `README.md`
 - `skills/replay/SKILL.md`, `skills/replay/VERSION` (versi kit)
-- `skills/replay/scripts/run_playwright_replay.mjs`, `collect.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`
+- `skills/replay/scripts/run_playwright_replay.mjs`, `collect.py`, `import_scenarios.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`
 - `mcp/mcp-config.example.json`
 - `ci/github-actions-replay.yml`
 - `rules/AGENTS-replay-snippet.md`
@@ -62,6 +62,7 @@ Periksa apakah proyek ini memiliki `playwright.config.ts` / `.js` / `.mjs`:
   ```
 - Saat menulis atau memodifikasi tes Playwright untuk Replay, wajib gunakan `await test.step('Nama langkah', async () => { ... })` (atau lampirkan JSON `Replay timeline`) agar panel **Timeline skenario** terisi rapi.
 - Untuk mengunggah rekaman, jalur default adalah `run_playwright_replay.mjs` / `collect.py` (butuh `REPLAY_URL` + `REPLAY_API_KEY`): otomatis mengisi Timeline, skema, **Panduan** bergambar, waktu mulai, durasi, folder, dan batch. Unggah manual lewat MCP (`request_upload` → PUT video + gambar ke `guideUploads`/`guideUploadUrls` dengan `Content-Type` persis seperti `contentType` yang dikembalikan → `commit_recording`) hanya bila tidak ada trace/script, dengan semua field wajib di `SKILL.md` bagian 2 (`startedAt`, `duration`, `projectPath` yang sama per repo, `batchId`, `guideImages`, `skema`, `guide`, ...). Bila agent hanya punya MCP tanpa API key: minta API key ke pengguna, atau jalankan `collect.py` lokal (ia mencetak `Replay: disimpan -> <folder>` per rekaman) dan unggah file hasilnya lewat MCP (`SKILL.md` 2c).
+- **Import skenario (katalog lengkap untuk klien):** `run_playwright_replay.mjs` otomatis menjalankan `playwright test --list` (semua tes, tanpa filter; tidak ada tes yang dijalankan) lalu `import_scenarios.py` sebelum tes berjalan, sehingga tab **Skema** di folder menampilkan seluruh skenario repo: **Berhasil**, **Gagal**, dan **Tidak dijalankan** (belum pernah dites; tidak dihitung di tingkat keberhasilan). Klien yang menerima folder melihat cakupan pengujian lengkap. Manual: `python3 <skill-dir>/scripts/import_scenarios.py --run <root repo>` atau MCP tool `import_scenarios` (judul = `file › describe › nama tes`, `projectPath` sama dengan unggahan rekaman). `--no-import` di runner melewati langkah ini.
 - Jika proyek juga memakai AI rule (`AGENTS.md`, `CLAUDE.md`, atau `.cursor/rules/`) dan pengguna setuju, tambahkan isi `/tmp/replay-agent-kit/rules/AGENTS-replay-snippet.md` agar agent otomatis memakai `get_failure_summary` saat tes gagal.
 - Jika pengguna ingin upload otomatis dari GitHub Actions (tanpa AI agent), bantu pasang workflow dari `/tmp/replay-agent-kit/ci/github-actions-replay.yml` dan ingatkan untuk mengisi GitHub Secrets `REPLAY_URL` & `REPLAY_API_KEY`. Panduan lengkap integrasi CI/CD (GitHub Actions, GitLab CI, troubleshooting) ada di `docs/playwright-cicd.md` pada repo dan ringkasnya di halaman `/panduan` pada web Replay.
 
@@ -70,7 +71,7 @@ Kit yang terpasang punya versi di `<skill-dir>/VERSION`; server menyebut versi t
 
 ## Langkah 5 — Verifikasi & Laporkan
 1. Panggil MCP tool `list_projects` dan `get_storage_stats` untuk memastikan autentikasi + koneksi ke `<REPLAY_URL>/mcp` berhasil.
-2. Cek script helper siap pakai: `node <skill-dir>/scripts/run_playwright_replay.mjs --help`, `node --check <skill-dir>/scripts/guide_boxes.mjs`, dan `python3 -m py_compile <skill-dir>/scripts/collect.py <skill-dir>/scripts/trace_capture.py <skill-dir>/scripts/localize.py`.
+2. Cek script helper siap pakai: `node <skill-dir>/scripts/run_playwright_replay.mjs --help`, `node --check <skill-dir>/scripts/guide_boxes.mjs`, dan `python3 -m py_compile <skill-dir>/scripts/collect.py <skill-dir>/scripts/import_scenarios.py <skill-dir>/scripts/trace_capture.py <skill-dir>/scripts/localize.py`.
 3. Hapus file sementara `/tmp/replay-agent-kit` dan `/tmp/replay-agent-kit.zip`.
 4. Bila Anda mengunggah rekaman uji coba, verifikasi dari hasil `commit_recording` (`eventCount` > 0, `hasVideo`, `guideSteps`, `guideImages` = jumlah gambar yang di-PUT, tanpa `guideMissingImages`, `skema: true`) lalu `get_recording` (`includeEvents: false`: `startedAt`, `batchId`, `video`, `panduan` dengan `image` per langkah) — lihat `SKILL.md` bagian 3. Sebutkan ke pengguna bila ada yang hilang; jangan melaporkan sukses tanpa verifikasi.
 5. Laporkan ke pengguna lokasi config MCP, folder skill terpasang, perubahan config Playwright/rule (jika ada), dan hasil uji koneksi MCP — **tanpa menampilkan nilai lengkap API key**.

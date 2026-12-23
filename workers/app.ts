@@ -11,6 +11,7 @@ import {
   commitUpload,
   createProject,
   deleteProject,
+  importScenarios,
   initUpload,
   library,
   listResourceShares,
@@ -28,6 +29,7 @@ import {
   writeUploadedVideoToR2,
   writeUploadedGuideImageToR2,
   type AccessActor,
+  type ImportScenariosInput,
   type InitUploadInput,
   type ManageRunInput,
   sweepExpiredUploads,
@@ -295,6 +297,30 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
       return jsonResponse(await initUpload(env, { ...body, baseUrl: requestBaseUrl(request) }, actorOf(auth.cred.user)));
     } catch (e) {
       return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal memulai upload.' }, errStatus(e) || 400);
+    }
+  }
+
+  if (pathname === '/api/replay/scenarios/import') {
+    // Import skenario: planned scenarios of a folder (playwright test --list). Same auth as upload/init.
+    if (request.method !== 'POST') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
+    if (!originOk(request)) return jsonResponse({ error: 'Asal permintaan tidak diizinkan.' }, 403);
+    const auth = await requireAuth(request, env.DB, 'write');
+    if ('response' in auth) return auth.response;
+    if (!request.headers.get('content-type')?.startsWith('application/json')) {
+      return jsonResponse({ error: 'Format permintaan tidak didukung.' }, 415);
+    }
+    const raw = await readBodyText(request, 4 * 1024 * 1024);
+    if (raw === null) return jsonResponse({ error: 'Daftar skenario terlalu besar.' }, 413);
+    let body: ImportScenariosInput;
+    try {
+      body = JSON.parse(raw || '{}') as ImportScenariosInput;
+    } catch {
+      return jsonResponse({ error: 'Permintaan tidak valid.' }, 400);
+    }
+    try {
+      return jsonResponse(await importScenarios(env.DB, actorOf(auth.cred.user), body));
+    } catch (e) {
+      return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal mengimpor skenario.' }, errStatus(e) || 400);
     }
   }
 

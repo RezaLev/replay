@@ -3,7 +3,8 @@
 Isi paket ini:
 
 - `skills/replay/SKILL.md`: instruksi skill lengkap (jalur default script, unggah manual MCP + checklist field wajib, skema `events`/Panduan, verifikasi setelah unggah, debugging).
-- `skills/replay/scripts/run_playwright_replay.mjs`: runner Playwright lintas proyek (`REPLAY_RECORD=1` + `--trace=on` + JSON report + panggil `collect.py`). **Jalur default** untuk mengunggah.
+- `skills/replay/scripts/run_playwright_replay.mjs`: runner Playwright lintas proyek (import katalog skenario + `REPLAY_RECORD=1` + `--trace=on` + JSON report + panggil `collect.py`). **Jalur default** untuk mengunggah.
+- `skills/replay/scripts/import_scenarios.py`: import skenario — unggah daftar **semua** tes repo (`playwright test --list`) ke folder agar tab Skema juga menampilkan skenario yang **Tidak dijalankan**. Dipanggil otomatis oleh runner; manual: `python3 import_scenarios.py --run <root repo>`.
 - `skills/replay/scripts/collect.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`: pengumpul report & trace Playwright (Timeline, skema, Panduan bergambar) + uploader REST ke `REPLAY_URL`.
 - `mcp/mcp-config.example.json`: contoh konfigurasi MCP HTTP server.
 - `ci/github-actions-replay.yml`: contoh workflow GitHub Actions untuk upload rekaman CI/CD (tanpa AI agent).
@@ -12,6 +13,7 @@ Isi paket ini:
 Aturan singkat untuk agent:
 1. Unggah lewat `run_playwright_replay.mjs` / `collect.py` (butuh `REPLAY_URL` + `REPLAY_API_KEY` scope `write`). Hasilnya lengkap: langkah, skema, Panduan dengan screenshot, waktu mulai, durasi, folder, batch.
 2. Unggah manual lewat MCP (`request_upload` → PUT video & gambar ke `guideUploadUrls` → `commit_recording`) hanya bila tidak ada trace/script, dan isi semua field di checklist SKILL.md bagian 2 (terutama `startedAt`, `duration`, `projectPath` yang sama per repo, `batchId`, `guideImages`).
-3. Selalu verifikasi dari hasil `commit_recording` (`eventCount`, `hasVideo`, `guideSteps`/`guideImages`, tanpa `guideMissingImages`, `skema`) lalu `get_recording` (`includeEvents: false`: `startedAt`, `batchId`, `video`, `panduan`), dan laporkan ke pengguna bila ada yang hilang.
+3. Alur lengkap untuk klien: import katalog skenario → jalankan tes → unggah (`collect.py`). Runner melakukan ketiganya; tanpa runner pakai `import_scenarios.py` atau MCP `import_scenarios` dengan `projectPath` yang sama.
+4. Selalu verifikasi dari hasil `commit_recording` (`eventCount`, `hasVideo`, `guideSteps`/`guideImages`, tanpa `guideMissingImages`, `skema`) lalu `get_recording` (`includeEvents: false`: `startedAt`, `batchId`, `video`, `panduan`), dan laporkan ke pengguna bila ada yang hilang.
 
 Dokumentasi integrasi Playwright CI/CD lengkap (GitHub Actions, GitLab CI, troubleshooting, keamanan) ada di [`docs/playwright-cicd.md`](../docs/playwright-cicd.md) dan versi interaktif di halaman **Panduan** (`/panduan`) pada aplikasi web.

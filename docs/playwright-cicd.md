@@ -12,6 +12,8 @@ CI runner ──▶ npx playwright test (REPLAY_RECORD=1, --trace=on)
    ├─ report.json + trace.zip + video.webm/mp4
    │
    └─ scripts/run_playwright_replay.mjs
+        ├─ scripts/import_scenarios.py      (sebelum tes: playwright test --list → semua skenario)
+        │    └─ POST /api/replay/scenarios/import
         └─ scripts/collect.py
              ├─ POST /api/replay/upload/init   (Authorization: Bearer rk_…)
              ├─ PUT  <presigned R2 URL>        (video, tanpa auth header)
@@ -108,6 +110,7 @@ Catatan:
 - `--project-root` wajib diisi dengan absolute path repo agar nama folder proyek di Replay konsisten.
 - Argumen setelah `--` diteruskan apa adanya ke `playwright test` (filter spec, `--project`, `--grep`, dll.).
 - Untuk repo private yang tidak ingin mengunduh kit saat CI, copy folder `agent-kit/skills/replay/` langsung ke repo (mis. `scripts/replay/`) dan panggil script dari sana.
+- Sebelum tes, runner mengimpor **katalog semua skenario** (`playwright test --list`, tanpa filter; hanya `-c/--config` dan `--project` yang ikut) sehingga tab **Skema** juga menampilkan skenario yang **Tidak dijalankan** — klien melihat cakupan lengkap walau CI hanya menjalankan sebagian tes. Gagal import hanya memberi peringatan. Matikan dengan `--no-import` sebelum `--`.
 - PR dari fork tidak menerima GitHub Secrets — `collect.py` otomatis skip upload dan tes tetap berjalan normal.
 
 ## 3. GitLab CI (contoh)
@@ -146,6 +149,12 @@ Tanpa `REPLAY_URL`/`REPLAY_API_KEY`, script tetap menyimpan rekaman **lokal** di
 
 ```sh
 python3 scripts/replay/collect.py /path/ke/report.json /path/ke/repo "Judul pengujian"
+```
+
+Katalog skenario tanpa runner (import dulu, lalu jalankan tes dan `collect.py`):
+
+```sh
+python3 scripts/replay/import_scenarios.py --run /path/ke/repo   # atau: import_scenarios.py list.json /path/ke/repo [--merge]
 ```
 
 ## Keamanan

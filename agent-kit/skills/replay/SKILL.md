@@ -20,6 +20,7 @@ node "<skill-dir>/scripts/run_playwright_replay.mjs" --title "Hasil pengujian pe
 Opsi tambahan sebelum pemisah `--`:
 - `--project-root /abs/path/ke/repo`: tentukan folder root proyek (wajib jika perintah dijalankan dari subdirektori/direktori sementara agar folder di Replay tidak tercecer).
 - `--runner "pnpm exec playwright"`: ganti command Playwright bila memakai `pnpm`, `yarn`, atau path binary tertentu.
+- `--no-import`: lewati import katalog skenario (lihat 1b).
 
 Wrapper ini menyetel `REPLAY_RECORD=1` dan `--trace=on`, sehingga disarankan `playwright.config.*` proyek mengaktifkan perekaman saat `REPLAY_RECORD` diset:
 
@@ -51,6 +52,18 @@ python3 "<skill-dir>/scripts/collect.py" /path/ke/report.json /path/ke/repo "Jud
 ```
 
 `collect.py` mengunggah gambar Panduan lewat URL presigned (`guideUploadUrls`) lalu mencetak `Replay: terunggah -> <url>`. Setelah itu tetap lakukan verifikasi di bagian 3.
+
+### 1b. Import skenario: katalog semua tes (otomatis)
+Sebelum menjalankan tes, wrapper menjalankan `playwright test --list --reporter=json` untuk **semua** tes repo (argumen filter seperti file spec atau `--grep` tidak dipakai; hanya `-c/--config` dan `--project` yang ikut; tidak ada tes yang dijalankan) lalu `import_scenarios.py` mengunggahnya ke folder yang sama dengan rekaman. Tab **Skema** folder lalu menampilkan seluruh cakupan pengujian: **Berhasil**, **Gagal**, dan **Tidak dijalankan** (skenario katalog yang belum punya rekaman; tidak dihitung di tingkat keberhasilan, detailnya "Belum pernah dijalankan." + langkah rencana dari judul `test.step`). Dengan begitu klien yang menerima folder tahu apa yang dites, lulus, gagal, atau belum dites. Gagal mengambil daftar atau mengimpor hanya memberi peringatan; tes tetap jalan. Daftar yang rusak (exit ≠ 0, ada `errors` mis. galat sintaks di spec, atau 0 tes) **tidak** diimpor sehingga katalog lama tetap utuh; server juga menolak `replace` dengan daftar kosong. Hanya pemilik folder yang bisa mengimpor.
+
+Alurnya: **import katalog → jalankan tes → collect**. Import ulang mengganti katalog (`replace`): tes yang dihapus dari kode hilang dari katalog, tetapi yang punya rekaman tetap tampil dari rekamannya. Manual:
+
+```sh
+python3 "<skill-dir>/scripts/import_scenarios.py" --run /abs/path/ke/repo            # [--runner "pnpm exec playwright"] [-c playwright.config.ts] [--merge]
+python3 "<skill-dir>/scripts/import_scenarios.py" list.json /abs/path/ke/repo         # list.json = output playwright test --list --reporter=json
+```
+
+Tanpa `REPLAY_URL`/`REPLAY_API_KEY` daftarnya dicetak dan disimpan ke `<skill-dir>/recordings/<projectId>/catalog.json`. Lewat MCP: tool **`import_scenarios`** (`projectName` + `projectPath` yang sama dengan unggahan rekaman, atau `projectId`; `scenarios: [{ title, file?, line?, langkah?, tags? }]`; `mode: replace|merge`). `title` harus persis format rekaman: `file › describe › nama tes` (maks 2.000 skenario per import).
 
 ### Versi kit & cara memperbarui
 File `<skill-dir>/VERSION` berisi versi kit ini (hash isi kit). Server mengembalikan versi kit terbarunya sebagai `kitVersion` di respons `upload/init` dan di hasil MCP `request_upload` (juga `GET <REPLAY_URL>/api/replay/kit-version`, tanpa login). Bila berbeda, `collect.py` mencetak `Replay: kit agen Anda sudah usang …` beserta perintah unduh; unggahan tetap jalan. Agent yang mengunggah lewat MCP membandingkan `kitVersion` dengan isi `VERSION` sendiri. Bila usang, beri tahu pengguna lalu (dengan persetujuannya) perbarui kit:
@@ -165,7 +178,8 @@ Bila ada yang kurang, sampaikan ke pengguna apa yang hilang dan sebabnya (mis. t
 ## 4. Debugging & pengelolaan via MCP
 
 - **`get_failure_summary`**: ambil ringkasan langkah, request HTTP `4xx`/`5xx`, dan console error/warning untuk rekaman gagal tanpa membebani context window.
-- **`list_projects`** / **`list_recordings`**: cari proyek atau run berdasarkan filter `projectId`, `status`, dan `query`.
+- **`list_projects`** / **`list_recordings`**: cari proyek atau run berdasarkan filter `projectId`, `status`, dan `query`. Folder yang punya katalog skenario membawa `catalog: { scenarios, notRun }` di `list_projects` (`notRun` = skenario yang belum pernah dijalankan).
+- **`import_scenarios`**: unggah katalog semua skenario repo ke folder (lihat 1b).
 - **`get_recording`**: baca detail rekaman (`includeEvents: false` untuk metadata & catatan saja). Bila ada Panduan, hasilnya memuat `panduan`: daftar `{ index, text, image, note? }` per langkah (`image` = langkah punya gambar).
 - **`add_annotation`**: pasang catatan review pada indeks langkah (`index`, `note`). Dengan `target: "panduan"`, isinya menjadi deskripsi langkah di tab Panduan; ambil `index`-nya dari daftar `panduan` di `get_recording`. Kosongkan `note` untuk menghapus.
 - **`get_share_link`**: buat tautan publik `replay-share` hanya jika diminta pengguna dan rekaman aman dibagikan.

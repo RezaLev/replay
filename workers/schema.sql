@@ -117,6 +117,19 @@ CREATE TABLE IF NOT EXISTS scenarios (
   FOREIGN KEY (project_id, run_id) REFERENCES runs(project_id, id) ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+-- Planned scenarios of a folder (Import skenario): every Playwright test in the repo, run or not. The Skema tab
+-- shows catalog titles without a run as "Tidak dijalankan". Replaced/merged by POST /api/replay/scenarios/import.
+CREATE TABLE IF NOT EXISTS scenario_catalog (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  file TEXT NOT NULL DEFAULT '',
+  line INTEGER,
+  langkah TEXT NOT NULL DEFAULT '[]',
+  tags TEXT NOT NULL DEFAULT '[]',
+  imported_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, title)
+);
+
 CREATE TABLE IF NOT EXISTS shares (
   token_hash TEXT PRIMARY KEY,
   project_id TEXT NOT NULL,

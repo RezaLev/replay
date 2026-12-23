@@ -89,7 +89,7 @@ Pengguna publik    ──▶ replay-share.<subdomain>.workers.dev
      npx wrangler d1 execute replay-db --remote -c workers/wrangler.app.toml --file=workers/schema.sql
      ```
      Gejala kalau terlewat: `/api/auth/status` membalas error 1101 atau 500.
-   - **Upgrade database yang sudah berjalan:** jalankan file `workers/migrate-*.sql` yang belum pernah diterapkan, masing-masing sekali (mis. `workers/migrate-2026-12-23b.sql` menambah `pending_uploads.guide_images` untuk unggah gambar Panduan lewat `guideImages`). Galat "duplicate column" berarti sudah pernah diterapkan.
+   - **Upgrade database yang sudah berjalan:** jalankan file `workers/migrate-*.sql` yang belum pernah diterapkan, masing-masing sekali (mis. `workers/migrate-2026-12-23b.sql` menambah `pending_uploads.guide_images` untuk unggah gambar Panduan lewat `guideImages`), `workers/migrate-2026-12-23c.sql` membuat tabel `scenario_catalog` untuk Import skenario. Galat "duplicate column" berarti sudah pernah diterapkan.
 3. **(Opsional, jika sudah punya data lokal di `recordings/` & `data/auth.json`):**
    - Jika akun lokal lama masih memakai PBKDF2 210k iterasi, login ulang sekali di dev server lokal (`npm run dev`) agar hash otomatis diperbarui ke `100000` iterasi (batas Web Crypto Cloudflare Workers).
    - Jalankan preview migrasi lalu unggah objek ke R2 dan generate `workers/seed.sql`:

@@ -1,6 +1,7 @@
 import base64
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -1018,3 +1019,255 @@ class KitVersionTest(unittest.TestCase):
         setup = (Path(build_kit.ROOT) / 'public' / 'agent-setup.txt').read_text(encoding='utf-8')
         for doc in (skill, setup):
             self.assertIn('VERSION', doc); self.assertIn('kitVersion', doc); self.assertIn('/api/replay/kit-version', doc)
+
+
+import import_scenarios
+
+SPEC_SOURCE = '''import { test } from '@playwright/test';
+
+test.describe('Masuk', () => {
+  test('Login berhasil', { tag: '@smoke' }, async ({ page }) => {
+    await test.step('Buka halaman "login"', async () => {});
+    // await test.step('Dikomentari', async () => {});
+    /* await test.step('Blok komentar', async () => {}); */
+    await test.step("Isi email", async () => {
+      await test.step(`Ketik ${'user'}`, async () => {});
+      await test.step(`Langkah \\`bertingkat\\``, async () => {});
+    });
+    const t = 'dinamis'; await test.step(t, async () => {});
+    await expect(page.getByText('}')).toBeVisible(); // ) } in strings do not end the test
+    await test.step('Terakhir', async () => {});
+  });
+});
+
+test('Kedua', async () => {
+  await test.step('Milik tes kedua', async () => {});
+});
+'''
+
+
+def list_report(root_dir, projects=('chromium', 'firefox'), results=False):
+    """Playwright JSON (--list shape: same suites/specs/tests as a run report) for login.spec.ts + cart.spec.ts."""
+    def tests():
+        return [{'projectName': p, 'results': [{'status': 'passed'}] if results else []} for p in projects]
+    return {
+        'config': {'rootDir': str(root_dir), 'projects': [{'name': p, 'testDir': str(root_dir)} for p in projects]},
+        'suites': [
+            {'title': 'login.spec.ts', 'file': 'login.spec.ts', 'specs': [
+                {'title': 'Kedua', 'file': 'login.spec.ts', 'line': SPEC_SOURCE.split('\n').index("test('Kedua', async () => {") + 1, 'column': 1, 'tags': [], 'tests': tests()}],
+             'suites': [{'title': 'Masuk', 'file': 'login.spec.ts', 'specs': [
+                 {'title': 'Login berhasil', 'file': 'login.spec.ts', 'line': 4, 'column': 3, 'tags': ['smoke'], 'tests': tests()}]}]},
+            {'title': 'cart.spec.ts', 'file': 'cart.spec.ts', 'specs': [
+                {'title': 'Tambah barang', 'file': 'cart.spec.ts', 'line': 1, 'column': 1, 'tests': tests()}]},
+            # Some reports repeat a file suite per project: the same titles must still collapse.
+            {'title': 'cart.spec.ts', 'file': 'cart.spec.ts', 'specs': [
+                {'title': 'Tambah barang', 'file': 'cart.spec.ts', 'line': 1, 'column': 1, 'tests': tests()}]},
+        ],
+    }
+
+
+class ImportScenariosTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.repo = Path(self.tmp.name) / 'shop'; (self.repo / 'e2e').mkdir(parents=True)
+        (self.repo / 'e2e' / 'login.spec.ts').write_text(SPEC_SOURCE, encoding='utf-8')
+        self.rec = Path(self.tmp.name) / 'recordings'
+
+    def test_titles_equal_walk_titles_and_dedupe_across_projects(self):
+        data = list_report(self.repo / 'e2e')
+        got = [s['title'] for s in import_scenarios.scenarios_from_list(data, self.repo)]
+        run_titles = [t for suite in list_report(self.repo / 'e2e', results=True)['suites'] for t, _ in collect.walk(suite)]
+        self.assertEqual(got, list(dict.fromkeys(run_titles)))
+        self.assertEqual(got, ['login.spec.ts › Kedua', 'login.spec.ts › Masuk › Login berhasil', 'cart.spec.ts › Tambah barang'])
+
+    def test_planned_steps_from_test_step_literals_within_the_test(self):
+        steps = {s['title']: s for s in import_scenarios.scenarios_from_list(list_report(self.repo / 'e2e'), self.repo)}
+        login = steps['login.spec.ts › Masuk › Login berhasil']
+        self.assertEqual(login['langkah'], ['Buka halaman "login"', 'Isi email', 'Langkah `bertingkat`', 'Terakhir'])
+        self.assertEqual((login['file'], login['line'], login['tags']), ('login.spec.ts', 4, ['smoke']))
+        self.assertEqual(steps['login.spec.ts › Kedua']['langkah'], ['Milik tes kedua'])
+        self.assertEqual(steps['cart.spec.ts › Tambah barang']['langkah'], [])  # source file missing: no steps, still listed
+        self.assertEqual(import_scenarios.planned_steps(SPEC_SOURCE, 999), [])
+        many = 'test("x", async () => {\n' + ''.join(f"  await test.step('s{i}', async () => {{}});\n" for i in range(80)) + '});\n'
+        self.assertEqual(len(import_scenarios.planned_steps(many, 1)), import_scenarios.MAX_STEPS)
+        long = "test('x', async () => { await test.step('" + 'a' * 400 + "', async () => {}); });"
+        self.assertEqual(len(import_scenarios.planned_steps(long, 1)[0]), import_scenarios.MAX_STEP)
+
+    def test_upload_payload_shape_headers_and_folder_like_collect(self):
+        seen = []
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        def fake_urlopen(req, timeout=None):
+            seen.append((req.full_url, req.get_header('Authorization'), req.get_header('User-agent'), json.loads(req.data)))
+            return Resp(json.dumps({'projectId': 'abc', 'url': '/folders/abc', 'imported': 3, 'removed': 1}).encode())
+        err = io.StringIO()
+        env = {'REPLAY_URL': 'https://replay.example/', 'REPLAY_API_KEY': 'rk_x'}
+        with mock.patch('urllib.request.urlopen', fake_urlopen):
+            res = import_scenarios.import_scenarios(list_report(self.repo / 'e2e'), self.repo, 'merge', root=self.rec, env=env, out=err)
+        self.assertEqual(res['imported'], 3)
+        url, authz, ua, body = seen[0]
+        self.assertEqual((url, authz, ua), ('https://replay.example/api/replay/scenarios/import', 'Bearer rk_x', collect.USER_AGENT))
+        meta, _ = collect.local_project(self.repo, self.rec)
+        self.assertEqual({k: body[k] for k in ('projectName', 'projectPath', 'mode')}, {'projectName': 'shop', 'projectPath': str(self.repo.resolve()), 'mode': 'merge'})
+        self.assertEqual(meta['path'], body['projectPath'])
+        self.assertEqual(set(body['scenarios'][0]), {'title', 'file', 'line', 'langkah', 'tags'})
+        self.assertIn('3 skenario diimpor -> https://replay.example/folders/abc (1 dihapus dari katalog)', err.getvalue())
+
+    def test_local_mode_writes_catalog_json_replace_and_merge(self):
+        data = list_report(self.repo / 'e2e')
+        out = io.StringIO()
+        res = import_scenarios.import_scenarios(data, self.repo, root=self.rec, env={}, out=out)
+        path = Path(res['local'])
+        self.assertEqual(path, self.rec / collect.local_project(self.repo, self.rec)[0]['id'] / 'catalog.json')
+        self.assertEqual(len(json.loads(path.read_text())['scenarios']), 3)
+        self.assertIn('disimpan lokal', out.getvalue())
+        data['suites'] = data['suites'][:1]
+        import_scenarios.import_scenarios(data, self.repo, 'merge', root=self.rec, env={}, out=io.StringIO())
+        self.assertEqual(len(json.loads(path.read_text())['scenarios']), 3)
+        res = import_scenarios.import_scenarios(data, self.repo, root=self.rec, env={}, out=io.StringIO())
+        self.assertEqual((res['imported'], res['removed']), (2, 1))
+        self.assertEqual([s['title'] for s in json.loads(path.read_text())['scenarios']], ['login.spec.ts › Kedua', 'login.spec.ts › Masuk › Login berhasil'])
+
+    def test_broken_or_empty_lists_are_never_imported(self):
+        uploads = []
+        env = {'REPLAY_URL': 'https://replay.example', 'REPLAY_API_KEY': 'rk_x'}
+        broken = {'suites': [], 'errors': [{'message': 'Error: No tests found'}]}
+        empty = {'suites': [], 'errors': []}
+        with mock.patch.object(import_scenarios, 'upload', lambda *a: uploads.append(a)):
+            for data, msg in ((broken, 'No tests found'), (empty, 'tidak ada skenario')):
+                with self.assertRaises(ValueError) as ctx:
+                    import_scenarios.import_scenarios(data, self.repo, root=self.rec, env=env, out=io.StringIO())
+                self.assertIn(msg, str(ctx.exception)); self.assertIn('katalog tidak diubah', str(ctx.exception))
+            # errors next to suites (one spec broken, others fine): still refused, a replace would drop that spec.
+            partial = {**list_report(self.repo / 'e2e'), 'errors': [{'message': 'SyntaxError: x'}]}
+            with self.assertRaises(ValueError):
+                import_scenarios.import_scenarios(partial, self.repo, root=self.rec, env=env, out=io.StringIO())
+        self.assertEqual(uploads, [])
+        self.assertFalse(self.rec.exists())
+        # The CLI exits non-zero for a list file with errors.
+        bad = Path(self.tmp.name) / 'bad.json'; bad.write_text(json.dumps(broken))
+        with mock.patch.object(sys, 'stderr', io.StringIO()) as err:
+            self.assertEqual(import_scenarios.main([str(bad), str(self.repo)]), 1)
+        self.assertIn('import skenario gagal', err.getvalue())
+        # --run: a failing `playwright test --list` (exit 1) is refused even when it wrote JSON.
+        fake = Path(self.tmp.name) / 'fail_pw.py'
+        fake.write_text('import json, os, sys\n'
+                        'open(os.environ["PLAYWRIGHT_JSON_OUTPUT_NAME"], "w").write(json.dumps({"suites": [], "errors": [{"message": "SyntaxError"}]}))\n'
+                        'sys.exit(1)\n', encoding='utf-8')
+        with self.assertRaises(ValueError) as ctx:
+            import_scenarios.list_tests(self.repo, f'{sys.executable} {fake}')
+        self.assertIn('exit 1', str(ctx.exception))
+
+    def test_long_titles_are_cut_to_the_run_title_length_and_limits_warn(self):
+        long = 'x' * 600
+        data = {'suites': [{'title': 'a.spec.ts', 'specs': [{'title': long, 'file': 'a.spec.ts', 'line': 1, 'tests': [{}]}]}]}
+        err = io.StringIO()
+        got = import_scenarios.scenarios_from_list(data, self.repo, err)
+        self.assertEqual(got[0]['title'], f'a.spec.ts › {long}'[:200])
+        self.assertIn('dipotong ke 200', err.getvalue())
+        many = {'suites': [{'title': 'a.spec.ts', 'specs': [{'title': f't{i}', 'file': 'a.spec.ts', 'line': 1, 'tests': [{}]} for i in range(2005)]}]}
+        err = io.StringIO()
+        self.assertEqual(len(import_scenarios.scenarios_from_list(many, self.repo, err)), import_scenarios.MAX_SCENARIOS)
+        self.assertIn('2005 skenario ditemukan; hanya 2000 pertama', err.getvalue())
+
+    def test_runtime_step_titles_and_regex_literals(self):
+        src = (
+            "test('x', async ({ page }) => {\n"
+            "  await page.getByText(/[)}]+/).click();\n"
+            "  await page.getByText(/it's \\/ ok/i).click();\n"
+            "  const half = total / 2 / 1;\n"
+            "  for (const n of [1, 2]) await test.step('loop step ' + n, async () => {});\n"
+            "  await test.step(`dinamis ${n}`, async () => {});\n"
+            "  await test.step('Asli', async () => {});\n"
+            "});\n"
+            "test('y', async () => { await test.step('Milik y', async () => {}); });\n"
+        )
+        self.assertEqual(import_scenarios.planned_steps(src, 1), ['Asli'])
+        self.assertEqual(import_scenarios.planned_steps(src, 9), ['Milik y'])
+        for junk in ('test(', "test('x', () => { /[", 'test(`', "test('a', () => { const r = /'/; "):
+            import_scenarios.planned_steps(junk, 1)  # unbalanced / odd input: no crash
+
+    def test_run_mode_lists_tests_with_runner_and_config(self):
+        fake = Path(self.tmp.name) / 'fake_pw.py'
+        log = Path(self.tmp.name) / 'args.json'
+        listing = Path(self.tmp.name) / 'listing.json'; listing.write_text(json.dumps(list_report(self.repo / 'e2e')))
+        fake.write_text(
+            'import json, os, shutil, sys\n'
+            f'open({str(log)!r}, "w").write(json.dumps({{"args": sys.argv[1:], "cwd": os.getcwd()}}))\n'
+            f'shutil.copyfile({str(listing)!r}, os.environ["PLAYWRIGHT_JSON_OUTPUT_NAME"])\n',
+            encoding='utf-8')
+        data = import_scenarios.list_tests(self.repo, f'{sys.executable} {fake}', ['-c', 'pw.config.ts'])
+        self.assertEqual(len(data['suites']), 3)
+        called = json.loads(log.read_text())
+        self.assertEqual(called['args'], ['test', '--list', '--reporter=json', '-c', 'pw.config.ts'])
+        self.assertEqual(Path(called['cwd']).resolve(), self.repo.resolve())
+        with self.assertRaises(ValueError):
+            import_scenarios.list_tests(self.repo, f'{sys.executable} -c "print(1)"')
+
+
+FAKE_PLAYWRIGHT = '''import json, os, sys
+args = sys.argv[1:]
+with open(os.environ["FAKE_LOG"], "a") as f: f.write(json.dumps(args) + "\\n")
+if "--list" in args:
+    if os.environ.get("FAKE_LIST_FAIL"): sys.exit(1)
+    if os.environ.get("FAKE_LIST_BROKEN"):  # spec with a syntax error: JSON is written, no suites, errors, exit 1
+        open(os.environ["PLAYWRIGHT_JSON_OUTPUT_NAME"], "w").write(json.dumps({"suites": [], "errors": [{"message": "SyntaxError: Unexpected token"}]}))
+        sys.exit(1)
+    open(os.environ["PLAYWRIGHT_JSON_OUTPUT_NAME"], "w").write(os.environ["FAKE_LIST"])
+    sys.exit(0)
+open(os.environ["PLAYWRIGHT_JSON_OUTPUT_NAME"], "w").write(json.dumps({"suites": []}))
+sys.exit(int(os.environ.get("FAKE_TEST_EXIT", "0")))
+'''
+
+
+class RunnerImportTest(unittest.TestCase):
+    """run_playwright_replay.mjs imports the catalog (all tests, config/project args only) before running tests."""
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        d = Path(self.tmp.name)
+        build_kit.build_zip(d / 'kit.zip')
+        with zipfile.ZipFile(d / 'kit.zip') as zf: zf.extractall(d / 'kit')
+        self.skill = d / 'kit' / 'skills' / 'replay'
+        self.repo = d / 'shop'; (self.repo / 'e2e').mkdir(parents=True)
+        (self.repo / 'e2e' / 'login.spec.ts').write_text(SPEC_SOURCE, encoding='utf-8')
+        (d / 'fake_pw.py').write_text(FAKE_PLAYWRIGHT, encoding='utf-8')
+        self.log = d / 'log.jsonl'
+
+    def run_runner(self, *args, **env):
+        full_env = {k: v for k, v in os.environ.items() if k not in ('REPLAY_URL', 'REPLAY_API_KEY')}
+        full_env.update({'FAKE_LOG': str(self.log), 'FAKE_LIST': json.dumps(list_report(self.repo / 'e2e')), **env})
+        res = subprocess.run(['node', str(self.skill / 'scripts' / 'run_playwright_replay.mjs'), '--runner', f'{sys.executable} {Path(self.tmp.name) / "fake_pw.py"}',
+                              '--project-root', str(self.repo), *args], cwd=self.repo, capture_output=True, text=True, env=full_env, timeout=120)
+        calls = [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+        return res, calls
+
+    def catalog(self):
+        pid = collect.hashlib.sha256(str(self.repo.resolve()).encode()).hexdigest()[:16]
+        p = self.skill / 'recordings' / pid / 'catalog.json'
+        return json.loads(p.read_text()) if p.exists() else None
+
+    def test_imports_all_tests_before_running_and_keeps_only_config_args(self):
+        res, calls = self.run_runner('--', 'e2e/login.spec.ts', '--grep', 'Login', '-c', 'pw.config.ts', '--project=chromium')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(calls[0], ['test', '--list', '--reporter=json', '-c', 'pw.config.ts', '--project=chromium'])
+        self.assertEqual(calls[1][0], 'test'); self.assertIn('e2e/login.spec.ts', calls[1]); self.assertIn('--grep', calls[1])
+        self.assertEqual(len(self.catalog()['scenarios']), 3)
+
+    def test_no_import_flag_and_failed_listing_never_block_the_run(self):
+        res, calls = self.run_runner('--no-import', '--', 'e2e/login.spec.ts')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertEqual(len(calls), 1); self.assertNotIn('--list', calls[0]); self.assertIsNone(self.catalog())
+        self.log.unlink()
+        res, calls = self.run_runner('--', 'e2e/login.spec.ts', FAKE_LIST_FAIL='1', FAKE_TEST_EXIT='3')
+        self.assertEqual(res.returncode, 3)
+        self.assertEqual(len(calls), 2)
+        self.assertIn('import skenario dilewati', res.stderr)
+
+    def test_broken_listing_keeps_the_existing_catalog(self):
+        self.run_runner('--', 'e2e/login.spec.ts')
+        self.assertEqual(len(self.catalog()['scenarios']), 3)
+        res, calls = self.run_runner('--', 'e2e/login.spec.ts', FAKE_LIST_BROKEN='1')
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('katalog tidak diubah', res.stderr)
+        self.assertEqual(len(self.catalog()['scenarios']), 3)

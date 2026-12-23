@@ -4,8 +4,8 @@ import type { Project, RunSummary } from './types';
 import { useDebounced } from './useDebounced.ts';
 
 type Hasil = 'passed' | 'failed' | 'flaky' | 'skipped';
-interface Row { id: string; runId: string; name: string; file: string; hasil: Hasil; langkah: string[]; ekspektasi: string[]; bukti: string | null; hasSkema: boolean }
-interface ReportData { summary: { total: number; passed: number; failed: number; flaky: number; skipped: number; rate: number }; scenarios: Row[] }
+interface Row { id: string; runId: string; name: string; file: string; hasil: Hasil; langkah: string[]; ekspektasi: string[]; bukti: string | null; hasSkema: boolean; notRun?: boolean }
+interface ReportData { summary: { total: number; passed: number; failed: number; flaky: number; skipped: number; judged?: number; rate: number }; scenarios: Row[] }
 
 // UI shows 3 statuses; flaky counts as failed.
 type Status = 'passed' | 'failed' | 'skipped';
@@ -65,7 +65,7 @@ export default function Report({ project, onOpen, onLog }: { project: Project; o
 
   if (error) return <div className="ui-empty lib-state"><strong>Laporan belum dapat dimuat</strong><p>{error}</p></div>;
   if (!data) return <div className="lib-skeleton" aria-busy="true" aria-label="Memuat skema">{Array.from({ length: 5 }, (_, i) => <span key={i} className="ui-skeleton" />)}</div>;
-  if (!data.scenarios.length) return <div className="ui-empty lib-state"><span className="lib-empty-icon"><Icon name="folder" size={22} /></span><strong>Belum ada skenario</strong><p>Jalankan pengujian agar skema langkah tersusun di sini.</p></div>;
+  if (!data.scenarios.length) return <div className="ui-empty lib-state"><span className="lib-empty-icon"><Icon name="folder" size={22} /></span><strong>Belum ada skenario</strong><p>Jalankan pengujian atau import skenario agar skema langkah tersusun di sini.</p></div>;
 
   const m = data.summary;
   const toggle = (id: string) => setOpenIds(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -76,7 +76,7 @@ export default function Report({ project, onOpen, onLog }: { project: Project; o
   return (
     <section className="report" aria-label="Skema pengujian">
       <div className="lib-stats report-summary">
-        <button type="button" onClick={() => setFilter(null)}><span>Tingkat keberhasilan</span><strong>{m.rate.toFixed(1)}%</strong></button>
+        <button type="button" onClick={() => setFilter(null)}><span>Tingkat keberhasilan</span><strong>{(m.judged ?? m.passed + m.failed + m.flaky) ? `${m.rate.toFixed(1)}%` : '—'}</strong></button>
         <button type="button" onClick={() => setFilter(null)}><span>Total pengecekan</span><strong>{m.total}</strong></button>
         <button type="button" aria-pressed={filter === 'passed'} onClick={() => pick('passed')}><span>Berhasil</span><strong className="ok">{m.passed}</strong></button>
         <button type="button" aria-pressed={filter === 'failed'} onClick={() => pick('failed')}><span>Gagal</span><strong className={failed ? 'bad' : ''}>{failed}</strong></button>
@@ -101,7 +101,7 @@ export default function Report({ project, onOpen, onLog }: { project: Project; o
         <tbody>
           {!rows.length && <tr><td colSpan={5} className="hint">Tidak ada skenario yang cocok.</td></tr>}
           {rows.map(s => {
-            const run = project.runs.find(r => r.id === s.runId);
+            const run = s.runId ? project.runs.find(r => r.id === s.runId) : undefined;
             const expanded = openIds.has(s.id);
             const hasVideo = !!run?.video && !run.deleted;
             return (
@@ -129,9 +129,11 @@ export default function Report({ project, onOpen, onLog }: { project: Project; o
                   <tr className="report-detail-row">
                     <td colSpan={hasVideo ? 3 : 5}>
                       <div className="report-detail">
-                        {!s.hasSkema && <p className="hint">Skema belum tersedia — jalankan ulang pengujian dengan versi collect terbaru.</p>}
+                        {s.notRun
+                          ? <p className="hint">Belum pernah dijalankan.</p>
+                          : !s.hasSkema && <p className="hint">Skema belum tersedia — jalankan ulang pengujian dengan versi collect terbaru.</p>}
                         <div><h4>Langkah</h4>{s.langkah.length ? <ol>{s.langkah.map((x, i) => <li key={i}>{rich(x)}</li>)}</ol> : <p className="hint">—</p>}</div>
-                        <div><h4>Ekspektasi</h4>{s.ekspektasi.length ? <ol>{s.ekspektasi.map((x, i) => <li key={i}>{rich(x)}</li>)}</ol> : <p className="hint">—</p>}</div>
+                        {!s.notRun && <div><h4>Ekspektasi</h4>{s.ekspektasi.length ? <ol>{s.ekspektasi.map((x, i) => <li key={i}>{rich(x)}</li>)}</ol> : <p className="hint">—</p>}</div>}
                         {s.bukti && <div className="report-bukti"><h4>Bukti</h4><p>{s.bukti}</p></div>}
                       </div>
                     </td>

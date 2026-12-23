@@ -1,4 +1,5 @@
-import type { Hasil, ReportData, ReportSummary, ScenarioRow, SkemaInput } from './types.ts';
+import type { CatalogEntry, Hasil, ReportData, ReportSummary, ScenarioRow, SkemaInput } from './types.ts';
+import { RUN_TITLE_MAX } from './catalog.ts';
 
 const ORDER: Record<Hasil, number> = { failed: 0, flaky: 1, skipped: 2, passed: 3 };
 const SEP = ' › ';
@@ -20,22 +21,51 @@ export function summarize(rows: { hasil: Hasil }[]): ReportSummary {
     failed: n('failed'),
     flaky: n('flaky'),
     skipped,
+    judged: counted,
     rate: counted ? Math.round((passed / counted) * 1000) / 10 : 0,
   };
 }
 
-/** Group attempts by scenario title, keep the newest, mark flaky when an earlier attempt failed. */
-export function buildReport(projectId: string, projectName: string, inputs: SkemaInput[], now = new Date()): ReportData {
+/**
+ * Group attempts by scenario title, keep the newest, mark flaky when an earlier attempt failed.
+ * Catalog scenarios (Import skenario) without any attempt become "not run" rows (hasil 'skipped', no run);
+ * a run without skema steps falls back to the catalog's planned steps.
+ */
+export function buildReport(
+  projectId: string,
+  projectName: string,
+  inputs: SkemaInput[],
+  catalog: CatalogEntry[] = [],
+  now = new Date(),
+): ReportData {
   const groups = new Map<string, SkemaInput[]>();
   for (const r of inputs) groups.set(r.title, [...(groups.get(r.title) ?? []), r]);
+  // Catalog titles are cut to the length uploads keep; compare on that prefix so a long title matches its runs
+  // even where run titles were not cut (local collect.py runs in dev mode).
+  const key = (title: string) => title.slice(0, RUN_TITLE_MAX);
+  const planned = new Map(catalog.map((c) => [key(c.title), c]));
+  const ran = new Set([...groups.keys()].map(key));
   const rows: Omit<ScenarioRow, 'id'>[] = [];
+  const split = (title: string) => {
+    const parts = title.split(SEP);
+    return { name: parts[parts.length - 1], file: parts[0] };
+  };
   for (const [title, attempts] of groups) {
     attempts.sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
     const latest = attempts[0];
     let hasil = toHasil(latest.status);
     if (hasil === 'passed' && attempts.slice(1).some((a) => toHasil(a.status) === 'failed')) hasil = 'flaky';
-    const parts = title.split(SEP);
-    rows.push({ ...latest, hasil, name: parts[parts.length - 1], file: parts[0] });
+    const plan = planned.get(key(title));
+    const langkah = latest.langkah.length || !plan ? latest.langkah : plan.langkah;
+    rows.push({ ...latest, langkah, hasil, ...split(title) });
+  }
+  for (const c of catalog) {
+    if (ran.has(key(c.title))) continue;
+    rows.push({
+      runId: '', title: c.title, status: 'skipped', startedAt: null, duration: null,
+      langkah: c.langkah, ekspektasi: [], bukti: null, hasSkema: false,
+      hasil: 'skipped', notRun: true, ...split(c.title),
+    });
   }
   rows.sort((a, b) => ORDER[a.hasil] - ORDER[b.hasil] || a.name.localeCompare(b.name));
   const scenarios = rows.map((r, i) => ({ ...r, id: `ID-${String(i + 1).padStart(3, '0')}` }));
