@@ -77,7 +77,15 @@ async function record(browser: Browser, dir: string, viewport: { width: number; 
   const ctx = await browser.newContext({ viewport, recordVideo: { dir, size: video } });
   await ctx.route(SITE + '**', r => r.fulfill({ contentType: 'text/html', body: r.request().url().endsWith('/next')
     ? '<!doctype html><title>Berikutnya</title><body style="background:#fff;font:20px sans-serif"><p>Halaman berikutnya</p><script>window.hits=sessionStorage.hits</script>' : HTML }));
-  await ctx.tracing.start({ screenshots: true, snapshots: true });
+  // With trace:'on' (REPLAY_RECORD=1) the runner already traces every context: replace that trace with ours.
+  // (after saving ours it is restarted, so the runner can stop it when the context closes).
+  let replaced = false;
+  await ctx.tracing.start({ screenshots: true, snapshots: true }).catch(async (e: Error) => {
+    if (!/already started/i.test(e.message)) throw e;
+    replaced = true;
+    await ctx.tracing.stop();
+    await ctx.tracing.start({ screenshots: true, snapshots: true });
+  });
   const page = await ctx.newPage();
   await page.goto(SITE);
   await page.waitForTimeout(800);
@@ -106,6 +114,7 @@ async function record(browser: Browser, dir: string, viewport: { width: number; 
   const hits = JSON.parse(await page.evaluate(() => sessionStorage.hits || '{}')) as Record<string, number>;
   const trace = path.join(dir, 'trace.zip');
   await ctx.tracing.stop({ path: trace });
+  if (replaced) await ctx.tracing.start({ screenshots: true, snapshots: true });
   const vid = page.video()!;
   await ctx.close();
   return { trace, video: await vid.path(), hits };
@@ -280,6 +289,8 @@ const fmt = (r: StepMeasure) => `${r.id.padEnd(6)} ${r.kind.padEnd(30)} win=[${r
 
 test.describe('sorotan video: presisi', () => {
   test.setTimeout(300_000);
+  // Frame-timing measurement: on a busy machine a frame can land one slot late (about 1 in 4 runs with REPLAY_RECORD=1).
+  test.describe.configure({ retries: 1 });
 
   for (const [name, viewport, video] of [
     ['viewport = ukuran video', { width: 1280, height: 720 }, { width: 1280, height: 720 }],
