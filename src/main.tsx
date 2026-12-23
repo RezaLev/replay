@@ -394,6 +394,7 @@ function App() {
             onDemo={showDemo}
             onGuide={() => navigate({ view: 'guide' })}
             onAddFolder={() => setFolderModal({ action: 'create' })}
+            onShare={(p) => setFolderModal({ action: 'share', project: p })}
             onNotify={showToast}
             tab={route.tab}
             folderId={route.folderId}
@@ -438,7 +439,7 @@ function App() {
         )}
       </div>
     </div>
-    {folderModal && <FolderDialog key={`${folderModal.action}-${folderModal.project?.id || 'new'}`} target={folderModal} projects={projects} onClose={() => setFolderModal(null)} onDone={onFolderDone} onNotify={showToast} />}
+    {folderModal && <FolderDialog key={`${folderModal.action}-${folderModal.project?.id || 'new'}`} target={folderModal} projects={projects} onClose={() => setFolderModal(null)} onDone={onFolderDone} onNotify={showToast} onChanged={refreshProjects} />}
     {playerManage && (
       <ManageDialog
         key={`${playerManage.project.id}-${playerManage.run.id}-${playerManage.action}`}

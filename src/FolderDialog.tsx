@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Icon } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
 import ShareUsersBox from './ShareUsersBox.tsx';
+import PublicLinkBox from './PublicLinkBox.tsx';
 import type { FolderModalTarget, Project } from './types';
 
 interface FolderActionResponse {
@@ -16,9 +17,11 @@ interface FolderDialogProps {
   onClose: () => void;
   onDone: (action: FolderModalTarget['action'], data: FolderActionResponse, project?: Project) => Promise<void>;
   onNotify?: (text: string, tone?: 'ok' | 'error') => void;
+  /** Reload folders after a share change (public link on/off). */
+  onChanged?: () => Promise<void> | void;
 }
 
-export default function FolderDialog({ target, projects, onClose, onDone, onNotify }: FolderDialogProps) {
+export default function FolderDialog({ target, projects, onClose, onDone, onNotify, onChanged }: FolderDialogProps) {
   const { action, project } = target;
   const others = projects.filter((p) => p.id !== project?.id && p.access !== 'shared' && p.access !== 'admin');
   const runCount = project?.runs?.length || 0;
@@ -84,6 +87,7 @@ export default function FolderDialog({ target, projects, onClose, onDone, onNoti
         {action === 'rename' && <label className="ui-field"><span>Nama folder</span><input className="ui-input" autoFocus value={name} maxLength={100} required onChange={(e) => setName(e.target.value)} /></label>}
         {action === 'share' && project && (
           <>
+            {project.access !== 'shared' && project.access !== 'admin' && <PublicLinkBox project={projects.find((p) => p.id === project.id) || project} onChanged={() => onChanged?.()} onNotify={onNotify} />}
             <p className="ui-dialog-text">Pengguna yang diberi akses dapat membuka seluruh rekaman dan laporan di folder ini dalam mode baca-saja.</p>
             <ShareUsersBox projectId={project.id} onNotify={onNotify} />
           </>

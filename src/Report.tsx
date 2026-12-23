@@ -17,7 +17,7 @@ const FORMATS = [['pdf', 'PDF'], ['xlsx', 'Excel'], ['csv', 'CSV'], ['md', 'Mark
 // "**x**" -> <strong>x</strong>
 const rich = (text: string) => text.split(/(\*\*[^*]+\*\*)/g).map((part, i) => (part.startsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : part));
 
-export function ExportMenu({ projectId }: { projectId: string }) {
+export function ExportMenu({ projectId, href }: { projectId: string; href?: (format: string) => string }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -37,7 +37,7 @@ export function ExportMenu({ projectId }: { projectId: string }) {
       {open && (
         <div className="record-dropdown ui-menu export-menu" role="menu">
           {FORMATS.map(([fmt, label]) => (
-            <a key={fmt} role="menuitem" href={`/api/replay/export?projectId=${projectId}&format=${fmt}`} download onClick={() => setOpen(false)}>{label}<small>.{fmt}</small></a>
+            <a key={fmt} role="menuitem" href={href ? href(fmt) : `/api/replay/export?projectId=${projectId}&format=${fmt}`} download onClick={() => setOpen(false)}>{label}<small>.{fmt}</small></a>
           ))}
         </div>
       )}
@@ -45,7 +45,7 @@ export function ExportMenu({ projectId }: { projectId: string }) {
   );
 }
 
-export default function Report({ project, onOpen }: { project: Project; onOpen: (project: Project, run: RunSummary) => void }) {
+export default function Report({ project, onOpen, reportUrl }: { project: Project; onOpen: (project: Project, run: RunSummary) => void; /** Override for read-only public viewers; defaults to the authenticated report API. */ reportUrl?: string }) {
   const [data, setData] = useState<ReportData | null>(null);
   const [error, setError] = useState('');
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
@@ -56,12 +56,12 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
   useEffect(() => {
     let live = true;
     setData(null); setError(''); setOpenIds(new Set()); setFilter(null); setQuery('');
-    fetch(`/api/replay/report?projectId=${project.id}`)
+    fetch(reportUrl || `/api/replay/report?projectId=${project.id}`)
       .then(async r => { const d = await r.json(); if (!r.ok) throw Error(d.error || 'Laporan belum dapat dimuat.'); return d as ReportData; })
       .then(d => live && setData(d))
       .catch(e => live && setError(e instanceof Error ? e.message : 'Laporan belum dapat dimuat.'));
     return () => { live = false; };
-  }, [project.id, project.runs]);
+  }, [project.id, project.runs, reportUrl]);
 
   if (error) return <div className="ui-empty lib-state"><strong>Laporan belum dapat dimuat</strong><p>{error}</p></div>;
   if (!data) return <div className="lib-skeleton" aria-busy="true" aria-label="Memuat skema">{Array.from({ length: 5 }, (_, i) => <span key={i} className="ui-skeleton" />)}</div>;

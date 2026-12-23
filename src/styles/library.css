@@ -314,3 +314,16 @@ select.ui-input { appearance: auto; }
 .report-tools .lib-search { flex: 0 1 360px; }
 .report-table { margin-top: 16px; }
 .lib-stats strong { font-weight: 700; }
+
+/* ---------- folder sharing: status pill + public link box ---------- */
+.lib-share { gap: 8px; }
+.share-pill { margin-left: 8px; font-weight: 500; vertical-align: middle; }
+.public-link { display: flex; flex-direction: column; gap: 14px; padding: 16px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: color-mix(in oklch, var(--canvas) 50%, white); }
+.public-link-head { display: flex; gap: 12px; align-items: flex-start; }
+.public-link-head > div { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.public-link-head small { color: var(--muted-foreground); font-size: 13px; }
+.public-link-icon { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--primary-soft); color: var(--primary); }
+.public-link-url { display: grid; grid-template-columns: 1fr auto; gap: 8px; }
+.public-link-url small { grid-column: 1 / -1; color: var(--muted-foreground); font-size: 12px; }
+.public-link-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.public-link-actions .ui-field { flex: 1 1 140px; margin: 0; }
