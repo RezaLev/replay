@@ -22,6 +22,8 @@ import type {
   WorkerEnv,
 } from '../workers/env.d.ts';
 import { buildMigrationPlan } from '../scripts/migrate-to-r2.ts';
+import { groupBatches, type RunBatch } from '../shared/batch.ts';
+import { INIT_SWEEP_BATCH, MAX_VIDEO_BYTES, PENDING_SWEEP_GRACE_MS, sweepExpiredUploads } from '../workers/lib/storage.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -289,7 +291,8 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     assert.equal(typeof initJson, 'object');
     assert.ok(initJson.uploadUrl.startsWith('https://app.example.workers.dev/api/replay/upload/'));
 
-    const payload = new TextEncoder().encode('0123456789WEBM');
+    // Starts with the WebM (EBML) magic: commit checks it.
+    const payload = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, ...new TextEncoder().encode('456789WEBM')]);
     const putRes = await appWorker.fetch(
       new Request(initJson.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'video/webm' }, body: payload }),
       env,
@@ -414,7 +417,7 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
       env,
     );
     assert.equal(shareVid.status, 206);
-    assert.equal(await shareVid.text(), '0123');
+    assert.deepEqual([...new Uint8Array(await shareVid.arrayBuffer())], [0x1a, 0x45, 0xdf, 0xa3]);
 
     // replay-app serves the same share routes itself (one domain), keeping the share headers.
     const appShareHtml = await appWorker.fetch(new Request(`https://app.example.workers.dev/s/${token}`), env);
@@ -539,9 +542,9 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     assert.deepEqual(mcpNote, { ok: true, guideNotes: { 0: 'Tombol ada di kanan atas.', 1: 'Pakai email kantor.' } });
     const mcpRec = await mcpCall(32, 'get_recording', { projectId: initJson.projectId, runId: initJson.runId, includeEvents: false });
     assert.deepEqual(mcpRec.panduan.slice(0, 3), [
-      { index: 0, text: 'Klik tombol Masuk', note: 'Tombol ada di kanan atas.' },
-      { index: 1, text: 'Isi kolom email', note: 'Pakai email kantor.' },
-      { index: 2, text: 'Gambar WebP' },
+      { index: 0, text: 'Klik tombol Masuk', image: true, note: 'Tombol ada di kanan atas.' },
+      { index: 1, text: 'Isi kolom email', image: false, note: 'Pakai email kantor.' },
+      { index: 2, text: 'Gambar WebP', image: true },
     ]);
     assert.equal((await guideNote(0, '')).status, 200);
 
@@ -608,7 +611,8 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     assert.equal(signedUrl.hostname, 'acct123456.r2.cloudflarestorage.com');
     assert.equal(signedUrl.pathname, `/replay-recordings/recordings/${signedJson.projectId}/${signedJson.runId}/video.webm`);
     assert.equal(signedUrl.searchParams.get('X-Amz-Algorithm'), 'AWS4-HMAC-SHA256');
-    assert.equal(signedUrl.searchParams.get('X-Amz-SignedHeaders'), 'host');
+    // Content-Type is always signed; no videoBytes was sent, so Content-Length is not.
+    assert.equal(signedUrl.searchParams.get('X-Amz-SignedHeaders'), 'content-type;host');
     assert.match(signedUrl.searchParams.get('X-Amz-Signature') || '', /^[a-f0-9]{64}$/);
 
     // 7. Free-tier storage cap guard (507 when stored bytes >= R2_MAX_BYTES)
@@ -931,6 +935,1002 @@ test('Resend mailer posts to the Resend API and surfaces failures', async () => 
   const { env } = await setupEnv({ RESEND_API_KEY: 're_x' });
   assert.ok(withMailerFromEnv(env).MAILER);
   assert.equal(withMailerFromEnv({ ...env, RESEND_API_KEY: undefined }).MAILER, undefined);
+});
+
+test('run history (Riwayat pengujian): same title in one folder, newest first, access-checked', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const now = new Date().toISOString();
+    const session = (userId: string, email: string, role = 'user') => {
+      sqlite
+        .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', ?, 'active', ?)")
+        .run(userId, email, role, now);
+      const token = `tok-${userId}`;
+      sqlite
+        .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+        .run(createHash('sha256').update(token).digest('hex'), userId, Date.now() + 3600_000);
+      return `replay_session=${token}`;
+    };
+    const owner = session('u-owner', 'owner@example.com');
+    const folderGuest = session('u-folder', 'folder@example.com');
+    const recGuest = session('u-rec', 'rec@example.com');
+    const stranger = session('u-none', 'none@example.com');
+    const admin = session('u-admin', 'admin@example.com', 'admin');
+
+    const P1 = 'a'.repeat(16);
+    const P2 = 'b'.repeat(16);
+    for (const p of [P1, P2]) {
+      sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, ?, '', 'u-owner', ?)").run(p, `Folder ${p[0]}`, now);
+    }
+    const rid = (n: number) => String(n).padStart(20, '0');
+    const addRun = (p: string, id: string, title: string, status: string, startedAt: string | null, deleted = false) =>
+      sqlite
+        .prepare('INSERT INTO runs (project_id, id, title, status, started_at, duration, deleted_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(p, id, title, status, startedAt, 4200, deleted ? now : null, startedAt || now);
+    const T = 'login.spec.ts › Login berhasil';
+    addRun(P1, rid(1), T, 'passed', '2026-12-20T01:00:00.000Z');
+    addRun(P1, rid(2), T, 'failed', '2026-12-21T01:00:00.000Z');
+    addRun(P1, rid(3), T, 'passed', '2026-12-22T01:00:00.000Z');
+    addRun(P1, rid(4), T, 'passed', '2026-12-23T01:00:00.000Z', true); // deleted
+    addRun(P1, rid(5), 'Skenario lain', 'failed', '2026-12-23T02:00:00.000Z');
+    addRun(P2, rid(6), T, 'failed', '2026-12-23T03:00:00.000Z'); // same title, other folder
+    sqlite
+      .prepare("INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES ('s1', 'folder', ?, '', 'u-folder', 'u-owner', ?)")
+      .run(P1, now);
+    sqlite
+      .prepare("INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES ('s2', 'recording', ?, ?, 'u-rec', 'u-owner', ?)")
+      .run(P1, rid(2), now);
+
+    const history = async (cookie: string, projectId: string, runId: string) => {
+      const res = await appWorker.fetch(
+        new Request(`https://app.example.workers.dev/api/replay/history?projectId=${projectId}&runId=${runId}`, { headers: { Cookie: cookie } }),
+        env,
+      );
+      return { status: res.status, body: (await res.json()) as Record<string, unknown> & { attempts?: { runId: string; current: boolean }[] } };
+    };
+
+    const full = await history(owner, P1, rid(2));
+    assert.equal(full.status, 200);
+    assert.deepEqual(
+      { title: full.body.title, total: full.body.total, passed: full.body.passed, failed: full.body.failed },
+      { title: T, total: 3, passed: 2, failed: 1 },
+    );
+    assert.deepEqual(full.body.attempts, [
+      { runId: rid(3), status: 'passed', startedAt: '2026-12-22T01:00:00.000Z', duration: 4200, current: false },
+      { runId: rid(2), status: 'failed', startedAt: '2026-12-21T01:00:00.000Z', duration: 4200, current: true },
+      { runId: rid(1), status: 'passed', startedAt: '2026-12-20T01:00:00.000Z', duration: 4200, current: false },
+    ]);
+
+    // Other folder: only its own attempt.
+    const other = await history(owner, P2, rid(6));
+    assert.equal(other.body.total, 1);
+    assert.deepEqual(other.body.attempts?.map((a) => a.runId), [rid(6)]);
+
+    // Folder share and admin see the whole folder history.
+    assert.equal((await history(folderGuest, P1, rid(1))).body.total, 3);
+    assert.equal((await history(admin, P1, rid(1))).body.total, 3);
+
+    // A recording-only share sees just the attempts shared with them; other runs stay hidden.
+    const rec = await history(recGuest, P1, rid(2));
+    assert.equal(rec.status, 200);
+    assert.equal(rec.body.total, 1);
+    assert.deepEqual(rec.body.attempts?.map((a) => a.runId), [rid(2)]);
+    assert.equal((await history(recGuest, P1, rid(3))).status, 403);
+
+    // No access at all, deleted current run for non-owners, bad ids, no login.
+    assert.equal((await history(stranger, P1, rid(2))).status, 403);
+    assert.equal((await history(folderGuest, P1, rid(4))).status, 404);
+    assert.equal((await history(owner, P1, 'nope')).status, 400);
+    const anon = await appWorker.fetch(new Request(`https://app.example.workers.dev/api/replay/history?projectId=${P1}&runId=${rid(2)}`), env);
+    assert.equal(anon.status, 401);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('batches: batchId/batchLabel travel init → commit (HTTP + MCP), are validated, and group per folder with access', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const now = new Date().toISOString();
+    const base = 'https://app.example.workers.dev';
+    const session = (userId: string, email: string) => {
+      sqlite
+        .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', 'user', 'active', ?)")
+        .run(userId, email, now);
+      const token = `tok-${userId}`;
+      sqlite
+        .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+        .run(createHash('sha256').update(token).digest('hex'), userId, Date.now() + 3600_000);
+      return `replay_session=${token}`;
+    };
+    const owner = session('u-owner', 'owner@example.com');
+    const recGuest = session('u-rec', 'rec@example.com');
+    const key = ((await (
+      await appWorker.fetch(
+        new Request(`${base}/api/auth/keys`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: owner },
+          body: JSON.stringify({ name: 'ci', scopes: ['read', 'write'] }),
+        }),
+        env,
+      )
+    ).json()) as { key: string }).key;
+    const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+    const httpInit = (body: Record<string, unknown>) =>
+      appWorker.fetch(new Request(`${base}/api/replay/upload/init`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), env);
+    const mcp = async (name: string, args: Record<string, unknown>) => {
+      const res = await appWorker.fetch(
+        new Request(`${base}/mcp`, {
+          method: 'POST',
+          headers: auth,
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+        }),
+        env,
+      );
+      const result = ((await res.json()) as { result: { content: { text: string }[]; isError?: boolean } }).result;
+      return { isError: Boolean(result.isError), text: result.content[0].text };
+    };
+    const commit = async (uploadToken: string) => {
+      const res = await appWorker.fetch(
+        new Request(`${base}/api/replay/upload/commit`, { method: 'POST', headers: auth, body: JSON.stringify({ uploadToken, events: [] }) }),
+        env,
+      );
+      assert.equal(res.status, 200);
+      return (await res.json()) as { projectId: string; runId: string };
+    };
+    const folder = { projectName: 'web', projectPath: '/work/web', hasVideo: false };
+    const upload = async (title: string, status: string, startedAt: string, batch: Record<string, string> = {}) => {
+      const init = await httpInit({ ...folder, title, status, startedAt, ...batch });
+      assert.equal(init.status, 200);
+      return commit(((await init.json()) as { uploadToken: string }).uploadToken);
+    };
+
+    // HTTP init → commit carries the batch; an old-style upload (no batch) still works.
+    const a1 = await upload('a.spec.ts › satu', 'passed', '2026-12-23T01:00:00.000Z', { batchId: 'gh-42-1', batchLabel: 'Regresi pagi' });
+    const a2 = await upload('a.spec.ts › dua', 'failed', '2026-12-23T01:00:05.000Z', { batchId: 'gh-42-1', batchLabel: 'Regresi pagi' });
+    const old = await upload('a.spec.ts › lama', 'passed', '2026-12-22T01:00:00.000Z');
+    const row = (runId: string) =>
+      sqlite.prepare('SELECT batch_id, batch_label FROM runs WHERE id = ?').get(runId) as { batch_id: string | null; batch_label: string | null };
+    assert.deepEqual({ ...row(a1.runId) }, { batch_id: 'gh-42-1', batch_label: 'Regresi pagi' });
+    assert.deepEqual({ ...row(old.runId) }, { batch_id: null, batch_label: null });
+    const runJson = JSON.parse(await (await env.BUCKET.get(`recordings/${a2.projectId}/${a2.runId}/run.json`))!.text()) as Record<string, unknown>;
+    assert.equal(runJson.batchId, 'gh-42-1');
+    assert.equal(runJson.batchLabel, 'Regresi pagi');
+
+    // MCP request_upload advertises and accepts the batch fields.
+    const tools = await appWorker.fetch(
+      new Request(`${base}/mcp`, { method: 'POST', headers: auth, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }),
+      env,
+    );
+    const toolList = ((await tools.json()) as { result: { tools: { name: string; inputSchema: { properties: Record<string, unknown> } }[] } }).result.tools;
+    const props = toolList.find((t) => t.name === 'request_upload')!.inputSchema.properties;
+    assert.ok(props.batchId && props.batchLabel);
+    const viaMcp = await mcp('request_upload', { ...folder, title: 'b.spec.ts › mcp', status: 'passed', startedAt: '2026-12-23T05:00:00.000Z', batchId: 'b-2', batchLabel: '  Sore  ' });
+    assert.equal(viaMcp.isError, false);
+    const b1 = await commit((JSON.parse(viaMcp.text) as { uploadToken: string }).uploadToken);
+    assert.deepEqual({ ...row(b1.runId) }, { batch_id: 'b-2', batch_label: 'Sore' });
+
+    // Invalid batchId: bad characters, too long, wrong type — rejected before anything is stored.
+    const pendingBefore = (sqlite.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get() as { n: number }).n;
+    for (const batchId of ['bad id!', 'x'.repeat(65), 'a/b', 42]) {
+      const res = await httpInit({ ...folder, title: 'x', batchId });
+      assert.equal(res.status, 400, String(batchId));
+      assert.match(((await res.json()) as { error: string }).error, /batchId/);
+    }
+    assert.equal((await mcp('request_upload', { ...folder, title: 'x', batchId: 'no spaces' })).isError, true);
+    assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get() as { n: number }).n, pendingBefore);
+
+    // Library payload exposes the fields; grouping: newest batch first, "Tanpa batch" last, counts per batch.
+    const projects = async (cookie: string) =>
+      (await (await appWorker.fetch(new Request(`${base}/api/replay/projects`, { headers: { Cookie: cookie } }), env)).json()) as {
+        id: string;
+        runs: { id: string; title: string; status: string; startedAt?: string; duration?: number; batchId?: string; batchLabel?: string }[];
+      }[];
+    const web = (await projects(owner)).find((p) => p.id === a1.projectId)!;
+    assert.equal(web.runs.find((r) => r.id === a1.runId)?.batchLabel, 'Regresi pagi');
+    assert.equal(web.runs.find((r) => r.id === old.runId)?.batchId, undefined);
+    const summary = (bs: RunBatch[]) => bs.map((b) => [b.batchId, b.label, b.startedAt, b.total, b.passed, b.failed, b.runs.map((r) => r.runId)]);
+    assert.deepEqual(summary(groupBatches(web.runs)), [
+      ['b-2', 'Sore', '2026-12-23T05:00:00.000Z', 1, 1, 0, [b1.runId]],
+      ['gh-42-1', 'Regresi pagi', '2026-12-23T01:00:00.000Z', 2, 1, 1, [a1.runId, a2.runId]],
+      [null, null, '2026-12-22T01:00:00.000Z', 1, 1, 0, [old.runId]],
+    ]);
+
+    // Recording-only share: the payload (and so the Batch tab) only holds the runs shared with them.
+    sqlite
+      .prepare("INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES ('s1', 'recording', ?, ?, 'u-rec', 'u-owner', ?)")
+      .run(a2.projectId, a2.runId, now);
+    const guestWeb = (await projects(recGuest)).find((p) => p.id === a1.projectId)!;
+    assert.deepEqual(summary(groupBatches(guestWeb.runs)), [['gh-42-1', 'Regresi pagi', '2026-12-23T01:00:05.000Z', 1, 0, 1, [a2.runId]]]);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('sharing with an unregistered email invites them (pending account + share + email), respecting registration rules', async () => {
+  const mails: { to: string; subject: string; text: string }[] = [];
+  let failMail = false;
+  const { sqlite, env } = await setupEnv({
+    APP_NAME: 'Acme QA',
+    SHARE_PUBLIC_URL: 'https://app.example.workers.dev',
+    MAILER: {
+      async send(m) {
+        if (failMail) throw new Error('Email gagal dikirim.');
+        mails.push(m);
+      },
+    },
+  });
+  const base = 'https://app.example.workers.dev';
+  try {
+    const now = new Date().toISOString();
+    const session = (userId: string, email: string, role = 'user', status = 'active') => {
+      sqlite
+        .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', ?, ?, ?)")
+        .run(userId, email, role, status, now);
+      const token = `tok-${userId}`;
+      sqlite
+        .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+        .run(createHash('sha256').update(token).digest('hex'), userId, Date.now() + 3600_000);
+      return `replay_session=${token}`;
+    };
+    const owner = session('u-owner', 'owner@acme.test');
+    const admin = session('u-admin', 'admin@acme.test', 'admin');
+    const P = 'c'.repeat(16);
+    const PA = 'd'.repeat(16);
+    const RUN = '1'.repeat(20);
+    sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, 'Checkout QA', '', 'u-owner', ?)").run(P, now);
+    sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, 'Admin folder', '', 'u-admin', ?)").run(PA, now);
+    sqlite
+      .prepare("INSERT INTO runs (project_id, id, title, status, started_at, duration, created_at) VALUES (?, ?, 'Bayar dengan kartu', 'passed', ?, 1000, ?)")
+      .run(P, RUN, now, now);
+    const setMode = (v: string) =>
+      sqlite.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('registration_mode', ?, 'x') ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(v);
+    const call = (path: string, init: RequestInit = {}, cookie = '', e: WorkerEnv = env) =>
+      appWorker.fetch(
+        new Request(`${base}${path}`, {
+          ...init,
+          headers: { 'Content-Type': 'application/json', Origin: base, ...(cookie ? { Cookie: cookie } : {}), ...(init.headers || {}) },
+        }),
+        e,
+      );
+    const share = async (cookie: string, body: Record<string, unknown>, e: WorkerEnv = env) => {
+      const res = await call('/api/replay/shares', { method: 'POST', body: JSON.stringify(body) }, cookie, e);
+      return { status: res.status, body: (await res.json()) as { error?: string; invited?: boolean; item?: { id: string; email: string; status: string } } };
+    };
+    const list = async (cookie: string, projectId: string, runId = '') => {
+      const res = await call(`/api/replay/shares?projectId=${projectId}${runId ? `&runId=${runId}` : ''}`, {}, cookie);
+      return ((await res.json()) as { items: { email: string; status: string }[] }).items;
+    };
+    const userCount = (email: string) => Number((sqlite.prepare('SELECT COUNT(*) AS n FROM users WHERE email = ?').get(email) as { n: number }).n);
+    const shareCount = () => Number((sqlite.prepare('SELECT COUNT(*) AS n FROM user_shares').get() as { n: number }).n);
+    const linkToken = (text: string) => decodeURIComponent(/token=([^\s&]+)/.exec(text)![1]);
+
+    // Public registration: the owner invites a brand-new email.
+    setMode('public');
+    const added = await share(owner, { projectId: P, email: ' New.Person@Else.test ' });
+    assert.equal(added.status, 200);
+    assert.equal(added.body.invited, true);
+    assert.equal(added.body.item?.status, 'pending');
+    assert.equal(added.body.item?.email, 'new.person@else.test');
+    const newUser = sqlite.prepare("SELECT id, role, status FROM users WHERE email = 'new.person@else.test'").get() as { id: string; role: string; status: string };
+    assert.deepEqual({ role: newUser.role, status: newUser.status }, { role: 'user', status: 'pending' });
+    assert.equal(mails.length, 1);
+    assert.equal(mails[0].to, 'new.person@else.test');
+    assert.equal(mails[0].subject, 'owner@acme.test membagikan folder "Checkout QA" di Acme QA');
+    assert.match(mails[0].text, /owner@acme\.test membagikan folder "Checkout QA" kepada Anda/);
+    assert.match(mails[0].text, /https:\/\/app\.example\.workers\.dev\/login\?mode=invite&token=/);
+    assert.deepEqual((await list(owner, P)).map((i) => [i.email, i.status]), [['new.person@else.test', 'pending']]);
+    // Sharing again with the same pending person changes nothing and sends nothing.
+    const again = await share(owner, { projectId: P, email: 'new.person@else.test' });
+    assert.equal(again.body.invited, false);
+    assert.equal(again.body.item?.id, added.body.item?.id);
+    assert.equal(mails.length, 1);
+
+    // An invalid email is refused.
+    assert.equal((await share(owner, { projectId: P, email: 'not-an-email' })).status, 400);
+
+    // Private registration: a non-admin owner may not create accounts…
+    setMode('private');
+    const denied = await share(owner, { projectId: P, email: 'stranger@else.test' });
+    assert.equal(denied.status, 403);
+    assert.match(denied.body.error || '', /undangan administrator/);
+    assert.equal(userCount('stranger@else.test'), 0);
+    // …but an admin owner may.
+    const byAdmin = await share(admin, { projectId: PA, email: 'stranger@else.test' });
+    assert.equal(byAdmin.status, 200);
+    assert.equal(byAdmin.body.invited, true);
+    assert.match(mails.at(-1)!.text, /admin@acme\.test membagikan folder "Admin folder"/);
+
+    // An already-pending person (invited elsewhere) gets the share and a fresh invite naming this resource.
+    const sharesBefore = shareCount();
+    const toPending = await share(owner, { projectId: P, runId: RUN, email: 'stranger@else.test' });
+    assert.equal(toPending.status, 200);
+    assert.equal(toPending.body.invited, true);
+    assert.equal(shareCount(), sharesBefore + 1);
+    assert.equal(userCount('stranger@else.test'), 1);
+    assert.match(mails.at(-1)!.text, /membagikan rekaman "Bayar dengan kartu"/);
+    assert.deepEqual((await list(owner, P, RUN)).map((i) => [i.email, i.status]), [['stranger@else.test', 'pending']]);
+
+    // Public with an allowlist: only matching emails.
+    setMode('public');
+    sqlite.prepare("INSERT INTO email_allowlist (id, pattern, created_at) VALUES ('al1', '@team.test', ?)").run(now);
+    assert.equal((await share(owner, { projectId: P, email: 'other@else.test' })).status, 403);
+    assert.equal(userCount('other@else.test'), 0);
+    assert.equal((await share(owner, { projectId: P, email: 'mate@team.test' })).status, 200);
+
+    // No mailer: 503 and nothing stored.
+    const before = shareCount();
+    const noMail = await share(owner, { projectId: P, email: 'friend@team.test' }, { ...env, MAILER: undefined });
+    assert.equal(noMail.status, 503);
+    assert.equal(userCount('friend@team.test'), 0);
+    assert.equal(shareCount(), before);
+    // Mailer failure: the new account and its share are rolled back.
+    failMail = true;
+    assert.equal((await share(owner, { projectId: P, email: 'friend@team.test' })).status, 400);
+    assert.equal(userCount('friend@team.test'), 0);
+    assert.equal(shareCount(), before);
+    failMail = false;
+
+    // Blocked accounts still cannot receive shares; active ones are shared without an email.
+    session('u-blocked', 'blocked@team.test', 'user', 'blocked');
+    const blocked = await share(owner, { projectId: P, email: 'blocked@team.test' });
+    assert.equal(blocked.status, 400);
+    assert.equal(blocked.body.error, 'Akun pengguna tersebut belum aktif atau sedang diblokir.');
+    session('u-active', 'active@team.test');
+    const mailsBefore = mails.length;
+    const active = await share(owner, { projectId: P, email: 'active@team.test' });
+    assert.deepEqual([active.body.invited, active.body.item?.status], [false, 'active']);
+    assert.equal(mails.length, mailsBefore);
+
+    // Resend: only for a pending person who has this share, by someone with write access.
+    const resend = (cookie: string, body: Record<string, unknown>) => call('/api/replay/shares/resend', { method: 'POST', body: JSON.stringify(body) }, cookie);
+    const firstToken = linkToken(mails[0].text);
+    assert.equal((await resend(owner, { projectId: P, email: 'new.person@else.test' })).status, 200);
+    assert.equal(mails.at(-1)!.to, 'new.person@else.test');
+    assert.match(mails.at(-1)!.text, /folder "Checkout QA"/);
+    const inviteToken = linkToken(mails.at(-1)!.text);
+    assert.equal((await resend(owner, { projectId: P, email: 'active@team.test' })).status, 400);
+    assert.equal((await resend(owner, { projectId: P, email: 'nobody@team.test' })).status, 404);
+    assert.equal((await resend(admin, { projectId: P, email: 'new.person@else.test' })).status, 403);
+
+    // Accepting the (latest) invite activates the account and the shared folder is already there.
+    assert.equal((await call('/api/auth/accept-invite', { method: 'POST', body: JSON.stringify({ token: firstToken, password: 'newpass123' }) })).status, 400);
+    const accepted = await call('/api/auth/accept-invite', { method: 'POST', body: JSON.stringify({ token: inviteToken, password: 'newpass123' }) });
+    assert.equal(accepted.status, 200);
+    const inviteeCookie = (accepted.headers.get('set-cookie') || '').split(';')[0];
+    const projects = (await (await call('/api/replay/projects', {}, inviteeCookie)).json()) as { id: string; access: string; runs: { id: string }[] }[];
+    assert.deepEqual(projects.map((p) => [p.id, p.access, p.runs.map((r) => r.id)]), [[P, 'shared', [RUN]]]);
+    assert.equal((await list(owner, P)).find((i) => i.email === 'new.person@else.test')?.status, 'active');
+
+    // A non-admin cannot pile up unanswered invitations.
+    for (let i = 0; i < 20; i++) {
+      sqlite.prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', 'user', 'pending', ?)").run(`u-p${i}`, `p${i}@team.test`, now);
+      sqlite
+        .prepare("INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES (?, 'folder', ?, '', ?, 'u-owner', ?)")
+        .run(`sp${i}`, P, `u-p${i}`, now);
+    }
+    const capped = await share(owner, { projectId: P, email: 'one-more@team.test' });
+    assert.equal(capped.status, 429);
+    assert.equal(userCount('one-more@team.test'), 0);
+    sqlite.prepare("DELETE FROM users WHERE id LIKE 'u-p%'").run();
+
+    // Removing a pending share works through the usual DELETE; the pending account stays (it may have other shares).
+    const pendingShare = (await list(owner, P, RUN))[0] as unknown as { id: string };
+    assert.equal((await call(`/api/replay/shares?id=${pendingShare.id}`, { method: 'DELETE' }, owner)).status, 200);
+    assert.deepEqual(await list(owner, P, RUN), []);
+    assert.equal(userCount('stranger@else.test'), 1);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('share invitations: at most 3 emails per recipient per hour for non-admins; a concurrent account creation is absorbed', async () => {
+  const mails: { to: string }[] = [];
+  const { sqlite, env } = await setupEnv({ MAILER: { async send(m) { mails.push(m); } } });
+  const base = 'https://app.example.workers.dev';
+  try {
+    const now = new Date().toISOString();
+    const session = (userId: string, email: string, role = 'user') => {
+      sqlite
+        .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', ?, 'active', ?)")
+        .run(userId, email, role, now);
+      const token = `tok-${userId}`;
+      sqlite
+        .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+        .run(createHash('sha256').update(token).digest('hex'), userId, Date.now() + 3600_000);
+      return `replay_session=${token}`;
+    };
+    const owner = session('u-owner', 'owner@acme.test');
+    const admin = session('u-admin', 'admin@acme.test', 'admin');
+    const P = 'c'.repeat(16);
+    const PA = 'd'.repeat(16);
+    sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, 'Checkout QA', '', 'u-owner', ?)").run(P, now);
+    sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, 'Admin folder', '', 'u-admin', ?)").run(PA, now);
+    sqlite.prepare("INSERT INTO app_settings (key, value, updated_at) VALUES ('registration_mode', 'public', 'x')").run();
+    const call = (p: string, body: Record<string, unknown>, cookie: string, e: WorkerEnv = env) =>
+      appWorker.fetch(
+        new Request(`${base}${p}`, { method: 'POST', body: JSON.stringify(body), headers: { 'Content-Type': 'application/json', Origin: base, Cookie: cookie } }),
+        e,
+      );
+
+    // New invite + 2 resends = 3 emails to one address; the 4th within the hour is refused.
+    assert.equal((await call('/api/replay/shares', { projectId: P, email: 'target@else.test' }, owner)).status, 200);
+    assert.equal((await call('/api/replay/shares/resend', { projectId: P, email: 'target@else.test' }, owner)).status, 200);
+    assert.equal((await call('/api/replay/shares/resend', { projectId: P, email: 'target@else.test' }, owner)).status, 200);
+    const limited = await call('/api/replay/shares/resend', { projectId: P, email: 'target@else.test' }, owner);
+    assert.equal(limited.status, 429);
+    assert.match(((await limited.json()) as { error: string }).error, /terlalu sering dikirim/);
+    assert.equal(mails.filter((m) => m.to === 'target@else.test').length, 3);
+    // The limit counts per recipient across actors; admins are exempt.
+    const adminShare = await call('/api/replay/shares', { projectId: PA, email: 'target@else.test' }, admin);
+    assert.equal(adminShare.status, 200);
+    assert.equal(mails.filter((m) => m.to === 'target@else.test').length, 4);
+    // Other recipients are unaffected.
+    assert.equal((await call('/api/replay/shares', { projectId: P, email: 'other@else.test' }, owner)).status, 200);
+    const reset = sqlite.prepare("SELECT reset_at FROM auth_rate_limits WHERE key = 'share-invite-to:target@else.test'").get() as { reset_at: number };
+    assert.ok(reset.reset_at - Date.now() > 50 * 60_000, 'recipient window lasts an hour');
+
+    // Race: another request creates the pending account between our lookup and our insert.
+    const raceEmail = 'race@else.test';
+    let armed = true;
+    const realDb = env.DB;
+    const racingDb: D1Database = {
+      ...realDb,
+      prepare(sql: string) {
+        const stmt = realDb.prepare(sql);
+        if (sql !== 'SELECT id, email, status FROM users WHERE email = ?') return stmt;
+        return {
+          ...stmt,
+          bind(...values: unknown[]) {
+            const bound = stmt.bind(...values);
+            if (!armed || values[0] !== raceEmail) return bound;
+            return {
+              ...bound,
+              async first() {
+                armed = false;
+                sqlite
+                  .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('u-race', ?, 'x', 'x', 'user', 'pending', ?)")
+                  .run(raceEmail, now);
+                return null;
+              },
+            } as D1PreparedStatement;
+          },
+        } as D1PreparedStatement;
+      },
+    };
+    const raced = await call('/api/replay/shares', { projectId: P, email: raceEmail }, owner, { ...env, DB: racingDb });
+    assert.equal(armed, false);
+    assert.equal(raced.status, 200);
+    const racedBody = (await raced.json()) as { invited: boolean; item: { userId: string; status: string } };
+    assert.deepEqual([racedBody.invited, racedBody.item.userId, racedBody.item.status], [true, 'u-race', 'pending']);
+    assert.equal(Number((sqlite.prepare('SELECT COUNT(*) AS n FROM users WHERE email = ?').get(raceEmail) as { n: number }).n), 1);
+    assert.equal(mails.at(-1)!.to, raceEmail);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('Panduan images via guideUploadUrls: init validates names, PUT (proxy + presigned), commit verifies, inline still works', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const now = new Date().toISOString();
+    const base = 'https://app.example.workers.dev';
+    sqlite
+      .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('u-g', 'g@example.com', 'x', 'x', 'user', 'active', ?)")
+      .run(now);
+    sqlite
+      .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+      .run(createHash('sha256').update('tok-g').digest('hex'), 'u-g', Date.now() + 3600_000);
+    const key = ((await (
+      await appWorker.fetch(
+        new Request(`${base}/api/auth/keys`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: 'replay_session=tok-g' },
+          body: JSON.stringify({ name: 'ci', scopes: ['read', 'write'] }),
+        }),
+        env,
+      )
+    ).json()) as { key: string }).key;
+    const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+    type Init = { uploadToken: string; projectId: string; runId: string; guideUploadUrls: Record<string, string> };
+    const init = (body: Record<string, unknown>, e: WorkerEnv = env) =>
+      appWorker.fetch(new Request(`${base}/api/replay/upload/init`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), e);
+    const commit = async (body: Record<string, unknown>) => {
+      const res = await appWorker.fetch(new Request(`${base}/api/replay/upload/commit`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), env);
+      assert.equal(res.status, 200);
+      return (await res.json()) as { guideSteps: number; guideImages: number; guideMissingImages?: string[]; hasVideo: boolean; skema: boolean };
+    };
+    const folder = { projectName: 'web', projectPath: '/work/web', hasVideo: false, title: 'guide.spec.ts › alur' };
+    const webp = (size = 64) => {
+      const b = new Uint8Array(size);
+      b.set([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+      return b;
+    };
+    const jpg = (size = 32) => {
+      const b = new Uint8Array(size);
+      b.set([0xff, 0xd8, 0xff, 0xe0]);
+      return b;
+    };
+    const step = (n: number, image: string | null) => ({
+      n, text: `Langkah ${n}`, action: 'click', waktu: now, url: 'https://app.test/', image,
+      viewport: { w: 1280, h: 720 }, box: { x: 1, y: 2, w: 3, h: 4 }, point: { x: 2, y: 3 },
+    });
+    const storedGuide = async (pid: string, rid: string) =>
+      JSON.parse(await (await env.BUCKET.get(`recordings/${pid}/${rid}/guide.json`))!.text()) as { steps: { image: string | null }[] };
+
+    // Invalid names / types / too many → 400 before anything is stored.
+    for (const guideImages of [['x.png'], ['1.webp'], ['../001.webp'], '001.webp', [42], Array.from({ length: 201 }, (_, i) => `${String(i).padStart(3, '0')}.webp`)]) {
+      const res = await init({ ...folder, guideImages });
+      assert.equal(res.status, 400, JSON.stringify(guideImages).slice(0, 40));
+      assert.match(((await res.json()) as { error: string }).error, /guideImages|gambar panduan/i);
+    }
+    assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get() as { n: number }).n, 0);
+    // No guideImages → empty map (older clients unaffected).
+    assert.deepEqual(((await (await init(folder)).json()) as Init).guideUploadUrls, {});
+
+    // 1. Without S3 credentials: URLs point at the Worker proxy route, which checks size + magic bytes.
+    const res1 = await init({ ...folder, guideImages: ['001.webp', '002.jpg', '003.webp', '001.webp'] });
+    assert.equal(res1.status, 200);
+    const a = (await res1.json()) as Init;
+    assert.deepEqual(Object.keys(a.guideUploadUrls), ['001.webp', '002.jpg', '003.webp']);
+    assert.equal(a.guideUploadUrls['001.webp'], `${base}/api/replay/upload/${a.uploadToken}/guide/001.webp`);
+    const put = (url: string, body: Uint8Array<ArrayBuffer>, type = 'image/webp') =>
+      appWorker.fetch(new Request(url, { method: 'PUT', headers: { 'Content-Type': type }, body }), env);
+    assert.equal((await put(a.guideUploadUrls['001.webp'], webp())).status, 200);
+    assert.equal((await put(a.guideUploadUrls['002.jpg'], webp(), 'image/jpeg')).status, 400); // wrong magic for .jpg
+    assert.equal((await put(a.guideUploadUrls['002.jpg'], jpg(512 * 1024 + 1), 'image/jpeg')).status, 413);
+    assert.equal((await put(`${base}/api/replay/upload/${'A'.repeat(43)}/guide/001.webp`, webp())).status, 401);
+    // Only names requested at init: 004.webp was not requested.
+    assert.equal((await put(`${base}/api/replay/upload/${a.uploadToken}/guide/004.webp`, webp())).status, 400);
+    // Chunked body without Content-Length is still cut off past 512 KB.
+    const chunked = new ReadableStream<Uint8Array>({
+      start(c) {
+        c.enqueue(webp(300 * 1024));
+        c.enqueue(new Uint8Array(300 * 1024));
+        c.close();
+      },
+    });
+    const chunkedRes = await appWorker.fetch(
+      new Request(a.guideUploadUrls['003.webp'], { method: 'PUT', body: chunked, duplex: 'half' } as RequestInit & { duplex: 'half' }),
+      env,
+    );
+    assert.equal(chunkedRes.status, 413);
+    // An object that bypassed the checks (e.g. a presigned PUT) with the wrong content is rejected at commit.
+    const gk = (name: string) => `recordings/${a.projectId}/${a.runId}/guide/${name}`;
+    await env.BUCKET.put(gk('003.webp'), jpg());
+    const c1 = await commit({ uploadToken: a.uploadToken, events: [], guide: { v: 1, steps: [step(1, '001.webp'), step(2, '002.jpg'), step(3, '003.webp'), step(4, null)] } });
+    assert.equal(c1.guideSteps, 4);
+    assert.equal(c1.guideImages, 1);
+    assert.deepEqual(c1.guideMissingImages, ['002.jpg', '003.webp']);
+    assert.deepEqual((await storedGuide(a.projectId, a.runId)).steps.map((s) => s.image), ['001.webp', null, null, null]);
+    assert.ok(await env.BUCKET.head(gk('001.webp')));
+    assert.equal(await env.BUCKET.head(gk('003.webp')), null); // invalid upload deleted
+    const img = await appWorker.fetch(new Request(`${base}/replay-files/${a.projectId}/${a.runId}/guide/001.webp`, { headers: { Cookie: 'replay_session=tok-g' } }), env);
+    assert.equal(img.status, 200);
+    assert.equal(img.headers.get('content-type'), 'image/webp');
+
+    // 2. With S3 credentials: presigned R2 PUT URLs per image (same mechanism/expiry as the video URL).
+    const r2Env: WorkerEnv = { ...env, R2_ACCOUNT_ID: 'acct123456', R2_BUCKET_NAME: 'replay-recordings', R2_ACCESS_KEY_ID: 'k', R2_SECRET_ACCESS_KEY: 's' };
+    const res2 = await init({ ...folder, title: 'guide.spec.ts › presigned', hasVideo: true, guideImages: ['001.webp', '002.webp'] }, r2Env);
+    const b = (await res2.json()) as Init & { uploadUrl: string };
+    const signed = new URL(b.guideUploadUrls['002.webp']);
+    // With presigned URLs issued, the Worker fallback route is closed.
+    const viaWorker = await appWorker.fetch(
+      new Request(`${base}/api/replay/upload/${b.uploadToken}/guide/001.webp`, { method: 'PUT', body: webp() }),
+      r2Env,
+    );
+    assert.equal(viaWorker.status, 400);
+    assert.equal(signed.hostname, 'acct123456.r2.cloudflarestorage.com');
+    assert.equal(signed.pathname, `/replay-recordings/recordings/${b.projectId}/${b.runId}/guide/002.webp`);
+    assert.equal(signed.searchParams.get('X-Amz-Expires'), new URL(b.uploadUrl).searchParams.get('X-Amz-Expires'));
+    assert.match(signed.searchParams.get('X-Amz-Signature') || '', /^[a-f0-9]{64}$/);
+    // Simulate the client's PUTs to R2: 001 fine, 002 too large (no guideImageBytes → size not locked).
+    await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/video.webm`, new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]));
+    await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/guide/001.webp`, webp());
+    await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/guide/002.webp`, webp(512 * 1024 + 1));
+    const c2 = await commit({
+      uploadToken: b.uploadToken,
+      events: [{ langkah: 'Klik', waktu: now }],
+      skema: { langkah: ['Klik'], ekspektasi: [], bukti: null },
+      guide: { v: 1, steps: [step(1, '001.webp'), step(2, '002.webp')] },
+    });
+    assert.deepEqual([c2.guideSteps, c2.guideImages, c2.guideMissingImages, c2.hasVideo, c2.skema], [2, 1, ['002.webp'], true, true]);
+    assert.equal(await env.BUCKET.head(`recordings/${b.projectId}/${b.runId}/guide/002.webp`), null);
+
+    // 3. Inline base64 images keep working, and can be mixed with uploaded ones.
+    const c = (await (await init({ ...folder, title: 'guide.spec.ts › inline', guideImages: ['002.webp'] })).json()) as Init;
+    assert.equal((await put(c.guideUploadUrls['002.webp'], webp())).status, 200);
+    const c3 = await commit({
+      uploadToken: c.uploadToken,
+      guide: { v: 1, steps: [step(1, '001.jpg'), step(2, '002.webp')], images: { '001.jpg': Buffer.from(jpg()).toString('base64') } },
+    });
+    assert.deepEqual([c3.guideSteps, c3.guideImages, c3.guideMissingImages], [2, 2, undefined]);
+    assert.deepEqual((await storedGuide(c.projectId, c.runId)).steps.map((s) => s.image), ['001.jpg', '002.webp']);
+    // No guide at all → guideSteps 0.
+    const d = (await (await init({ ...folder, title: 'guide.spec.ts › tanpa' })).json()) as Init;
+    assert.equal((await commit({ uploadToken: d.uploadToken })).guideSteps, 0);
+
+    // 5. Stale images: re-uploading the same runId never reuses an old object. A requested name that is not PUT
+    // again (old object deleted at init) and an unrequested name still in the bucket both end up missing.
+    const reInit = async (guideImages: string[]) =>
+      (await (await init({ ...folder, title: 'guide.spec.ts › ulang', runId: 'ab'.repeat(10), guideImages })).json()) as Init;
+    const r1 = await reInit(['001.webp', '002.webp']);
+    await put(r1.guideUploadUrls['001.webp'], webp());
+    await put(r1.guideUploadUrls['002.webp'], webp());
+    assert.equal((await commit({ uploadToken: r1.uploadToken, guide: { v: 1, steps: [step(1, '001.webp'), step(2, '002.webp')] } })).guideImages, 2);
+    const r2 = await reInit(['001.webp']);
+    assert.equal(await env.BUCKET.head(`recordings/${r2.projectId}/${r2.runId}/guide/001.webp`), null); // cleared at init
+    const c5 = await commit({ uploadToken: r2.uploadToken, guide: { v: 1, steps: [step(1, '001.webp'), step(2, '002.webp')] } });
+    assert.deepEqual([c5.guideImages, c5.guideMissingImages], [0, ['001.webp', '002.webp']]);
+    assert.equal(await env.BUCKET.head(`recordings/${r2.projectId}/${r2.runId}/guide/002.webp`), null); // stale, removed
+
+    // 4. MCP request_upload accepts guideImages and returns guideUploadUrls; invalid names are an error.
+    const mcp = async (args: Record<string, unknown>) => {
+      const r = await appWorker.fetch(
+        new Request(`${base}/mcp`, {
+          method: 'POST',
+          headers: auth,
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'request_upload', arguments: args } }),
+        }),
+        env,
+      );
+      return ((await r.json()) as { result: { content: { text: string }[]; isError?: boolean } }).result;
+    };
+    const viaMcp = await mcp({ ...folder, title: 'mcp', guideImages: ['001.webp'] });
+    assert.ok(!viaMcp.isError);
+    assert.deepEqual(Object.keys((JSON.parse(viaMcp.content[0].text) as Init).guideUploadUrls), ['001.webp']);
+    assert.equal((await mcp({ ...folder, title: 'mcp', guideImages: ['nope.gif'] })).isError, true);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('presigned uploads: Content-Type/Content-Length signed, sizes validated at init, video checked at commit', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const now = new Date().toISOString();
+    const base = 'https://app.example.workers.dev';
+    sqlite
+      .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('u-p', 'p@example.com', 'x', 'x', 'user', 'active', ?)")
+      .run(now);
+    sqlite
+      .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+      .run(createHash('sha256').update('tok-p').digest('hex'), 'u-p', Date.now() + 3600_000);
+    const key = ((await (
+      await appWorker.fetch(
+        new Request(`${base}/api/auth/keys`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: 'replay_session=tok-p' },
+          body: JSON.stringify({ name: 'ci', scopes: ['read', 'write'] }),
+        }),
+        env,
+      )
+    ).json()) as { key: string }).key;
+    const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+    type Upload = { url: string; contentType: string; bytes?: number };
+    type Init = {
+      uploadToken: string; uploadUrl: string; contentType: string | null; videoBytes?: number; projectId: string; runId: string;
+      guideUploadUrls: Record<string, string>; guideUploads: Record<string, Upload>; error?: string;
+    };
+    const r2Env: WorkerEnv = { ...env, R2_ACCOUNT_ID: 'acct123456', R2_BUCKET_NAME: 'replay-recordings', R2_ACCESS_KEY_ID: 'k', R2_SECRET_ACCESS_KEY: 's' };
+    const init = (body: Record<string, unknown>, e: WorkerEnv = env) =>
+      appWorker.fetch(new Request(`${base}/api/replay/upload/init`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), e);
+    const commit = (body: Record<string, unknown>) =>
+      appWorker.fetch(new Request(`${base}/api/replay/upload/commit`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), env);
+    const folder = { projectName: 'web', projectPath: '/work/presign', title: 'presign.spec.ts › alur' };
+    const signedHeaders = (u: string) => new URL(u).searchParams.get('X-Amz-SignedHeaders');
+
+    // 1. Sizes given → content-length;content-type;host; without sizes → content-type;host.
+    const res = await init(
+      { ...folder, videoExt: 'mp4', videoBytes: 1234, guideImages: ['001.webp', '002.jpg'], guideImageBytes: { '001.webp': 100 } },
+      r2Env,
+    );
+    assert.equal(res.status, 200);
+    const a = (await res.json()) as Init;
+    assert.equal(a.contentType, 'video/mp4');
+    assert.equal(a.videoBytes, 1234);
+    assert.equal(signedHeaders(a.uploadUrl), 'content-length;content-type;host');
+    assert.deepEqual(
+      Object.fromEntries(Object.entries(a.guideUploads).map(([n, u]) => [n, [u.contentType, u.bytes, signedHeaders(u.url), u.url === a.guideUploadUrls[n]]])),
+      { '001.webp': ['image/webp', 100, 'content-length;content-type;host', true], '002.jpg': ['image/jpeg', undefined, 'content-type;host', true] },
+    );
+    const plain = (await (await init({ ...folder, title: 'tanpa ukuran' }, r2Env)).json()) as Init;
+    assert.equal(signedHeaders(plain.uploadUrl), 'content-type;host');
+    assert.equal(plain.videoBytes, undefined);
+    // Different locks → different signatures for the same key and time window.
+    assert.notEqual(new URL(a.uploadUrl).searchParams.get('X-Amz-Signature'), new URL(plain.uploadUrl).searchParams.get('X-Amz-Signature'));
+
+    // 2. Size validation at init: nothing is stored for a rejected request.
+    const pendingBefore = (sqlite.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get() as { n: number }).n;
+    const bad: [Record<string, unknown>, number, RegExp][] = [
+      [{ videoBytes: MAX_VIDEO_BYTES + 1 }, 413, /250 MB/],
+      [{ videoBytes: 0 }, 400, /videoBytes/],
+      [{ videoBytes: 1.5 }, 400, /videoBytes/],
+      [{ videoBytes: '10' }, 400, /videoBytes/],
+      [{ guideImages: ['001.webp'], guideImageBytes: { '001.webp': 512 * 1024 + 1 } }, 413, /512 KB/],
+      [{ guideImages: ['001.webp'], guideImageBytes: { '002.webp': 10 } }, 400, /tidak ada di guideImages/],
+      [{ guideImages: ['001.webp'], guideImageBytes: [10] }, 400, /guideImageBytes/],
+      [
+        {
+          guideImages: Array.from({ length: 13 }, (_, i) => `${String(i).padStart(3, '0')}.webp`),
+          guideImageBytes: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`${String(i).padStart(3, '0')}.webp`, 500 * 1024])),
+        },
+        413,
+        /6 MB/,
+      ],
+    ];
+    for (const [extra, status, msg] of bad) {
+      const r = await init({ ...folder, ...extra }, r2Env);
+      assert.equal(r.status, status, JSON.stringify(extra).slice(0, 60));
+      assert.match(((await r.json()) as Init).error || '', msg);
+    }
+    assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get() as { n: number }).n, pendingBefore);
+    // hasVideo:false ignores videoBytes; a declared video that would cross the storage cap → 507.
+    assert.equal((await init({ ...folder, hasVideo: false, videoBytes: MAX_VIDEO_BYTES * 2 })).status, 200);
+    assert.equal((await init({ ...folder, videoBytes: 1000 }, { ...env, R2_MAX_BYTES: '500' })).status, 507);
+
+    // 3. Commit checks the stored video: oversize → 413, wrong magic → 400; the object is deleted, the token stays.
+    const b = (await (await init({ ...folder, title: 'video check' })).json()) as Init;
+    const vkey = `recordings/${b.projectId}/${b.runId}/video.webm`;
+    await env.BUCKET.put(vkey, new TextEncoder().encode('<html>not a video</html>'));
+    const wrong = await commit({ uploadToken: b.uploadToken, events: [] });
+    assert.equal(wrong.status, 400);
+    assert.match(((await wrong.json()) as Init).error || '', /\.webm/);
+    assert.equal(await env.BUCKET.head(vkey), null);
+    await env.BUCKET.put(vkey, new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2]));
+    const realBucket = env.BUCKET;
+    env.BUCKET = {
+      ...realBucket,
+      head: async (k: string) => (k === vkey ? { key: k, size: MAX_VIDEO_BYTES + 1 } : realBucket.head(k)),
+    } as R2Bucket;
+    const big = await commit({ uploadToken: b.uploadToken, events: [] });
+    env.BUCKET = realBucket;
+    assert.equal(big.status, 413);
+    assert.equal(await env.BUCKET.head(vkey), null);
+    // A valid video through the (size/type-checked) Worker route; the same token still commits.
+    const put = await appWorker.fetch(
+      new Request(b.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'video/webm' }, body: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 9, 9]) }),
+      env,
+    );
+    assert.equal(put.status, 200);
+    const ok = await commit({ uploadToken: b.uploadToken, events: [] });
+    assert.equal(ok.status, 200);
+    assert.equal(((await ok.json()) as { hasVideo: boolean }).hasVideo, true);
+    // Re-upload of the same runId whose PUT never arrived: the object is the live run's video. Even if it fails
+    // the new checks (e.g. an older upload), commit rejects WITHOUT deleting it.
+    const again = (await (await init({ ...folder, title: 'video check', runId: b.runId })).json()) as Init;
+    assert.equal(again.runId, b.runId);
+    const legacy = new TextEncoder().encode('legacy video bytes');
+    await env.BUCKET.put(vkey, legacy); // stands in for a live video the new checks would refuse
+    const notReceived = await commit({ uploadToken: again.uploadToken, events: [] });
+    assert.equal(notReceived.status, 400);
+    assert.match(((await notReceived.json()) as Init).error || '', /belum diterima/);
+    assert.equal((await env.BUCKET.head(vkey))?.size, legacy.byteLength); // live video kept
+
+    // mp4: an ISO-BMFF box type at offset 4 passes.
+    const m = (await (await init({ ...folder, title: 'mp4', videoExt: 'mp4' })).json()) as Init;
+    await env.BUCKET.put(`recordings/${m.projectId}/${m.runId}/video.mp4`, new Uint8Array([0, 0, 0, 0x20, 0x66, 0x74, 0x79, 0x70, 0x69, 0x73, 0x6f, 0x6d]));
+    assert.equal((await commit({ uploadToken: m.uploadToken })).status, 200);
+
+    // 4. MCP request_upload advertises and forwards the size fields.
+    const tools = ((await (
+      await appWorker.fetch(new Request(`${base}/mcp`, { method: 'POST', headers: auth, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }), env)
+    ).json()) as { result: { tools: { name: string; inputSchema: { properties: Record<string, unknown> } }[] } }).result.tools;
+    const props = tools.find((t) => t.name === 'request_upload')!.inputSchema.properties;
+    assert.ok(props.videoBytes && props.guideImageBytes);
+    const viaMcp = await appWorker.fetch(
+      new Request(`${base}/mcp`, {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({
+          jsonrpc: '2.0', id: 2, method: 'tools/call',
+          params: { name: 'request_upload', arguments: { ...folder, title: 'mcp', videoBytes: MAX_VIDEO_BYTES + 1 } },
+        }),
+      }),
+      env,
+    );
+    assert.equal(((await viaMcp.json()) as { result: { isError?: boolean } }).result.isError, true);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('sweepExpiredUploads: deletes orphaned objects of expired sessions, keeps live run files, grace + batch, cron wired', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const nowIso = new Date().toISOString();
+    const base = 'https://app.example.workers.dev';
+    sqlite
+      .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('u-s', 's@example.com', 'x', 'x', 'user', 'active', ?)")
+      .run(nowIso);
+    sqlite
+      .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+      .run(createHash('sha256').update('tok-s').digest('hex'), 'u-s', Date.now() + 3600_000);
+    const key = ((await (
+      await appWorker.fetch(
+        new Request(`${base}/api/auth/keys`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: 'replay_session=tok-s' },
+          body: JSON.stringify({ name: 'ci', scopes: ['read', 'write'] }),
+        }),
+        env,
+      )
+    ).json()) as { key: string }).key;
+    const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+    type Init = { uploadToken: string; projectId: string; runId: string };
+    const init = async (body: Record<string, unknown>) =>
+      (await (
+        await appWorker.fetch(new Request(`${base}/api/replay/upload/init`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), env)
+      ).json()) as Init;
+    const commit = (body: Record<string, unknown>) =>
+      appWorker.fetch(new Request(`${base}/api/replay/upload/commit`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), env);
+    const folder = { projectName: 'web', projectPath: '/work/sweep' };
+    const webm = new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]);
+    const webp = new Uint8Array(32);
+    webp.set([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+    const k = (i: Init, name: string) => `recordings/${i.projectId}/${i.runId}/${name}`;
+    const has = async (key: string) => !!(await env.BUCKET.head(key));
+    const tokenHash = (t: string) => createHash('sha256').update(t).digest('hex');
+    const expire = (i: Init, agoMs: number) =>
+      sqlite.prepare('UPDATE pending_uploads SET expires_at = ? WHERE token_hash = ?').run(Date.now() - agoMs, tokenHash(i.uploadToken));
+    const pending = (i: Init) => !!sqlite.prepare('SELECT 1 FROM pending_uploads WHERE token_hash = ?').get(tokenHash(i.uploadToken));
+    const longAgo = PENDING_SWEEP_GRACE_MS + 60_000;
+
+    // 1. Never committed: video (stored ext) + requested images are deleted with the row; unrelated objects stay.
+    const o = await init({ ...folder, title: 'orphan', videoExt: 'mp4', guideImages: ['001.webp', '002.jpg'] });
+    await env.BUCKET.put(k(o, 'video.mp4'), webm);
+    await env.BUCKET.put(k(o, 'guide/001.webp'), webp);
+    await env.BUCKET.put(k(o, 'guide/009.webp'), webp); // not requested by this session
+    // 2. Expired but still inside the grace period: untouched (a commit may be in flight).
+    const g = await init({ ...folder, title: 'grace', guideImages: ['001.webp'] });
+    await env.BUCKET.put(k(g, 'video.webm'), webm);
+    expire(o, longAgo);
+    expire(g, 60_000);
+    // An expired token is refused at commit, but the row is left for the sweep (which removes the objects).
+    assert.equal((await commit({ uploadToken: o.uploadToken })).status, 401);
+    assert.ok(pending(o));
+    assert.deepEqual(await sweepExpiredUploads(env), { rows: 1, objects: 3 });
+    assert.ok(!pending(o));
+    assert.deepEqual([await has(k(o, 'video.mp4')), await has(k(o, 'guide/001.webp')), await has(k(o, 'guide/009.webp'))], [false, false, true]);
+    assert.ok(pending(g));
+    assert.ok(await has(k(g, 'video.webm')));
+
+    // 3. Re-upload of a committed run: live files are kept, only keys the live run doesn't use are deleted.
+    const runId = 'cd'.repeat(10);
+    const live = await init({ ...folder, title: 'live', runId, guideImages: ['001.webp', '002.webp'] });
+    await env.BUCKET.put(k(live, 'video.webm'), webm);
+    await env.BUCKET.put(k(live, 'guide/001.webp'), webp);
+    await env.BUCKET.put(k(live, 'guide/002.webp'), webp);
+    const step = (n: number, image: string) => ({ n, text: `L${n}`, action: 'click', waktu: nowIso, url: 'https://a.test/', image });
+    assert.equal((await commit({ uploadToken: live.uploadToken, guide: { v: 1, steps: [step(1, '001.webp'), step(2, '002.webp')] } })).status, 200);
+    // Same ext as the live video (same key) + an image the live guide references + a new one; and an mp4 session.
+    const re1 = await init({ ...folder, title: 'live', runId, guideImages: ['002.webp', '003.webp'] });
+    await env.BUCKET.put(k(re1, 'video.webm'), webm);
+    await env.BUCKET.put(k(re1, 'guide/002.webp'), webp);
+    await env.BUCKET.put(k(re1, 'guide/003.webp'), webp);
+    const re2 = await init({ ...folder, title: 'live', runId, videoExt: 'mp4' });
+    await env.BUCKET.put(k(re2, 'video.mp4'), webm);
+    // While re2 can still commit, re1's objects (same keys) are left alone; only re1's row goes.
+    expire(re1, longAgo);
+    await sweepExpiredUploads(env);
+    assert.ok(!pending(re1));
+    assert.ok(await has(k(live, 'guide/003.webp')));
+    expire(re2, longAgo);
+    // Simulate re1 again, now with no session in flight.
+    const re3 = await init({ ...folder, title: 'live', runId, guideImages: ['002.webp', '003.webp'] });
+    await env.BUCKET.put(k(re3, 'guide/002.webp'), webp);
+    expire(re3, longAgo);
+    await sweepExpiredUploads(env);
+    assert.ok(!pending(re2) && !pending(re3));
+    assert.deepEqual(
+      await Promise.all(['video.webm', 'run.json', 'guide.json', 'guide/001.webp', 'guide/002.webp', 'video.mp4', 'guide/003.webp'].map((n) => has(k(live, n)))),
+      [true, true, true, true, true, false, false],
+    );
+
+    // 4. Batch size bounds one sweep; init sweeps opportunistically too (small batch: INIT_SWEEP_BATCH).
+    const many = [];
+    for (let i = 0; i < 3 + INIT_SWEEP_BATCH; i++) many.push(await init({ ...folder, title: `batch ${i}`, hasVideo: false }));
+    for (const i of many) expire(i, longAgo);
+    assert.equal((await sweepExpiredUploads(env, { limit: 2 })).rows, 2);
+    assert.equal(many.filter(pending).length, 1 + INIT_SWEEP_BATCH);
+    await init({ ...folder, title: 'trigger', hasVideo: false });
+    assert.equal(many.filter(pending).length, 1); // init swept only INIT_SWEEP_BATCH rows
+    await init({ ...folder, title: 'trigger 2', hasVideo: false });
+    assert.equal(many.filter(pending).length, 0);
+
+    // 4b. guide.json of the live run exists but cannot be read (transient stream error): the row is kept and
+    // nothing is deleted; the next sweep (readable again) proceeds.
+    const runId2 = 'ef'.repeat(10);
+    const l2 = await init({ ...folder, title: 'live2', runId: runId2, hasVideo: false, guideImages: ['001.webp'] });
+    await env.BUCKET.put(k(l2, 'guide/001.webp'), webp);
+    assert.equal((await commit({ uploadToken: l2.uploadToken, guide: { v: 1, steps: [step(1, '001.webp')] } })).status, 200);
+    const r4 = await init({ ...folder, title: 'live2', runId: runId2, hasVideo: false, guideImages: ['001.webp'] });
+    await env.BUCKET.put(k(r4, 'guide/001.webp'), webp); // init cleared it; the re-upload PUT restores it
+    expire(r4, longAgo);
+    const realBucket = env.BUCKET;
+    const brokenEnv = {
+      ...env,
+      BUCKET: {
+        ...realBucket,
+        get: async (key: string, o?: R2GetOptions) => {
+          const obj = await realBucket.get(key, o);
+          if (!obj || key !== k(l2, 'guide.json')) return obj;
+          return { ...obj, json: async () => { throw new Error('stream reset'); } } as R2ObjectBody;
+        },
+      } as R2Bucket,
+    };
+    const origError = console.error;
+    console.error = () => {};
+    try {
+      assert.deepEqual(await sweepExpiredUploads(brokenEnv), { rows: 0, objects: 0 });
+    } finally {
+      console.error = origError;
+    }
+    assert.ok(pending(r4));
+    assert.ok(await has(k(l2, 'guide/001.webp')));
+    assert.equal((await sweepExpiredUploads(env)).rows, 1);
+    assert.ok(!pending(r4));
+    assert.ok(await has(k(l2, 'guide/001.webp'))); // referenced by the live guide.json → kept
+
+    // 5. The Worker cron (scheduled handler) runs the sweep; the grace row from step 2 is now old enough.
+    expire(g, longAgo);
+    const waits: Promise<unknown>[] = [];
+    await appWorker.scheduled({}, env, { waitUntil: (p: Promise<unknown>) => waits.push(p), passThroughOnException() {} });
+    await Promise.all(waits);
+    assert.ok(!pending(g));
+    assert.equal(await has(k(g, 'video.webm')), false);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('kit version: public GET /api/replay/kit-version, kitVersion in upload/init (HTTP + MCP), equal to the kit VERSION', async () => {
+  const { KIT_VERSION } = await import('../shared/kitVersion.ts');
+  assert.match(KIT_VERSION, /^[0-9a-f]{12}$/);
+  const { sqlite, env } = await setupEnv();
+  try {
+    const base = 'https://app.example.workers.dev';
+    const pub = await appWorker.fetch(new Request(`${base}/api/replay/kit-version`), env);
+    assert.equal(pub.status, 200);
+    assert.deepEqual(await pub.json(), { kitVersion: KIT_VERSION, download: `${base}/replay-agent-kit.zip` });
+    assert.equal((await appWorker.fetch(new Request(`${base}/api/replay/kit-version`, { method: 'POST' }), env)).status, 405);
+
+    sqlite
+      .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('u-k', 'k@example.com', 'x', 'x', 'user', 'active', ?)")
+      .run(new Date().toISOString());
+    sqlite
+      .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+      .run(createHash('sha256').update('tok-k').digest('hex'), 'u-k', Date.now() + 3600_000);
+    const keyRes = await appWorker.fetch(
+      new Request(`${base}/api/auth/keys`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Cookie: 'replay_session=tok-k' },
+        body: JSON.stringify({ name: 'ci', scopes: ['read', 'write'] }),
+      }),
+      env,
+    );
+    const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${((await keyRes.json()) as { key: string }).key}` };
+    const folder = { projectName: 'web', projectPath: '/work/web', hasVideo: false, title: 'kit' };
+    const init = await appWorker.fetch(new Request(`${base}/api/replay/upload/init`, { method: 'POST', headers: auth, body: JSON.stringify(folder) }), env);
+    assert.equal(init.status, 200);
+    assert.equal(((await init.json()) as { kitVersion: string }).kitVersion, KIT_VERSION);
+    const mcp = await appWorker.fetch(
+      new Request(`${base}/mcp`, {
+        method: 'POST',
+        headers: auth,
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'request_upload', arguments: folder } }),
+      }),
+      env,
+    );
+    const text = ((await mcp.json()) as { result: { content: { text: string }[] } }).result.content[0].text;
+    assert.equal((JSON.parse(text) as { kitVersion: string }).kitVersion, KIT_VERSION);
+  } finally {
+    sqlite.close();
+  }
+  // the zip served at /replay-agent-kit.zip carries the same version (scripts/build_kit.py writes both)
+  const { unzipSync } = await import('fflate');
+  const zip = unzipSync(new Uint8Array(await readFile(path.join(rootDir, 'public', 'replay-agent-kit.zip'))));
+  assert.equal(new TextDecoder().decode(zip['skills/replay/VERSION']).trim(), KIT_VERSION);
 });
 
 test('folder public link: one active link per folder, anonymous read-only viewer, rotate / revoke / expire', async () => {

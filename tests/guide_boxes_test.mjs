@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderSnapshotHtml } from '../scripts/guide_boxes.mjs';
+import { renderSnapshotHtml, renderContextOptions, PRINT_W, PRINT_H } from '../scripts/guide_boxes.mjs';
 
 // snapshot 0 is full; snapshot 1 re-uses its <ul> (node 7) and its <head> (node 2) via back-references.
 const s0 = { snapshotName: 'before@c1', html: ['HTML', {}, ['HEAD', {}, ['STYLE', {}, 'p>a{}']], ['BODY', {}, ['UL', { class: 'l' }, ['LI', {}, 'a<b'], ['LI', {}, 'two']], ['SCRIPT', {}, 'evil()']]] };
@@ -28,4 +28,78 @@ test('snapshot 0 alone drops <script> and escapes text', () => {
 test('dangling back-reference is ignored instead of throwing', () => {
   const html = renderSnapshotHtml([{ html: ['DIV', {}, [[5, 0]], 'x'] }], 0);
   assert.equal(html, '<DIV>x</DIV>');
+});
+
+// ---------- end to end through headless Chromium (the renderer the capture uses) ----------
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+function runJob(frames, targets) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gb-test-'));
+  fs.mkdirSync(path.join(dir, 'res'));
+  const job = { resourcesDir: path.join(dir, 'res'), imagesDir: path.join(dir, 'img'), resources: [], frames, targets };
+  fs.writeFileSync(path.join(dir, 'job.json'), JSON.stringify(job));
+  const script = new URL('../scripts/guide_boxes.mjs', import.meta.url).pathname;
+  const out = execFileSync(process.execPath, [script, path.join(dir, 'job.json'), '--deadline-ms', '60000'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return JSON.parse(out);
+}
+const snap = (html) => ({ frameId: 'f', frameUrl: 'http://app.test/', viewport: { width: 400, height: 300 }, timestamp: 1, html });
+
+test('pointer targets are hovered: a :hover-only (display:none) control is revealed, measured and shown', { timeout: 90000 }, () => {
+  const css = '.row{position:absolute;left:0;top:0;width:300px;height:40px}.more{display:none;width:26px;height:26px;background:#333}.row:hover .more{display:block}';
+  const html = ['HTML', {}, ['HEAD', {}, ['STYLE', {}, css]], ['BODY', {}, ['DIV', { class: 'row' }, 'Baris', ['BUTTON', { class: 'more', __playwright_target__: '' }]]]];
+  const res = runJob({ f: [snap(html)] }, [{ id: 'c1', callId: 'c1', frameId: 'f', index: 0, hover: true, point: { x: 280, y: 20 } }]);
+  assert.ok(res.boxes.c1 && res.boxes.c1.w === 26, JSON.stringify(res.boxes));
+  assert.ok(res.images.c1);
+});
+
+test('a blank (flat) render produces no image', { timeout: 90000 }, () => {
+  const html = ['HTML', {}, ['BODY', { style: 'margin:0;background:#fff' }]];
+  const res = runJob({ f: [snap(html)] }, [{ id: 'g', callId: 'g', frameId: 'f', index: 0 }]);
+  assert.equal(res.images.g, undefined);
+});
+
+test('render context follows the recorded page: snapshot viewport, else context viewport; mobile/touch/colour scheme', () => {
+  const ctx = { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, colorScheme: 'dark', reducedMotion: 'reduce' };
+  const a = renderContextOptions({ viewport: { width: 800, height: 600 } }, { context: ctx }, true);
+  assert.deepEqual(a.viewport, { width: 800, height: 600 });
+  assert.equal(a.deviceScaleFactor, 2);
+  assert.equal(a.isMobile, true); assert.equal(a.hasTouch, true); assert.equal(a.colorScheme, 'dark'); assert.equal(a.reducedMotion, 'reduce');
+  assert.deepEqual(renderContextOptions({}, { context: ctx }, false).viewport, { width: 390, height: 844 });
+  const plain = renderContextOptions({}, {}, false);
+  assert.deepEqual(plain.viewport, { width: 1280, height: 720 });
+  assert.equal(plain.deviceScaleFactor, 1);
+  assert.ok(!('isMobile' in plain) && !('colorScheme' in plain));
+});
+
+test('100vh / centring and prefers-color-scheme resolve against the recorded context; identical renders give identical prints', { timeout: 90000 }, () => {
+  // a login-like page: full-height flex column, form centred vertically (as src/styles/auth.css does)
+  const css = 'html,body{margin:0}main{min-height:100vh;display:flex;flex-direction:column;justify-content:center;background:#fff}'
+    + 'form{height:100px;background:#333}@media (prefers-color-scheme: dark){main{background:#000}}';
+  const html = ['HTML', {}, ['HEAD', {}, ['STYLE', {}, css]], ['BODY', {}, ['MAIN', {}, ['FORM', { __playwright_target__: '' }]]]];
+  const noVp = { frameId: 'f', frameUrl: 'http://app.test/login', timestamp: 1, doctype: 'html', html };  // snapshot without viewport
+  const ctx = { viewport: { width: 500, height: 900 }, colorScheme: 'dark' };
+  const res = runJob({ f: [noVp] }, [{ id: 'a', callId: 'a', frameId: 'f', index: 0, context: ctx }, { id: 'b', callId: 'b', frameId: 'f', index: 0, context: ctx }]);
+  assert.deepEqual(res.boxes.a, { x: 0, y: 400, w: 500, h: 100 });  // (900 - 100) / 2: centred in the recorded 900px viewport
+  assert.ok(res.prints.a && res.prints.b, JSON.stringify(Object.keys(res)));
+  const print = Buffer.from(res.prints.a, 'base64');
+  assert.equal(print.length, PRINT_W * PRINT_H);
+  assert.equal(res.prints.a, res.prints.b);
+  assert.ok(print[0] < 30, `dark scheme background expected, got luma ${print[0]}`);
+});
+
+test('a scroll the automation made is undone when the target is visible without it; a needed scroll is kept', { timeout: 90000 }, () => {
+  // Playwright's actionability retries ("element is not stable") scroll the page; the snapshot records scrollTop on <html>
+  const css = 'html,body{margin:0}.top{height:300px;background:#eee}.tall{height:2000px;background:#ccc}button{display:block;width:100px;height:40px}';
+  const page = (scroll, before) => ['HTML', { __playwright_scroll_top_: String(scroll) }, ['HEAD', {}, ['STYLE', {}, css]],
+    ['BODY', {}, ...(before ? [['DIV', { class: 'tall' }]] : [['DIV', { class: 'top' }]]), ['BUTTON', { __playwright_target__: '' }, 'Masuk'], ['DIV', { class: 'tall' }]]];
+  const at = (html) => ({ frameId: 'f', frameUrl: 'http://app.test/', viewport: { width: 400, height: 600 }, timestamp: 1, doctype: 'html', html });
+  const res = runJob({ f: [at(page(188, false)), at(page(1900, true))] }, [
+    { id: 'visible', callId: 'visible', frameId: 'f', index: 0, hover: true, point: { x: 50, y: 132 } },
+    { id: 'needed', callId: 'needed', frameId: 'f', index: 1 },
+  ]);
+  assert.deepEqual(res.boxes.visible, { x: 0, y: 300, w: 100, h: 40 }); // page shown unscrolled: button where a person sees it
+  assert.deepEqual(res.boxes.needed, { x: 0, y: 100, w: 100, h: 40 });  // 2000 - 1900: the scroll was needed, kept
 });

@@ -1,4 +1,4 @@
-import type { WorkerEnv } from './env.d.ts';
+import type { ExecutionContext, WorkerEnv } from './env.d.ts';
 import { handleAdminRoutes } from './lib/admin.ts';
 import { handleAuthRoutes, originOk, requireAuth } from './lib/auth.ts';
 import { handleMcpWorker } from './lib/mcp.ts';
@@ -14,24 +14,29 @@ import {
   initUpload,
   library,
   listResourceShares,
+  resendShareInvite,
   manageRunAction,
   removeUserShare,
   renameProject,
   shareProjectPrivate,
   shareProjectPublic,
   reportData,
+  runHistory,
   runJsonKey,
   storageStats,
   videoObjectKey,
   guideKey,
   guideJsonKey,
   writeUploadedVideoToR2,
+  writeUploadedGuideImageToR2,
   type AccessActor,
   type InitUploadInput,
   type ManageRunInput,
+  sweepExpiredUploads,
 } from './lib/storage.ts';
 import { exportReport, isFormat } from '../shared/report/format.ts';
 import { guideImageType } from '../shared/guide.ts';
+import { KIT_VERSION } from '../shared/kitVersion.ts';
 import { errStatus, jsonResponse, readBodyText, type ApiScope } from './lib/types.ts';
 
 interface ProjectActionBody {
@@ -82,6 +87,14 @@ export default {
     if (SHARE_ROUTE_RE.test(new URL(request.url).pathname)) return shareWorker.fetch(request, env);
     return withAppSecurityHeaders(await handleApp(request, withMailerFromEnv(env)));
   },
+  /** Cron trigger (workers/wrangler.app.toml [triggers]): removes expired upload sessions and their orphaned objects. */
+  async scheduled(_controller: unknown, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
+    ctx.waitUntil(
+      sweepExpiredUploads(env).then((r) => {
+        if (r.rows) console.log(`sweepExpiredUploads: ${r.rows} sesi, ${r.objects} objek`);
+      }),
+    );
+  },
 };
 
 async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
@@ -94,6 +107,12 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
 
   const adminHandled = await handleAdminRoutes(request, url, env);
   if (adminHandled !== null) return adminHandled;
+
+  if (pathname === '/api/replay/kit-version') {
+    // Public: lets an agent check whether its copy of replay-agent-kit.zip is current (skills/replay/VERSION).
+    if (request.method !== 'GET') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
+    return jsonResponse({ kitVersion: KIT_VERSION, download: `${requestBaseUrl(request)}/replay-agent-kit.zip` });
+  }
 
   if (pathname === '/api/replay/recordings/action') {
     if (request.method !== 'POST') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
@@ -158,6 +177,26 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
     }
   }
 
+  if (pathname === '/api/replay/shares/resend') {
+    if (request.method !== 'POST') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
+    const auth = await requireAuth(request, env.DB, 'share');
+    if ('response' in auth) return auth.response;
+    if (!originOk(request)) return jsonResponse({ error: 'Asal permintaan tidak diizinkan.' }, 403);
+    const raw = await readBodyText(request, 16384);
+    if (raw === null) return jsonResponse({ error: 'Permintaan terlalu besar.' }, 413);
+    try {
+      const body = JSON.parse(raw || '{}') as { projectId?: string; runId?: string; email?: string };
+      await resendShareInvite(env, request, { ...actorOf(auth.cred.user), email: auth.cred.user.email }, {
+        projectId: body.projectId || '',
+        runId: body.runId || undefined,
+        email: body.email || '',
+      });
+      return jsonResponse({ ok: true });
+    } catch (e) {
+      return jsonResponse({ error: e instanceof SyntaxError ? 'Permintaan tidak valid.' : e instanceof Error ? e.message : 'Gagal mengirim ulang undangan.' }, errStatus(e) || 400);
+    }
+  }
+
   if (pathname === '/api/replay/shares') {
     const auth = await requireAuth(request, env.DB, request.method === 'GET' ? 'read' : 'share');
     if ('response' in auth) return auth.response;
@@ -182,14 +221,12 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
         return jsonResponse({ error: 'Permintaan tidak valid.' }, 400);
       }
       try {
-        return jsonResponse({
-          ok: true,
-          item: await addUserShare(env.DB, actor, {
-            projectId: body.projectId || '',
-            runId: body.runId || undefined,
-            email: body.email || '',
-          }),
+        const added = await addUserShare(env, request, { ...actor, email: auth.cred.user.email }, {
+          projectId: body.projectId || '',
+          runId: body.runId || undefined,
+          email: body.email || '',
         });
+        return jsonResponse({ ok: true, ...added });
       } catch (e) {
         return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal membagikan akses.' }, errStatus(e) || 400);
       }
@@ -232,6 +269,19 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
     }
   }
 
+  if (pathname === '/api/replay/history') {
+    if (request.method !== 'GET') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
+    const auth = await requireAuth(request, env.DB, 'read');
+    if ('response' in auth) return auth.response;
+    try {
+      return jsonResponse(
+        await runHistory(env.DB, url.searchParams.get('projectId') || '', url.searchParams.get('runId') || '', actorOf(auth.cred.user)),
+      );
+    } catch (e) {
+      return jsonResponse({ error: e instanceof Error ? e.message : 'Riwayat tidak dapat dimuat.' }, errStatus(e) || 400);
+    }
+  }
+
   if (pathname === '/api/replay/storage') {
     if (request.method !== 'GET') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
     const auth = await requireAuth(request, env.DB, 'read');
@@ -254,6 +304,16 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
       return jsonResponse(await initUpload(env, { ...body, baseUrl: requestBaseUrl(request) }, actorOf(auth.cred.user)));
     } catch (e) {
       return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal memulai upload.' }, errStatus(e) || 400);
+    }
+  }
+
+  const guideUploadMatch = pathname.match(/^\/api\/replay\/upload\/([A-Za-z0-9_-]{43})\/guide\/(\d{3}\.(?:jpg|webp))$/);
+  if (guideUploadMatch) {
+    if (request.method !== 'PUT') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
+    try {
+      return jsonResponse(await writeUploadedGuideImageToR2(env, guideUploadMatch[1], guideUploadMatch[2], request));
+    } catch (e) {
+      return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal mengunggah gambar panduan.' }, errStatus(e) || 400);
     }
   }
 

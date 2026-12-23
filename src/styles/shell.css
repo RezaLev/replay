@@ -610,6 +610,7 @@ dialog .dialog-foot {
 .sb-scroll {
   flex: 1;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   margin: 0 -4px;
   padding: 0 4px;
@@ -617,6 +618,7 @@ dialog .dialog-foot {
 
 .sb-nav {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 2px;
 }
 
@@ -717,6 +719,7 @@ dialog .dialog-foot {
 }
 
 .sb-folder-row .sb-folder {
+  min-width: 0;
   padding-right: 8px;
 }
 
@@ -747,6 +750,7 @@ dialog .dialog-foot {
 
 .sb-folder-text {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-width: 0;
   line-height: 1.2;
@@ -1012,6 +1016,8 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
 .page-head-compact .page-sub { display: flex; align-items: center; gap: 8px; margin: 2px 0 0; max-width: none; font-size: 13px; line-height: 20px; min-width: 0; }
 .page-head-compact .page-sub .ui-badge { flex: none; height: 20px; padding: 2px 8px; font-size: 11px; gap: 5px; }
 .page-head-compact .page-sub-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-head-compact .page-sub-meta { flex: none; white-space: nowrap; }
+.page-head-compact .page-sub-text + .page-sub-meta::before { content: '·'; margin-right: 8px; }
 .page-head-compact .page-back, .page-head-compact .page-actions .record-manage {
   width: 36px; height: 36px; margin: 0; padding: 0; display: inline-grid; place-items: center; flex: none;
   border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text-2); box-shadow: var(--shadow-xs);
@@ -1138,4 +1144,9 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
   .is-rail .sb-me-wrap { padding: 4px; border: 0; background: transparent; }
   .is-rail .sb-folder-row .sb-dot::after { display: none; }
   .is-rail .sb-folder-row .sb-dot { width: 22px; height: 22px; background: color-mix(in oklch, var(--dot, var(--primary)) 16%, white); color: color-mix(in oklch, var(--dot, var(--primary)) 70%, black); }
+}
+@media (max-width: 560px) {
+  .page-head-compact .page-sub { flex-wrap: wrap; row-gap: 2px; }
+  .page-head-compact .page-sub-meta { flex-basis: 100%; }
+  .page-head-compact .page-sub-text + .page-sub-meta::before { content: none; }
 }

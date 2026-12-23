@@ -6,6 +6,7 @@ import { createSmtpMailerFromEnv, readSmtpConfigFromEnv } from './email.ts';
 import { createResendMailer } from '../workers/lib/mailer.ts';
 import { createPostgresD1Adapter, createPostgresPoolFromEnv, ensurePostgresSchema } from './postgres.ts';
 import { createS3R2Bucket, readS3ConfigFromEnv } from './s3.ts';
+import { sweepExpiredUploads } from '../workers/lib/storage.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.resolve(process.env.REPLAY_DIST_DIR || path.join(rootDir, 'dist'));
@@ -46,6 +47,15 @@ async function main() {
     },
   });
 
+  // Same sweep as the Worker cron: expired upload sessions and the objects PUT to their presigned URLs.
+  const sweepMs = Math.max(60_000, Number(process.env.UPLOAD_SWEEP_INTERVAL_MS) || 30 * 60 * 1000);
+  const sweep = () =>
+    sweepExpiredUploads({ DB: db, BUCKET: bucket })
+      .then((r) => r.rows && console.log(`sweepExpiredUploads: ${r.rows} sesi, ${r.objects} objek`))
+      .catch((err) => console.error('sweepExpiredUploads gagal:', err));
+  const sweepTimer = setInterval(sweep, sweepMs);
+  sweepTimer.unref();
+
   const server = http.createServer(createNodeHttpListener(handler, process.env.SHARE_PUBLIC_URL));
   server.listen(port, host, () => {
     console.log(`Replay server listening on http://${host}:${port} (bucket=${s3Config.bucketName})`);
@@ -53,6 +63,7 @@ async function main() {
 
   const shutdown = (signal: string) => {
     console.log(`Received ${signal}, shutting down...`);
+    clearInterval(sweepTimer);
     server.close(async () => {
       await pool.end().catch(() => undefined);
       process.exit(0);

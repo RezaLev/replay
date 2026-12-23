@@ -1,0 +1,39 @@
+import { ADMIN, expect, login, test, uploadRecording } from './fixtures.ts';
+
+test('smoke: login admin, library, unggah rekaman, tampilan folder', async ({ page }) => {
+  const projectName = `Smoke ${Date.now().toString(36)}`;
+  const title = 'Checkout berhasil';
+
+  await test.step('Login sebagai admin', async () => {
+    await login(page, ADMIN.email, ADMIN.password);
+  });
+
+  await test.step('Lihat Library', async () => {
+    await expect(page.getByRole('heading', { name: 'Semua rekaman' })).toBeVisible();
+    await expect(page.getByRole('navigation', { name: 'Navigasi utama' })).toBeVisible();
+  });
+
+  const rec = await test.step('Unggah rekaman lewat API (init → commit)', async () =>
+    uploadRecording({ projectName, title, status: 'passed', duration: 4200 }),
+  );
+
+  await test.step('Buka folder di sidebar', async () => {
+    await page.reload();
+    await page.getByRole('button', { name: projectName, exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`/folders/${rec.projectId}$`));
+    await expect(page.getByRole('heading', { name: projectName })).toBeVisible();
+  });
+
+  await test.step('Folder terbuka di tab Skema (bawaan)', async () => {
+    await expect(page.getByRole('tab', { name: 'Skema' })).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByText(title).first()).toBeVisible();
+  });
+
+  await test.step('Pindah ke tab Rekaman dan lihat rekaman yang diunggah', async () => {
+    const rekaman = page.getByRole('tab', { name: 'Rekaman', exact: true });
+    await expect(rekaman).toHaveText(/Rekaman\s*1/);
+    await rekaman.click();
+    await expect(rekaman).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByText(title).first()).toBeVisible();
+  });
+});

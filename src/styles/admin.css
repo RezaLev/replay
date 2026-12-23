@@ -139,7 +139,16 @@ select.ui-input { appearance: auto; }
 .private-share-empty { margin: 0; padding: 14px; color: var(--muted-foreground); font-size: 13px; }
 .private-share-row { display: flex; align-items: center; gap: 10px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
 .private-share-row:last-child { border-bottom: 0; }
-.private-share-email { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.private-share-who { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 3px; }
+.private-share-email { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.private-share-who .ui-badge { height: 18px; padding: 0 6px; font-size: 11px; }
+.private-share-row .ui-btn { flex: none; padding-inline: 8px; }
+@media (max-width: 560px) {
+  /* Pending rows: the email + badge keep the full width; the buttons wrap to a line below, right-aligned. */
+  .private-share-row.is-pending { flex-wrap: wrap; row-gap: 2px; }
+  .private-share-row.is-pending .private-share-who { flex-basis: calc(100% - 64px); }
+  .private-share-row.is-pending .private-share-who + .ui-btn { margin-left: auto; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .adm-bar > div { transition: none; }

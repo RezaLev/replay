@@ -198,6 +198,13 @@ class BuildKitTest(unittest.TestCase):
                     'rules/AGENTS-replay-snippet.md',
                 ):
                     self.assertIn(required, names)
+                skill = zf.read('skills/replay/SKILL.md').decode()
+            self.assertIn('guideUploadUrls', skill)  # MCP path carries Panduan images via presigned URLs
+
+    def test_agent_setup_lists_every_script_in_the_zip(self):
+        setup = (Path(build_kit.ROOT) / 'public' / 'agent-setup.txt').read_text(encoding='utf-8')
+        for _, arcname, _ in build_kit.EXTRA_FILES:
+            self.assertIn(Path(arcname).name, setup)
 
 
 class LocalizeTest(unittest.TestCase):
@@ -260,9 +267,14 @@ class SkemaTest(unittest.TestCase):
             self.assertIsNone(skema['bukti'])
 
 
+def fake_jpg(tag):
+    """Stand-in for a painted screencast JPEG: big enough not to count as a blank (flat) frame."""
+    return b'\xff\xd8\xff' + tag + bytes(range(256)) * 40 + b'\xff\xd9'
+
+
 def make_guide_trace(path):
     """Synthetic trace: goto, fill email, fill password, click (slow actionability), a hidden hook click."""
-    def jpg(tag): return b'\xff\xd8\xff' + tag + b'\xff\xd9'
+    jpg = fake_jpg
     ctx = {'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 1000, 'options': {'viewport': {'width': 1280, 'height': 800}}}
     snap = lambda cid, url: {'type': 'frame-snapshot', 'snapshot': {'callId': cid, 'phase': 'before', 'pageId': 'p1', 'frameUrl': url, 'isMainFrame': True, 'viewport': {'width': 1280, 'height': 800}}}
     ctx_lines = [
@@ -317,9 +329,9 @@ class GuideTest(unittest.TestCase):
         self.assertEqual(email['url'], 'http://app.test/login?token=%5Bdisembunyikan%5D')
         self.assertTrue(email['waktu'].endswith('Z'))
         # frame choice: last frame at/before the moment the action is performed (not before.startTime)
-        self.assertEqual(email['image'], '001.jpg'); self.assertEqual(imgs['001.jpg'], b'\xff\xd8\xff1\xff\xd9')
-        self.assertEqual(imgs['002.jpg'], b'\xff\xd8\xff1\xff\xd9')
-        self.assertEqual(imgs['003.jpg'], b'\xff\xd8\xff3\xff\xd9')  # f3@1600 <= performing@1650; f4@1700 is after
+        self.assertEqual(email['image'], '001.jpg'); self.assertEqual(imgs['001.jpg'], fake_jpg(b'1'))
+        self.assertEqual(imgs['002.jpg'], fake_jpg(b'1'))
+        self.assertEqual(imgs['003.jpg'], fake_jpg(b'3'))  # f3@1600 <= performing@1650; f4@1700 is after
         self.assertEqual(click['text'], 'Klik tombol Masuk')
         blob = json.dumps(g, ensure_ascii=False)
         self.assertNotIn('sandi-super', blob); self.assertNotIn('abc', blob)
@@ -388,13 +400,14 @@ def make_modern_trace(path, with_box=False):
         z.writestr('0-trace.network', json.dumps({'type': 'resource-snapshot', 'snapshot': {'_resourceType': 'stylesheet', '_monotonicTime': 1005, '_frameref': 'f1',
             'request': {'method': 'GET', 'url': 'http://app.test/a.css'}, 'response': {'status': 200, 'content': {'mimeType': 'text/css', '_sha1': 'abc.css'}}}}))
         z.writestr('resources/abc.css', b'input{width:10px}')
-        z.writestr('screencast/f1.jpeg', b'\xff\xd8\xff1\xff\xd9')
+        z.writestr('screencast/f1.jpeg', fake_jpg(b'1'))
 
 
 class FakeNode:
     """Stands in for `node guide_boxes.mjs`: records the job and answers with canned boxes."""
-    def __init__(self, boxes=None, exc=None, stdout=None, images=None):
+    def __init__(self, boxes=None, exc=None, stdout=None, images=None, prints=None):
         self.boxes, self.exc, self.stdout, self.calls, self.job, self.images = boxes, exc, stdout, 0, None, images or {}
+        self.prints = prints or {}  # id -> thumbnail bytes (guide_boxes.mjs "prints", base64 on the wire)
 
     def __call__(self, cmd, **kw):
         self.calls += 1; self.kw = kw; self.cmd = cmd
@@ -404,7 +417,8 @@ class FakeNode:
         paths = {}
         for k, data in self.images.items():  # image bytes the "renderer" wrote into the job's imagesDir
             p = Path(self.job['imagesDir']); p.mkdir(exist_ok=True); (p / f'{k}.webp').write_bytes(data); paths[k] = str(p / f'{k}.webp')
-        out = self.stdout if self.stdout is not None else json.dumps({'boxes': self.boxes, 'images': paths})
+        out = self.stdout if self.stdout is not None else json.dumps({'boxes': self.boxes, 'images': paths,
+                                                                      'prints': {k: base64.b64encode(v).decode() for k, v in self.prints.items()}})
         return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr='')
 
 
@@ -513,5 +527,484 @@ class UploadUserAgentTest(unittest.TestCase):
         self.assertTrue(all(ua == collect.USER_AGENT for _, ua in seen))
 
 
+class BatchTest(unittest.TestCase):
+    def test_new_batch_id_uses_github_run_or_uuid(self):
+        self.assertEqual(collect.new_batch_id({'GITHUB_ACTIONS': 'true', 'GITHUB_RUN_ID': '123456', 'GITHUB_RUN_ATTEMPT': '2'}), 'gh-123456-2')
+        self.assertEqual(collect.new_batch_id({'GITHUB_ACTIONS': 'true', 'GITHUB_RUN_ID': '99'}), 'gh-99-1')
+        a, b = collect.new_batch_id({}), collect.new_batch_id({})
+        self.assertRegex(a, r'^[0-9a-f]{32}$'); self.assertNotEqual(a, b)
+
+    def test_one_batch_per_collect_call_and_sent_on_upload_init(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            def report(name):
+                p = d / name / 'report.json'; p.parent.mkdir()
+                p.write_text(json.dumps({'suites': [{'title': 'a.spec.ts', 'specs': [
+                    {'title': t, 'tests': [{'projectName': 'chromium', 'results': [{'status': 'passed', 'startTime': '2026-01-01T00:00:00Z', 'duration': 5}]}]}
+                    for t in ('satu', 'dua')]}]}))
+                return p
+            root = d / 'rec'
+            err = io.StringIO()
+            with mock.patch.dict(collect.os.environ, {}, clear=True), mock.patch('sys.stderr', err):
+                collect.collect(report('r1'), d, 'Regresi pagi', root=root)
+                collect.collect(report('r2'), d, 'Regresi sore', root=root)
+            saved = [line.split(' -> ', 1)[1] for line in err.getvalue().splitlines() if line.startswith('Replay: disimpan -> ')]
+            self.assertEqual(sorted(saved), sorted(str(p.parent) for p in root.glob('*/*/run.json')))  # local mode prints each folder
+            metas = [json.loads(p.read_text()) for p in root.glob('*/*/run.json')]
+            by_label = {}
+            for m in metas: by_label.setdefault(m['batchLabel'], set()).add(m['batchId'])
+            self.assertEqual(sorted(by_label), ['Regresi pagi', 'Regresi sore'])
+            self.assertTrue(all(len(ids) == 1 for ids in by_label.values()))
+            self.assertNotEqual(by_label['Regresi pagi'], by_label['Regresi sore'])
+
+        bodies = []
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        def fake_urlopen(req, timeout=None):
+            bodies.append(json.loads(req.data or b'{}'))
+            return Resp(json.dumps({'uploadToken': 't', 'uploadUrl': None}).encode())
+        with mock.patch('urllib.request.urlopen', fake_urlopen):
+            collect.upload_remote('https://replay.example', 'rk_x', {'name': 'p', 'path': '/p'},
+                                  {'id': 'r', 'title': 't', 'batchId': 'gh-1-1', 'batchLabel': 'CI'}, None)
+        self.assertEqual((bodies[0]['batchId'], bodies[0]['batchLabel']), ('gh-1-1', 'CI'))
+
+
+class GuideUploadTest(unittest.TestCase):
+    GUIDE = {'v': 1, 'steps': [{'n': 1, 'text': 'a', 'image': '001.webp'}, {'n': 2, 'text': 'b', 'image': '002.jpg'},
+                               {'n': 3, 'text': 'c', 'image': '003.webp'}, {'n': 4, 'text': 'd', 'image': None}]}
+    IMAGES = {'001.webp': b'RIFF0000WEBP', '002.jpg': b'\xff\xd8' + b'x' * (600 * 1024), '003.webp': b'RIFF1111WEBP'}
+
+    def run_upload(self, init_extra, fail=(), video_path=None):
+        calls = []
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        def fake_urlopen(req, timeout=None):
+            calls.append(req)
+            if req.full_url.endswith('/init'):
+                return Resp(json.dumps({'uploadToken': 't', 'uploadUrl': None, **init_extra}).encode())
+            if req.full_url in fail: raise collect.urllib.error.URLError('boom')
+            return Resp(json.dumps({'ok': True, 'guideSteps': 4}).encode())
+        meta = {'id': 'r', 'title': 't', 'guide': self.GUIDE, 'guideImages': self.IMAGES}
+        with mock.patch('urllib.request.urlopen', fake_urlopen), mock.patch('sys.stderr', io.StringIO()):
+            collect.upload_remote('https://replay.example', 'rk_x', {'name': 'p', 'path': '/p'}, meta, video_path)
+        return calls
+
+    def test_presigned_guide_images_are_put_and_commit_carries_steps_only(self):
+        urls = {'001.webp': 'https://r2.example/g1', '003.webp': 'https://r2.example/g3'}
+        calls = self.run_upload({'guideUploadUrls': urls}, fail={'https://r2.example/g3'})
+        init = json.loads(calls[0].data)
+        self.assertEqual(init['guideImages'], ['001.webp', '003.webp'])  # 002 is over the 512 KB per-image limit
+        puts = [c for c in calls if c.get_method() == 'PUT']
+        self.assertEqual([c.full_url for c in puts], ['https://r2.example/g1', 'https://r2.example/g3'])
+        self.assertEqual(puts[0].get_header('Content-type'), 'image/webp')
+        self.assertIsNone(puts[0].get_header('Authorization'))
+        self.assertEqual(puts[0].data, self.IMAGES['001.webp'])
+        commit = json.loads(calls[-1].data)
+        self.assertNotIn('images', commit['guide'])
+        self.assertEqual([s['image'] for s in commit['guide']['steps']], ['001.webp', None, None, None])  # failed PUT -> null
+        self.assertEqual(self.GUIDE['steps'][0]['image'], '001.webp')  # input not mutated
+
+    def test_sizes_are_declared_and_returned_content_types_are_sent_exactly(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            video = Path(tmp) / 'video.webm'; video.write_bytes(b'\x1aE\xdf\xa3' + b'v' * 96)
+            uploads = {'001.webp': {'url': 'https://r2.example/new1', 'contentType': 'image/webp', 'bytes': 12},
+                       '003.webp': {'url': 'https://r2.example/new3', 'contentType': 'image/webp'}}
+            calls = self.run_upload({'uploadUrl': 'https://r2.example/v', 'contentType': 'video/webm',
+                                     'guideUploadUrls': {'001.webp': 'https://r2.example/old1', '003.webp': 'https://r2.example/old3'},
+                                     'guideUploads': uploads}, video_path=video)
+        init = json.loads(calls[0].data)
+        self.assertEqual(init['videoBytes'], 100)
+        self.assertEqual(init['guideImageBytes'], {'001.webp': len(self.IMAGES['001.webp']), '003.webp': len(self.IMAGES['003.webp'])})
+        puts = [c for c in calls if c.get_method() == 'PUT']
+        self.assertEqual([c.full_url for c in puts], ['https://r2.example/v', 'https://r2.example/new1', 'https://r2.example/new3'])
+        self.assertEqual([c.get_header('Content-type') for c in puts], ['video/webm', 'image/webp', 'image/webp'])
+        self.assertEqual(len(puts[0].data), 100)
+
+    def test_older_server_without_guide_upload_urls_falls_back_to_inline_base64(self):
+        calls = self.run_upload({})
+        self.assertEqual([c.full_url for c in calls], ['https://replay.example/api/replay/upload/init', 'https://replay.example/api/replay/upload/commit'])
+        commit = json.loads(calls[-1].data)
+        self.assertEqual(sorted(commit['guide']['images']), ['001.webp', '002.jpg', '003.webp'])
+        self.assertEqual(base64.b64decode(commit['guide']['images']['001.webp']), self.IMAGES['001.webp'])
+
+    def test_no_guide_sends_no_guide_images(self):
+        bodies = []
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        def fake_urlopen(req, timeout=None):
+            bodies.append(json.loads(req.data)); return Resp(json.dumps({'uploadToken': 't', 'guideUploadUrls': {}}).encode())
+        with mock.patch('urllib.request.urlopen', fake_urlopen):
+            collect.upload_remote('https://replay.example', 'rk_x', {'name': 'p', 'path': '/p'}, {'id': 'r', 'title': 't'}, None)
+        self.assertNotIn('guideImages', bodies[0]); self.assertIsNone(bodies[1]['guide'])
+
+
 if __name__ == '__main__':
     unittest.main()
+
+
+def make_retry_trace(path):
+    """Synthetic trace of a test that: opens a page (first frame still blank), opens a row menu inside
+    expect(...).toPass() where attempt 1 fails, swallows one failing click (try/catch), fills a password
+    (#pw is type=password only in the DOM snapshot), its confirmation and a note repeating the same value,
+    then fails on the last click (the test's failure)."""
+    ctx = {'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 1000, 'options': {'viewport': {'width': 1280, 'height': 720}}}
+    blank = b'\xff\xd8\xff' + b'\x00' * 200 + b'\xff\xd9'
+    calls = []  # (cid, parent, method(test), title, params, class, ctxmethod, ctxparams, start, end, err)
+    t = [2000]
+
+    def call(cid, parent, title, params, method, cparams, dur=40, err=False):
+        start = t[0]; t[0] += dur + 10
+        calls.append((cid, parent, title, params, method, cparams, start, start + dur, err))
+    loc = lambda s: {'locator': s}
+    call('g0', 's1', 'Navigate', {'url': 'http://127.0.0.1:3100/app'}, 'goto', {'url': 'http://127.0.0.1:3100/app'}, dur=100)
+    call('h1', 'tp', 'Hover', loc("getByRole('button', { name: 'Baris 1', exact: true })"), 'hover', {'selector': 'a'})
+    call('c1', 'tp', 'Click', loc("getByRole('button', { name: 'Kelola Baris' })"), 'click', {'selector': 'b'})
+    call('m1', 'tp', 'Click', loc("getByRole('menuitem', { name: 'Bagikan' })"), 'click', {'selector': 'c'}, dur=2000, err=True)
+    call('h2', 'tp', 'Hover', loc("getByRole('button', { name: 'Baris 1', exact: true })"), 'hover', {'selector': 'a'})
+    call('c2', 'tp', 'Click', loc("getByRole('button', { name: 'Kelola Baris' })"), 'click', {'selector': 'b'})
+    call('m2', 'tp', 'Click', loc("getByRole('menuitem', { name: 'Bagikan' })"), 'click', {'selector': 'c'})
+    call('k1', 's1', 'Click', loc("getByRole('button', { name: 'Opsional' })"), 'click', {'selector': 'k'}, err=True)
+    call('f1', 's2', 'Fill "Rahasia-123"', {'locator': "locator('#pw')", 'value': 'Rahasia-123'}, 'fill', {'selector': '#pw', 'value': 'Rahasia-123'})
+    call('f2', 's2', 'Fill "Rahasia-123"', {'locator': "locator('#ulang')", 'value': 'Rahasia-123'}, 'fill', {'selector': '#ulang', 'value': 'Rahasia-123'})
+    call('f3', 's2', 'Fill "kata: Rahasia-123"', {'locator': "getByLabel('Catatan')", 'value': 'kata: Rahasia-123'}, 'fill', {'selector': 'n', 'value': 'kata: Rahasia-123'})
+    call('x1', 's2', 'Click', loc("getByRole('dialog', { name: 'Masuk' }).getByRole('button', { name: 'Kirim' })"), 'click', {'selector': 'x'}, err=True)
+    test_lines = [ctx,
+        {'type': 'before', 'callId': 's1', 'method': 'test.step', 'title': 'Buka menu baris', 'startTime': 1990},
+        {'type': 'before', 'callId': 'tp', 'parentId': 's1', 'method': 'expect', 'title': 'Expect "toPass"', 'startTime': 2140}]
+    ctx_lines = [ctx]
+    frame = 0
+
+    def add_frame(ts, data):
+        nonlocal frame
+        frame += 1; name = f'screencast/f{frame}.jpeg'
+        ctx_lines.append({'type': 'screencast-frame', 'pageId': 'p1', 'file': name, 'width': 1280, 'height': 720, 'timestamp': ts})
+        frames[name] = data
+    frames = {}
+    add_frame(1995, blank)  # about:blank before the navigation
+    for cid, parent, title, params, method, cparams, start, end, err in calls:
+        if cid == 'f1':
+            test_lines.append({'type': 'after', 'callId': 's1', 'endTime': start - 5})
+            test_lines.append({'type': 'before', 'callId': 's2', 'method': 'test.step', 'title': 'Masuk dengan Rahasia-123', 'startTime': start - 4})
+        test_lines.append({'type': 'before', 'callId': cid, 'parentId': parent, 'method': 'pw:api', 'title': title, 'params': params, 'startTime': start})
+        test_lines.append({'type': 'after', 'callId': cid, 'endTime': end, **({'error': {'message': 'Timeout'}} if err else {})})
+        if cid == 'm2':
+            test_lines.append({'type': 'after', 'callId': 'tp', 'endTime': end + 1})
+        cls = 'Frame'
+        ctx_lines.append({'type': 'before', 'callId': cid, 'class': cls, 'method': method, 'startTime': start, 'params': cparams})
+        if method == 'goto':
+            add_frame(start + 30, blank)  # still blank while loading
+            add_frame(end + 5, fake_jpg(b'loaded'))
+        else:
+            add_frame(start + 12, fake_jpg(cid.encode()))  # painted once the action ran
+            ctx_lines.append({'type': 'log', 'callId': cid, 'time': start + 10, 'message': f'  performing {method} action'})
+            if cid in ('f1', 'f2'):
+                html = ['HTML', {}, ['BODY', {}, ['LABEL', {'for': cid}, 'Sandi baru' if cid == 'f1' else 'Ulangi'],
+                                    ['INPUT', {'__playwright_target__': '', 'id': cid, 'type': 'password'}]]]
+                ctx_lines.append({'type': 'frame-snapshot', 'snapshot': {'callId': cid, 'phase': 'action', 'pageId': 'p1', 'frameId': 'fr1', 'frameUrl': 'http://127.0.0.1:3100/app',
+                                  'isMainFrame': True, 'html': html, 'timestamp': start + 9, 'viewport': {'width': 1280, 'height': 720}}})
+        ctx_lines.append({'type': 'after', 'callId': cid, 'endTime': end, **({'error': {'message': 'Timeout'}} if err else {})})
+    test_lines.append({'type': 'after', 'callId': 's2', 'endTime': t[0], 'error': {'message': 'Timeout'}})
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('0-trace.trace', '\n'.join(json.dumps(x) for x in ctx_lines))
+        z.writestr('test.trace', '\n'.join(json.dumps(x) for x in test_lines))
+        for name, data in frames.items(): z.writestr(name, data)
+
+
+class GuideQualityTest(unittest.TestCase):
+    def capture(self, maker=make_retry_trace):
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / 'trace.zip'; maker(trace)
+            with mock.patch.object(trace_capture.shutil, 'which', return_value=None):
+                return trace_capture.capture(trace, d)
+
+    def test_failed_retry_attempts_and_caught_failures_are_dropped_final_failure_kept(self):
+        steps = self.capture()['guide']['steps']
+        texts = [s['text'] for s in steps]
+        self.assertEqual(texts[:3], ['Buka halaman /app', 'Klik tombol Kelola Baris', 'Klik menu Bagikan'])  # one attempt, hover merged
+        self.assertEqual(sum(t == 'Klik menu Bagikan' for t in texts), 1)
+        self.assertNotIn('Klik tombol Opsional', texts)  # caught failure
+        self.assertEqual(texts[-1], 'Klik tombol Kirim di dialog Masuk')
+        self.assertTrue(steps[-1]['failed'])
+        self.assertTrue(all('failed' not in s for s in steps[:-1]))
+        self.assertFalse(any(s['action'] == 'hover' for s in steps))
+
+    def test_skema_drops_failed_attempts_too(self):
+        r = self.capture()
+        self.assertEqual(r['skema']['langkah'], ['Buka menu baris', f'Masuk dengan {localize.MASK}'])
+
+    def test_goto_skips_blank_frames(self):
+        steps, imgs = (lambda r: (r['guide']['steps'], r['guideImages']))(self.capture())
+        self.assertEqual(steps[0]['action'], 'goto')
+        self.assertEqual(imgs[steps[0]['image']], fake_jpg(b'loaded'))
+        for name, data in imgs.items():
+            self.assertGreater(len(data), 1000, name)  # no flat frame anywhere
+
+    def test_secrets_masked_by_dom_type_repeated_value_and_everywhere(self):
+        r = self.capture()
+        steps = r['guide']['steps']
+        self.assertIn("Isi kolom Sandi baru dengan '••••'", [s['text'] for s in steps])
+        self.assertIn("Isi kolom Ulangi dengan '••••'", [s['text'] for s in steps])
+        self.assertIn("Isi kolom Catatan dengan 'kata: ••••'", [s['text'] for s in steps])
+        blob = json.dumps({k: r[k] for k in ('guide', 'events', 'skema')}, ensure_ascii=False)
+        self.assertNotIn('Rahasia-123', blob)
+        self.assertEqual(r['secretValues'], ['Rahasia-123'])
+
+    def test_steps_carry_their_test_step_group(self):
+        steps = self.capture()['guide']['steps']
+        self.assertEqual(steps[0]['group'], 'Buka menu baris')
+        self.assertEqual(steps[-1]['group'], f'Masuk dengan {localize.MASK}')
+        self.assertTrue(all('inVideo' not in s for s in steps))  # single page = the video page
+
+    def test_video_start_comes_from_first_context_not_first_file(self):
+        def maker(path):
+            def ctx_file(wall, page, frame_ts, cid, start):
+                return '\n'.join(json.dumps(x) for x in [
+                    {'type': 'context-options', 'wallTime': wall, 'monotonicTime': 1000},
+                    {'type': 'screencast-frame', 'pageId': page, 'file': f'screencast/{page}.jpeg', 'width': 1280, 'height': 720, 'timestamp': frame_ts},
+                    {'type': 'before', 'callId': cid, 'class': 'Frame', 'method': 'click', 'startTime': start, 'params': {'selector': 'b'}},
+                    {'type': 'frame-snapshot', 'snapshot': {'callId': cid, 'phase': 'before', 'pageId': page, 'frameUrl': 'http://app.test/', 'isMainFrame': True}},
+                    {'type': 'after', 'callId': cid, 'endTime': start + 10}])
+            with zipfile.ZipFile(path, 'w') as z:
+                # 0-trace sorts first but is the context the test opened later (guest window)
+                z.writestr('0-trace.trace', ctx_file(1_700_000_005_000, 'guest', 1100, 'cg', 1200))
+                z.writestr('1-trace.trace', ctx_file(1_700_000_000_000, 'owner', 1050, 'co', 1100))
+                z.writestr('screencast/guest.jpeg', fake_jpg(b'g')); z.writestr('screencast/owner.jpeg', fake_jpg(b'o'))
+        r = self.capture(maker)
+        self.assertEqual(r['videoStart'], trace_capture.iso(1_700_000_000_000 - 1000 + 1050))
+        by_text = {s['waktu']: s for s in r['guide']['steps']}
+        owner, guest = sorted(by_text.values(), key=lambda s: s['waktu'])
+        self.assertNotIn('inVideo', owner)
+        self.assertIs(guest['inVideo'], False)
+
+    def test_blank_frame_detection(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'z.zip'
+            with zipfile.ZipFile(p, 'w') as z:
+                z.writestr('a.jpeg', b'\xff\xd8' + b'\x00' * 3000); z.writestr('b.jpeg', fake_jpg(b'x'))
+            with zipfile.ZipFile(p) as z:
+                self.assertTrue(trace_capture._blank_frame(z, (0, 'a.jpeg', 1280, 720)))
+                self.assertFalse(trace_capture._blank_frame(z, (0, 'b.jpeg', 640, 360)))
+                self.assertTrue(trace_capture._blank_frame(z, (0, 'missing.jpeg', 1280, 720)))
+
+
+class LocatorTextTest(unittest.TestCase):
+    def d(self, loc):
+        return localize.describe_locator(loc)[0].replace('**', '')
+
+    def test_chained_locators_describe_the_target_with_context(self):
+        dlg = "getByRole('dialog', { name: 'Bagikan folder' })"
+        self.assertEqual(self.d(dlg + ".getByRole('button', { name: 'Bagikan' })"), 'tombol Bagikan di dialog Bagikan folder')
+        self.assertEqual(self.d(dlg + ".getByLabel('Email penerima')"), 'kolom Email penerima di dialog Bagikan folder')
+        self.assertEqual(self.d(dlg + ".locator('.private-share-row').filter({ hasText: 'a@b.test' }).getByRole('button', { name: 'Kirim ulang' })"),
+                         'tombol Kirim ulang pada baris a@b.test di dialog Bagikan folder')
+        self.assertEqual(self.d("locator('.share-row', { hasText: 'Budi' }).getByRole('button', { name: 'Cabut' })"), 'tombol Cabut pada baris Budi')
+        self.assertEqual(self.d("getByRole('row', { name: 'Budi' }).getByRole('checkbox')"), 'kotak centang pada baris Budi')
+        self.assertEqual(self.d("getByText('Bayar dengan kartu').first()"), "teks 'Bayar dengan kartu' pertama")
+        self.assertEqual(self.d("getByRole('tab', { name: /^Rekaman/ })"), 'tab Rekaman')
+
+    def test_filter_and_position_modifiers_narrow_their_own_segment(self):
+        self.assertEqual(self.d("getByRole('button', { name: 'Hapus' }).first()"), 'tombol Hapus pertama')
+        self.assertEqual(self.d("getByRole('row').filter({ hasText: 'Budi' })"), "baris yang memuat teks 'Budi'")
+        self.assertEqual(self.d("getByTestId('item').filter({ hasText: 'a' }).filter({ hasNotText: 'b' }).nth(-1)"),
+                         "elemen item terakhir yang memuat teks 'a' dan tidak memuat teks 'b'")
+        # modifiers on an ancestor stay with the ancestor's context, the target keeps its own
+        self.assertEqual(self.d("getByRole('dialog', { name: 'Bagikan folder' }).getByRole('row').filter({ hasText: /Budi/i }).nth(1)"
+                                ".getByRole('button', { name: 'Cabut' }).last()"),
+                         'tombol Cabut terakhir pada baris Budi ke-2 di dialog Bagikan folder')
+
+    def test_playwright_titles_use_the_same_rule(self):
+        loc = "getByRole('dialog', { name: 'Bagikan folder' }).getByRole('button', { name: 'Bagikan' })"
+        self.assertEqual(localize.localize_action('Click', {'locator': loc}), 'Klik tombol **Bagikan** di dialog **Bagikan folder**')
+        self.assertEqual(localize.localize_expect('toBeVisible', {'locator': loc}), 'Tombol **Bagikan** di dialog **Bagikan folder** terlihat di layar')
+
+    def test_secret_fields_widened(self):
+        for loc in ("locator('#auth-confirm')", "getByLabel('Ulangi kata sandi')", "getByPlaceholder('Kode OTP')", "locator('#pwd')",
+                    "getByLabel('PIN')", "locator('input[name=passcode]')", "getByLabel('API key')"):
+            self.assertTrue(localize.describe_locator(loc)[1], loc)
+        for loc in ("getByLabel('Email')", "getByRole('button', { name: 'Spinner' })", "getByLabel('Pinned')", "getByLabel('Passport')"):
+            self.assertFalse(localize.describe_locator(loc)[1], loc)
+        text = localize.localize_action('Fill "x-secret-1"', {'locator': "locator('#auth-confirm')", 'value': 'x-secret-1'})
+        self.assertEqual(text, f"Isi elemen **#auth-confirm** dengan '{localize.MASK}'")
+
+    def test_loopback_origins_are_stripped_from_step_text(self):
+        self.assertEqual(localize.localize_action('Navigate', {'url': 'http://127.0.0.1:3100/login?mode=invite'}), 'Buka halaman /login?mode=invite')
+        self.assertEqual(localize.localize_action('Navigate', {'url': 'http://localhost:5173'}), 'Buka halaman /')
+        self.assertEqual(localize.localize_action('Navigate', {'url': 'http://192.168.1.5/x'}), 'Buka halaman /x')
+        self.assertEqual(localize.localize_action('Navigate', {'url': 'https://app.example.com/x'}), 'Buka halaman https://app.example.com/x')
+        self.assertEqual(localize.localize_action('Reload', {}), 'Muat ulang halaman')
+
+
+def make_nav_trace(path, second_page=False):
+    """goto /login, then a fill on the loaded page (or, with second_page, on another page/popup)."""
+    ctx = {'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 1000,
+           'options': {'viewport': {'width': 1024, 'height': 640}, 'isMobile': False, 'hasTouch': True, 'colorScheme': 'dark', 'deviceScaleFactor': 3}}
+    html = ['HTML', {}, ['BODY', {}, ['INPUT', {'__playwright_target__': ''}]]]
+    def snap(cid, page, ts, name=None):
+        return {'type': 'frame-snapshot', 'snapshot': {'callId': cid, 'snapshotName': name, 'phase': 'before' if cid else None, 'pageId': page, 'frameId': 'f-' + page, 'frameUrl': 'http://app.test/login',
+                'isMainFrame': True, 'html': html, 'timestamp': ts, 'resourceOverrides': []}}
+    p2 = 'p2' if second_page else 'p1'
+    lines = [
+        ctx,
+        {'type': 'before', 'callId': 'c0', 'class': 'Frame', 'method': 'goto', 'startTime': 1100, 'params': {'url': 'http://app.test/login'}},
+        snap('c0', 'p1', 1100, 'before@c0'),
+        {'type': 'screencast-frame', 'pageId': 'p1', 'file': 'screencast/a.jpeg', 'width': 1024, 'height': 640, 'timestamp': 1160},
+        {'type': 'after', 'callId': 'c0', 'endTime': 1150},
+        snap(None, 'p1', 1170),
+        {'type': 'screencast-frame', 'pageId': p2, 'file': 'screencast/b.jpeg', 'width': 1024, 'height': 640, 'timestamp': 1190},
+        {'type': 'before', 'callId': 'c1', 'class': 'Frame', 'method': 'fill', 'startTime': 1200, 'params': {'selector': 'x', 'value': 'v'}},
+        {'type': 'log', 'callId': 'c1', 'time': 1210, 'message': 'attempting fill action'},
+        snap('c1', p2, 1210, 'input@c1'),
+        {'type': 'input', 'callId': 'c1', 'inputSnapshot': 'input@c1'},
+    ]
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('0-trace.trace', '\n'.join(json.dumps(x) for x in lines))
+        z.writestr('screencast/a.jpeg', fake_jpg(b'a')); z.writestr('screencast/b.jpeg', fake_jpg(b'b'))
+
+
+WEBP = b'RIFF\x04\x00\x00\x00WEBPVP8 ab'
+PAGE = bytes((x * 7) % 256 for x in range(trace_capture.PRINT_PIXELS))  # a busy picture
+
+
+class NavImageTest(unittest.TestCase):
+    """A navigation's picture is dropped when the next step on that page shows the same picture (or it shows only a loading page)."""
+    def run_nav(self, fake, second_page=False):
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / 'trace.zip'; make_nav_trace(trace, second_page)
+            with mock.patch.object(trace_capture.subprocess, 'run', fake), mock.patch.object(trace_capture.shutil, 'which', return_value='/usr/bin/node'):
+                return trace_capture.capture(trace, d)['guide']['steps']
+
+    def test_same_picture_as_next_step_drops_navigation_image(self):
+        near = bytearray(PAGE); near[0] ^= 0xff  # a hover-revealed button: a pixel or two
+        fake = FakeNode({'c0': None, 'c1': {'x': 1, 'y': 1, 'w': 5, 'h': 5}}, images={'c0': WEBP, 'c1': WEBP}, prints={'c0': PAGE, 'c1': bytes(near)})
+        goto, fill = self.run_nav(fake)
+        self.assertEqual(goto['action'], 'goto'); self.assertEqual(goto['text'], 'Buka halaman http://app.test/login')
+        self.assertIsNone(goto['image']); self.assertEqual(fill['image'], '002.webp')
+
+    def test_different_picture_keeps_navigation_image(self):
+        other = bytes(255 - x for x in PAGE)
+        fake = FakeNode({'c0': None, 'c1': None}, images={'c0': WEBP, 'c1': WEBP}, prints={'c0': PAGE, 'c1': other})
+        goto, fill = self.run_nav(fake)
+        self.assertEqual(goto['image'], '001.webp'); self.assertEqual(fill['image'], '002.webp')
+
+    def test_loading_page_picture_is_dropped(self):
+        spinner = bytearray([250] * trace_capture.PRINT_PIXELS); spinner[100:110] = b'\x40' * 10  # blank page + spinner
+        fake = FakeNode({'c0': None, 'c1': None}, images={'c0': WEBP, 'c1': WEBP}, prints={'c0': bytes(spinner), 'c1': PAGE})
+        goto, _ = self.run_nav(fake)
+        self.assertIsNone(goto['image'])
+
+    def test_next_step_on_another_page_keeps_navigation_image(self):
+        fake = FakeNode({'c0': None, 'c1': None}, images={'c0': WEBP, 'c1': WEBP}, prints={'c0': PAGE, 'c1': PAGE})
+        goto, fill = self.run_nav(fake, second_page=True)
+        self.assertEqual(goto['image'], '001.webp')
+
+    def test_next_step_without_picture_keeps_navigation_image(self):
+        fake = FakeNode({'c0': None, 'c1': None}, images={'c0': WEBP}, prints={'c0': PAGE})
+        goto, fill = self.run_nav(fake)
+        self.assertEqual(goto['image'], '001.webp'); self.assertEqual(fill['image'], '002.jpg')  # screencast fallback
+
+    def test_without_prints_nothing_is_dropped(self):
+        # older renderer (no "prints") or bad thumbnails: keep the image rather than guess
+        fake = FakeNode({'c0': None, 'c1': None}, images={'c0': WEBP, 'c1': WEBP}, prints={'c0': b'short', 'c1': b'short'})
+        goto, _ = self.run_nav(fake)
+        self.assertEqual(goto['image'], '001.webp')
+
+    def test_same_screencast_frame_drops_navigation_image(self):
+        steps = [{'action': 'goto', '_page': 'p', '_cid': 'a', 'ref': 'r1'}, {'action': 'fill', '_page': 'p', '_cid': 'b', 'ref': 'r1'}]
+        trace_capture._drop_repeated_nav_images(steps, {})
+        self.assertTrue(steps[0].get('_noimg'))
+        steps = [{'action': 'goto', '_page': 'p', '_cid': 'a', 'ref': 'r1'}, {'action': 'fill', '_page': 'p', '_cid': 'b', 'ref': 'r2'}]
+        trace_capture._drop_repeated_nav_images(steps, {})
+        self.assertFalse(steps[0].get('_noimg'))
+
+    def test_render_uses_recorded_context_options(self):
+        fake = FakeNode({'c0': None, 'c1': None})
+        self.run_nav(fake)
+        ctx = fake.job['targets'][0]['context']
+        self.assertEqual(ctx, {'viewport': {'width': 1024, 'height': 640}, 'isMobile': False, 'hasTouch': True, 'colorScheme': 'dark'})
+        self.assertTrue(all(t.get('context') == ctx for t in fake.job['targets']))
+
+    def test_render_viewport_falls_back_to_context_viewport(self):
+        # the snapshots carry no viewport: the image covers the context's viewport, not a hard-coded 1280x720
+        fake = FakeNode({'c0': None, 'c1': None}, images={'c1': WEBP})
+        _, fill = self.run_nav(fake)
+        self.assertEqual(fill['viewport'], {'w': 1024, 'h': 640})
+
+    def test_picture_helpers(self):
+        self.assertTrue(trace_capture._same_picture(PAGE, PAGE))
+        self.assertFalse(trace_capture._same_picture(PAGE, bytes(255 - x for x in PAGE)))
+        self.assertFalse(trace_capture._same_picture(PAGE, None)); self.assertFalse(trace_capture._same_picture(PAGE, PAGE[:-1]))
+        self.assertTrue(trace_capture._flat_picture(bytes([255] * trace_capture.PRINT_PIXELS)))
+        self.assertFalse(trace_capture._flat_picture(PAGE)); self.assertFalse(trace_capture._flat_picture(None))
+        self.assertEqual(trace_capture._render_context({'viewport': None, 'colorScheme': 'evil', 'reducedMotion': 'reduce', 'isMobile': 'yes'}), {'reducedMotion': 'reduce'})
+
+
+class KitVersionTest(unittest.TestCase):
+    def build(self, d, name='kit.zip'):
+        out = build_kit.build_zip(Path(d) / name, Path(d) / 'kitVersion.ts')
+        with zipfile.ZipFile(out) as zf:
+            return zf.read(build_kit.VERSION_ARC).decode().strip(), (Path(d) / 'kitVersion.ts').read_text(), out.read_bytes()
+
+    def test_version_is_a_content_hash_shipped_in_the_kit_and_the_server_constant(self):
+        with tempfile.TemporaryDirectory() as d:
+            v, ts, data = self.build(d)
+            self.assertRegex(v, r'^[0-9a-f]{12}$')
+            self.assertIn(f"export const KIT_VERSION = '{v}';", ts)
+            v2, _, data2 = self.build(d, 'again.zip')
+            self.assertEqual((v, data), (v2, data2))  # deterministic
+        # the committed server constant matches the committed kit (run scripts/build_kit.py after changing the kit)
+        committed = (Path(build_kit.ROOT) / 'shared' / 'kitVersion.ts').read_text()
+        self.assertIn(f"'{v}'", committed)
+        with zipfile.ZipFile(build_kit.OUT_ZIP) as zf:
+            self.assertEqual(zf.read(build_kit.VERSION_ARC).decode().strip(), v)
+
+    def test_version_changes_with_any_kit_file(self):
+        base = [('a.txt', b'1', 0o644), ('b.py', b'2', 0o755)]
+        v = build_kit.kit_version(base)
+        self.assertEqual(v, build_kit.kit_version(list(reversed(base))))
+        self.assertNotEqual(v, build_kit.kit_version([('a.txt', b'1!', 0o644), base[1]]))
+        self.assertNotEqual(v, build_kit.kit_version([base[0], ('b.py', b'2', 0o644)]))
+
+    def test_collect_reads_installed_version(self):
+        with tempfile.TemporaryDirectory() as d:
+            (Path(d) / 'VERSION').write_text('abc123\n')
+            self.assertEqual(collect.kit_version(Path(d) / 'VERSION'), 'abc123')
+            self.assertIsNone(collect.kit_version(Path(d) / 'missing'))
+
+    def test_warning_only_when_server_ships_another_version(self):
+        collect._KIT_WARNED.clear()
+        out = io.StringIO()
+        self.assertFalse(collect.warn_old_kit('v1', 'https://r.example/', local='v1', out=out))
+        self.assertFalse(collect.warn_old_kit(None, 'https://r.example', local='v1', out=out))  # older server: no field
+        self.assertFalse(collect.warn_old_kit('v2', 'https://r.example', local=None, out=out))  # repo copy: no VERSION file
+        self.assertEqual(out.getvalue(), '')
+        self.assertTrue(collect.warn_old_kit('v2', 'https://r.example/', local='v1', out=out))
+        msg = out.getvalue()
+        self.assertIn('kit agen Anda sudah usang', msg); self.assertIn('v1', msg); self.assertIn('v2', msg)
+        self.assertIn('curl -fsSL "https://r.example/replay-agent-kit.zip"', msg)
+        self.assertFalse(collect.warn_old_kit('v2', 'https://r.example', local='v1', out=out))  # once per run
+
+    def test_outdated_kit_never_blocks_the_upload(self):
+        collect._KIT_WARNED.clear()
+        seen = []
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        def fake_urlopen(req, timeout=None):
+            seen.append(req.full_url)
+            if req.full_url.endswith('/init'): return Resp(json.dumps({'uploadToken': 't', 'uploadUrl': None, 'kitVersion': 'new'}).encode())
+            return Resp(b'{"url": "/recordings/x/y"}')
+        err = io.StringIO()
+        with mock.patch('urllib.request.urlopen', fake_urlopen), mock.patch.object(collect, 'kit_version', return_value='old'), mock.patch.object(collect.sys, 'stderr', err):
+            res = collect.upload_remote('https://replay.example', 'rk_x', {'name': 'p', 'path': '/p'}, {'id': 'r', 'title': 't'}, None)
+        self.assertEqual(res, {'url': '/recordings/x/y'})
+        self.assertEqual(seen[-1], 'https://replay.example/api/replay/upload/commit')
+        self.assertIn('sudah usang', err.getvalue())
+
+    def test_docs_explain_updating(self):
+        skill = (Path(build_kit.ROOT) / 'agent-kit' / 'skills' / 'replay' / 'SKILL.md').read_text(encoding='utf-8')
+        setup = (Path(build_kit.ROOT) / 'public' / 'agent-setup.txt').read_text(encoding='utf-8')
+        for doc in (skill, setup):
+            self.assertIn('VERSION', doc); self.assertIn('kitVersion', doc); self.assertIn('/api/replay/kit-version', doc)

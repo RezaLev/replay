@@ -89,6 +89,7 @@ Pengguna publik    ──▶ replay-share.<subdomain>.workers.dev
      npx wrangler d1 execute replay-db --remote -c workers/wrangler.app.toml --file=workers/schema.sql
      ```
      Gejala kalau terlewat: `/api/auth/status` membalas error 1101 atau 500.
+   - **Upgrade database yang sudah berjalan:** jalankan file `workers/migrate-*.sql` yang belum pernah diterapkan, masing-masing sekali (mis. `workers/migrate-2026-12-23b.sql` menambah `pending_uploads.guide_images` untuk unggah gambar Panduan lewat `guideImages`). Galat "duplicate column" berarti sudah pernah diterapkan.
 3. **(Opsional, jika sudah punya data lokal di `recordings/` & `data/auth.json`):**
    - Jika akun lokal lama masih memakai PBKDF2 210k iterasi, login ulang sekali di dev server lokal (`npm run dev`) agar hash otomatis diperbarui ke `100000` iterasi (batas Web Crypto Cloudflare Workers).
    - Jalankan preview migrasi lalu unggah objek ke R2 dan generate `workers/seed.sql`:
@@ -117,7 +118,8 @@ Pengguna publik    ──▶ replay-share.<subdomain>.workers.dev
    npx wrangler secret put R2_ACCESS_KEY_ID -c workers/wrangler.app.toml
    npx wrangler secret put R2_SECRET_ACCESS_KEY -c workers/wrangler.app.toml
    ```
-3. Pastikan `SHARE_PUBLIC_URL` di [workers/wrangler.app.toml](../workers/wrangler.app.toml) sama dengan URL `replay-app`. Worker `replay-share` terpisah bersifat opsional: hanya perlu kalau link share lama yang memakai domainnya masih harus jalan.
+3. Cron trigger: `workers/wrangler.app.toml` punya `[triggers] crons = ["*/30 * * * *"]`, yang memanggil handler `scheduled` di `workers/app.ts`. Handler ini menyapu sesi unggah yang kedaluwarsa (`pending_uploads`) beserta objek presigned yang tidak pernah di-commit. `wrangler deploy` memasang cron dari file itu, jadi tidak ada langkah manual; cek di **Worker → Settings → Triggers → Cron Triggers**. Untuk mencobanya lokal: `npx wrangler dev -c workers/wrangler.app.toml --test-scheduled`, lalu buka `curl "http://localhost:8787/__scheduled?cron=*/30+*+*+*+*"`. Server Node menjalankan sapuan yang sama dengan interval sendiri.
+4. Pastikan `SHARE_PUBLIC_URL` di [workers/wrangler.app.toml](../workers/wrangler.app.toml) sama dengan URL `replay-app`. Worker `replay-share` terpisah bersifat opsional: hanya perlu kalau link share lama yang memakai domainnya masih harus jalan.
 
 ---
 
@@ -181,7 +183,7 @@ Cloudflare tidak memiliki *hard-stop billing* otomatis dari sisi dashboard, sehi
 | **Cloudflare Workers** | 100 rb request/hari (Free plan) | Video dikirim langsung ke R2 via Presigned PUT URL (tidak membebani Worker) |
 
 ### 1. Gunakan Hard Cap Aplikasi Built-in (`9.5 GB`)
-Di [workers/lib/storage.ts](../workers/lib/storage.ts), `initUpload` otomatis memeriksa total ukuran video di D1. Jika sudah mencapai **`9.5 GB`** (atau nilai custom pada var `R2_MAX_BYTES`), server menolak upload baru dengan `HTTP 507`. Tiap video juga dibatasi maksimal **`250 MB`**.
+Di [workers/lib/storage.ts](../workers/lib/storage.ts), `initUpload` otomatis memeriksa total ukuran video di D1. Jika sudah mencapai **`9.5 GB`** (atau nilai custom pada var `R2_MAX_BYTES`), server menolak upload baru dengan `HTTP 507`. Tiap video juga dibatasi maksimal **`250 MB`**. Batas ini juga berlaku untuk PUT presigned: bila klien mengirim `videoBytes`, ukurannya dicek saat init dan dikunci di URL (`Content-Length` ikut ditandatangani). Tanpa `videoBytes`, ukurannya dicek ulang saat commit. Objek dari sesi yang tidak pernah di-commit dihapus oleh cron (lihat Langkah 5).
 
 ### 2. Pasang Budget Alert `$0.01`
 Di **Cloudflare Dashboard → R2 Object Storage → Overview**, klik **Add Budget Alert**, isi threshold **`0.01` USD** dengan email Anda. Anda akan langsung menerima email peringatan sebelum tagihan membesar.

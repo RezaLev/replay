@@ -132,6 +132,14 @@
 .report-bukti { grid-column: 1 / -1; }
 .report-bukti p { padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--background); font: 12px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
 .report-replay { height: 32px; font-size: 14px; padding: 0 12px; }
+.report-log { margin-right: 6px; }
+@media (max-width: 600px) {
+  .report-replay { width: 32px; padding: 0; justify-content: center; }
+  .report-replay .report-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .report-log { margin-right: 4px; }
+  .report-table th.report-col-id, .report-table td.report-id { display: none; }
+  .report-table .report-name .lib-title, .report-table .report-name .lib-sub { white-space: normal; overflow-wrap: anywhere; }
+}
 
 /* ---------- dialogs (ui-dialog additions) ---------- */
 .ui-dialog-eyebrow { display: block; margin-bottom: 6px; color: var(--muted-foreground); font-size: 12px; font-weight: 500; }
@@ -176,6 +184,20 @@ select.ui-input { appearance: auto; }
   .lib-table tr.lib-row .lib-col-time { display: block; grid-column: 2; font-size: 12px; }
   .report-detail { grid-template-columns: 1fr; padding-left: 16px; }
   .report-detail-row td.report-preview { display: block; max-width: 280px; padding: 0 16px 16px; }
+}
+@media (max-width: 600px) {
+  /* Skema on phones: 5 status cards in 2 columns; each scenario row is a small grid so the name keeps its width
+     (status badge under the name, Log + replay buttons on the right). After the 900px block so it wins. */
+  .lib-stats.report-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .lib-stats.report-summary > button:first-child { grid-column: 1 / -1; }
+  .report-table tr.report-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 6px 8px; padding: 10px 12px 10px 4px; border-bottom: 1px solid var(--border); }
+  .report-table tr.report-row > td { display: block; height: auto; padding: 0; border: 0; background: transparent !important; }
+  .report-table tr.report-row.open { background: color-mix(in oklch, var(--primary-soft) 45%, var(--card)); }
+  .report-table tr.report-row > td.report-col-chev { grid-row: 1 / span 2; }
+  .report-table tr.report-row > td.report-name-cell { grid-column: 2; }
+  .report-table tr.report-row > td.report-status-cell { grid-column: 2; }
+  .report-table tr.report-row > td.lib-col-actions { grid-column: 3; grid-row: 1 / span 2; white-space: nowrap; }
+  .report-table tr.report-row > td.report-id { display: none; }
 }
 @media (max-width: 560px) {
   .lib-sort { margin-left: 0; }
@@ -327,3 +349,21 @@ select.ui-input { appearance: auto; }
 .public-link-url small { grid-column: 1 / -1; color: var(--muted-foreground); font-size: 12px; }
 .public-link-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
 .public-link-actions .ui-field { flex: 1 1 140px; margin: 0; }
+
+/* ---------- batches (Batch tab) ---------- */
+.batch-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.batch-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.batch-total { color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
+.batch-col-rate { width: 1%; white-space: nowrap; text-align: right; }
+.batch-runs { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 8px 16px 12px 56px; list-style: none; }
+.batch-run:disabled { cursor: default; opacity: .6; }
+.batch-run-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.batch-run-title .lib-title, .batch-run-title .lib-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-run .batch-run-time { flex: none; color: var(--muted-foreground); }
+@media (max-width: 900px) {
+  .batch-table .batch-col-rate { display: none; }
+  .batch-table .batch-time { white-space: normal; }
+  .batch-total { display: none; }
+  .batch-runs { padding-left: 16px; }
+  .batch-run { flex-wrap: wrap; }
+}

@@ -7,6 +7,7 @@ import Library from './Library.tsx';
 import { demoGuide, demoGuideImage } from './demo-guide.ts';
 import { cleanGuide, cleanGuideNotes, withGuideNote } from '../shared/guide.ts';
 import Player, { type PlayerProps } from './Player.tsx';
+import HistoryModal from './HistoryModal.tsx';
 import Settings from './Settings.tsx';
 import Guide from './Guide.tsx';
 import Sidebar from './Sidebar.tsx';
@@ -26,13 +27,14 @@ import {
   type RecordingAction,
 } from './RecordingManage.tsx';
 import { parseRoute, routePath, type AppRoute } from './routes.ts';
-import { playerHeading } from './utils.tsx';
+import { formatDateTimeWib, playerHeading } from './utils.tsx';
 import { useBrandName } from './brand.ts';
 import type { AuthUser, FolderModalTarget, Project, ReplayEvent, RunSummary } from './types';
 
 interface ActiveRecording extends PlayerProps {
   meta?: { projectId: string; runId: string };
   rawTitle?: string;
+  startedAt?: string | null;
 }
 
 const demoRecording: ActiveRecording = {
@@ -62,6 +64,7 @@ function App() {
   const [folderModal, setFolderModal] = useState<FolderModalTarget | null>(null);
   const [playerMenuOpen, setPlayerMenuOpen] = useState(false);
   const [playerManage, setPlayerManage] = useState<ManageTarget | null>(null);
+  const [historyTarget, setHistoryTarget] = useState<{ projectId: string; runId: string } | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimer = useRef<number | null>(null);
   const pendingSearchFocus = useRef(false);
@@ -172,6 +175,7 @@ function App() {
           title: heading.title,
           subtitle: heading.subtitle || 'Hasil pengujian',
           rawTitle: data.title,
+          startedAt: data.startedAt || null,
           status: data.status,
           demo: false,
           projectPill: proj?.name || '',
@@ -365,7 +369,24 @@ function App() {
   };
   const canManagePlayer = Boolean(playerProject && playerRun && playerRun.access !== 'shared' && playerRun.access !== 'admin');
   const goHome = () => navigate({ view: 'library', tab: 'recordings', folderId: null });
-  const headingActions = canManagePlayer && playerProject && playerRun ? (
+  // Attempt count from the library data the user can already see (same title, same folder); the modal loads the details.
+  const historyCount = playerProject && playerRun && !playerRun.deleted
+    ? playerProject.runs.filter(r => r.title === playerRun.title).length
+    : 0;
+  const historyButton = route.view === 'player' && recording?.meta ? (
+    <button
+      type="button"
+      className="ui-btn history-btn"
+      aria-label="Riwayat pengujian"
+      aria-haspopup="dialog"
+      title="Riwayat pengujian skenario ini"
+      onClick={() => setHistoryTarget({ projectId: route.projectId, runId: route.runId })}
+    >
+      <Icon name="history" size={16} />Riwayat
+      {historyCount > 1 && <span className="history-btn-count">{historyCount}</span>}
+    </button>
+  ) : null;
+  const menuActions = canManagePlayer && playerProject && playerRun ? (
     <RecordingDropdown
       variant="header"
       project={playerProject}
@@ -376,6 +397,11 @@ function App() {
       onAction={handlePlayerMenuAction}
     />
   ) : null;
+  const headingActions = historyButton || menuActions ? <>{historyButton}{menuActions}</> : null;
+  const startedAt = recording?.demo ? null : recording?.startedAt || playerRun?.startedAt;
+  const startedLabel = startedAt && Number.isFinite(Date.parse(startedAt))
+    ? <span title="Waktu mulai pengujian">Mulai {formatDateTimeWib(startedAt)}</span>
+    : null;
   const statusBadge = recording?.status === 'passed' ? <span className="ui-badge ui-badge-ok">Lulus</span>
     : recording?.status === 'failed' ? <span className="ui-badge ui-badge-bad">Gagal</span>
     : recording?.status === 'skipped' ? <span className="ui-badge ui-badge-muted">Dilewati</span> : null;
@@ -400,6 +426,7 @@ function App() {
             folderId={route.folderId}
             onTabChange={(tab) => navigate({ view: 'library', tab, folderId: null })}
             onFolderChange={(folderId) => navigate({ view: 'library', tab: 'recordings', folderId })}
+            onOpenRun={(projectId, runId) => navigate({ view: 'player', projectId, runId })}
           />
         )}
         {route.view === 'settings' && <Settings user={authUser} onNotify={showToast} />}
@@ -425,6 +452,7 @@ function App() {
                   title={recording.title}
                   badge={statusBadge}
                   subtitle={recording.subtitle}
+                  meta={startedLabel}
                   actions={headingActions}
                 />
                 <Player
@@ -448,6 +476,15 @@ function App() {
         onClose={() => setPlayerManage(null)}
         onDone={handlePlayerManageDone}
         onNotify={showToast}
+      />
+    )}
+    {historyTarget && (
+      <HistoryModal
+        key={`${historyTarget.projectId}-${historyTarget.runId}`}
+        projectId={historyTarget.projectId}
+        runId={historyTarget.runId}
+        onClose={() => setHistoryTarget(null)}
+        onOpenRun={(projectId, runId) => navigate({ view: 'player', projectId, runId })}
       />
     )}
     <Toast toast={toast} />

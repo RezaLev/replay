@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Copy sanitized Playwright report data into the local Replay library."""
-import base64, hashlib, json, os, re, shutil, sys, urllib.error, urllib.request, zipfile
+import base64, hashlib, json, os, re, shutil, sys, urllib.error, urllib.request, uuid, zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from trace_capture import capture
+from trace_capture import capture, _redact as redact_values
 from localize import plain_error
 
 SENSITIVE = re.compile(r'password|authorization|token|cookie|secret', re.I)
@@ -63,6 +63,36 @@ def guide_payload(guide, images):
         total += len(data); out['images'][s['image']] = base64.b64encode(data).decode()
     return out
 
+GUIDE_IMAGE_MAX = 512 * 1024  # server limit per image (shared/guide.ts GUIDE_MAX_IMAGE_BYTES)
+
+def guide_upload_names(guide, images):
+    """Image names to request presigned guideUploadUrls for: referenced by a step, present, within limits."""
+    if not guide: return []
+    names, total = [], 0
+    for s in guide.get('steps', []):
+        name = s.get('image'); data = (images or {}).get(name)
+        if data is None or name in names or len(data) > GUIDE_IMAGE_MAX or total + len(data) > GUIDE_UPLOAD_MAX: continue
+        total += len(data); names.append(name)
+    return names[:200]
+
+def put_guide_images(urls, images, names, uploads=None):
+    """PUT each image to its guideUploadUrls entry; returns the names that were stored.
+    `uploads` (newer servers: guideUploads {name: {url, contentType}}) wins: its URL is signed with that exact
+    Content-Type (and the size sent in guideImageBytes), so send exactly that header and the whole file."""
+    done = set()
+    for name in names:
+        entry = (uploads or {}).get(name) if isinstance(uploads, dict) else None
+        entry = entry if isinstance(entry, dict) else {}
+        url = entry.get('url') or (urls or {}).get(name)
+        if not url: continue
+        ctype = entry.get('contentType') or ('image/webp' if name.endswith('.webp') else 'image/jpeg')
+        req = urllib.request.Request(url, data=images[name], headers={'Content-Type': ctype, 'User-Agent': USER_AGENT}, method='PUT')
+        try:
+            with urllib.request.urlopen(req, timeout=60) as _: done.add(name)
+        except (OSError, urllib.error.URLError) as err:
+            print(f'Replay: gambar panduan {name} gagal diunggah ({err}).', file=sys.stderr)
+    return done
+
 def write_guide(folder, guide, images):
     """Write guide.json + guide/NNN.(jpg|webp), removing stale files from a previous collect."""
     gdir = folder / 'guide'
@@ -77,36 +107,89 @@ def write_guide(folder, guide, images):
 
 USER_AGENT = 'replay-collect/1.0'
 
+def kit_version(path=None):
+    """Version of the installed kit (skills/replay/VERSION next to scripts/), None when run from the repo."""
+    path = Path(path) if path else Path(__file__).resolve().parents[1] / 'VERSION'
+    try: return path.read_text(encoding='utf-8').strip()[:64] or None
+    except OSError: return None
+
+_KIT_WARNED = set()
+
+def warn_old_kit(server_version, base_url, local=None, out=None):
+    """Print (once per server version) an Indonesian notice when the server ships a newer kit than this one.
+    Only informative: never raises, never stops the upload. Returns True when a notice was printed."""
+    local = kit_version() if local is None else local
+    if not isinstance(server_version, str) or not server_version.strip() or not local or server_version.strip() == local: return False
+    if server_version in _KIT_WARNED: return False
+    _KIT_WARNED.add(server_version)
+    base = base_url.rstrip('/')
+    print(f'Replay: kit agen Anda sudah usang (versi {local}, server {server_version.strip()[:64]}). '
+          f'Perbarui agar panduan & unggahan memakai versi terbaru:\n'
+          f'  curl -fsSL "{base}/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip && rm -rf /tmp/replay-agent-kit '
+          f'&& unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit\n'
+          f'  lalu salin ulang /tmp/replay-agent-kit/skills/replay/ ke folder skill agen (lihat {base}/agent-setup.txt).',
+          file=out or sys.stderr)
+    return True
+
+def new_batch_id(env=os.environ):
+    """Batch id: in GitHub Actions the workflow run (+attempt), so every collect() call in one run (matrix
+    shards, several specs) lands in one batch; elsewhere a fresh uuid per collect() call."""
+    run_id = re.sub(r'[^A-Za-z0-9]', '', env.get('GITHUB_RUN_ID') or '')
+    if env.get('GITHUB_ACTIONS') and run_id:
+        attempt = re.sub(r'[^A-Za-z0-9]', '', env.get('GITHUB_RUN_ATTEMPT') or '') or '1'
+        return f'gh-{run_id}-{attempt}'[:64]
+    return uuid.uuid4().hex
+
 def upload_remote(base_url, api_key, project_meta, meta, video_path):
     base = base_url.rstrip('/')
     # Cloudflare (error 1010) blocks urllib's default 'Python-urllib' User-Agent, so always send our own.
     headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json', 'User-Agent': USER_AGENT}
     ext = video_path.suffix.lstrip('.').lower() if video_path else None
+    guide, images = meta.get('guide'), meta.get('guideImages') or {}
+    names = guide_upload_names(guide, images)
     init_body = json.dumps({
         'projectName': project_meta['name'], 'projectPath': project_meta['path'],
         'runId': meta['id'], 'title': meta['title'], 'reportTitle': meta.get('reportTitle'),
+        'batchId': meta.get('batchId'), 'batchLabel': meta.get('batchLabel'),
         'status': meta.get('status'), 'startedAt': meta.get('startedAt'), 'duration': meta.get('duration'),
         'hasVideo': bool(video_path), 'videoExt': ext or 'webm',
+        # Sizes let the server check limits up front and lock Content-Length into the presigned URLs
+        # (older servers ignore these fields).
+        **({'videoBytes': video_path.stat().st_size} if video_path else {}),
+        **({'guideImages': names, 'guideImageBytes': {n: len(images[n]) for n in names}} if names else {}),
     }).encode()
     req = urllib.request.Request(f'{base}/api/replay/upload/init', data=init_body, headers=headers, method='POST')
     with urllib.request.urlopen(req, timeout=30) as resp:
         init_res = json.loads(resp.read().decode())
+    try: warn_old_kit(init_res.get('kitVersion'), base)
+    except Exception: pass  # the notice is a courtesy; it must never break an upload
     if video_path and init_res.get('uploadUrl'):
         put_headers = {'Content-Type': init_res.get('contentType') or ('video/mp4' if ext == 'mp4' else 'video/webm'), 'User-Agent': USER_AGENT}
         put_req = urllib.request.Request(init_res['uploadUrl'], data=video_path.read_bytes(), headers=put_headers, method='PUT')
         with urllib.request.urlopen(put_req, timeout=120) as _:
             pass
+    if not guide:
+        guide_body = None
+    elif isinstance(init_res.get('guideUploadUrls'), dict):
+        # Images go straight to storage via presigned URLs; the commit carries only the steps.
+        done = put_guide_images(init_res['guideUploadUrls'], images, names, init_res.get('guideUploads'))
+        guide_body = {**guide, 'steps': [{**s, 'image': s.get('image') if s.get('image') in done else None} for s in guide['steps']]}
+    else:
+        guide_body = guide_payload(guide, images)  # older server: inline base64 images
     commit_body = json.dumps({
         'uploadToken': init_res['uploadToken'],
         'events': meta.get('events', []),
         'videoStart': meta.get('videoStart'),
         'approximate': meta.get('approximate', False),
         'skema': meta.get('skema'),
-        'guide': guide_payload(meta.get('guide'), meta.get('guideImages')),
+        'guide': guide_body,
     }).encode()
     c_req = urllib.request.Request(f'{base}/api/replay/upload/commit', data=commit_body, headers=headers, method='POST')
     with urllib.request.urlopen(c_req, timeout=30) as c_resp:
-        return json.loads(c_resp.read().decode())
+        result = json.loads(c_resp.read().decode())
+    if guide and isinstance(result, dict) and result.get('guideMissingImages'):
+        print(f'Replay: {len(result["guideMissingImages"])} gambar panduan tidak tersimpan: {", ".join(result["guideMissingImages"])}', file=sys.stderr)
+    return result
 
 def collect(report, project, title, root=None):
     data = json.loads(report.read_text(encoding='utf-8')); evidence = report.parent.resolve(); project = project.resolve()
@@ -120,7 +203,7 @@ def collect(report, project, title, root=None):
     except (OSError, ValueError):
         pass
     (runs / 'project.json').write_text(json.dumps(project_meta, ensure_ascii=False),encoding='utf-8')
-    count=0
+    count=0; batch_id=new_batch_id(); batch_label=(title or '').strip()[:200] or None
     for suite in data.get('suites', []):
       for name, test in walk(suite):
        for idx, attempt in enumerate(test.get('results', [])):
@@ -143,17 +226,21 @@ def collect(report, project, title, root=None):
             p=Path(a['path']).resolve()
             if p.is_file() and p.is_relative_to(evidence) and p.suffix.lower() in ('.webm','.mp4'):
                 video='video'+p.suffix.lower(); shutil.copyfile(p,folder/video); break
+        # values typed into secret fields (trace_capture.secret_values) are masked in every other text too
+        secrets=(trace or {}).get('secretValues') or []
+        events=redact_values(events,secrets)
         annotations=None
         try:
             previous=json.loads((folder/'run.json').read_text(encoding='utf-8'))
             if isinstance(previous.get('annotations'),dict):annotations=previous['annotations']
         except (OSError,ValueError):pass
-        meta={'id':run_id,'projectId':project_id,'title':name,'reportTitle':title,'status':attempt.get('status','unknown'),'startedAt':attempt.get('startTime'),'duration':attempt.get('duration'),'approximate':inferred,'videoStart':trace.get('videoStart') if trace else None,'video':f'/replay-files/{project_id}/{run_id}/{video}' if video else None,'events':events}
+        meta={'id':run_id,'projectId':project_id,'title':name,'reportTitle':title,'batchId':batch_id,'batchLabel':batch_label,'status':attempt.get('status','unknown'),'startedAt':attempt.get('startTime'),'duration':attempt.get('duration'),'approximate':inferred,'videoStart':trace.get('videoStart') if trace else None,'video':f'/replay-files/{project_id}/{run_id}/{video}' if video else None,'events':events}
         if annotations:meta['annotations']=annotations
         (folder/'run.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8'); count+=1
         skema=dict((trace or {}).get('skema') or {'langkah':[],'ekspektasi':[]})
         errs=attempt.get('errors') or []
         skema['bukti']=plain_error(errs[0].get('message','')) if errs and attempt.get('status') in ('failed','timedOut') else None
+        skema=redact_values(skema,secrets)
         skema['v']=1; meta['skema']=skema
         (folder/'skema.json').write_text(json.dumps(skema,ensure_ascii=False,indent=2),encoding='utf-8')
         guide = (trace or {}).get('guide'); gimages = (trace or {}).get('guideImages') or {}
@@ -167,6 +254,9 @@ def collect(report, project, title, root=None):
                     print(f'Replay: terunggah -> {remote_url.rstrip("/")}{up["url"]}', file=sys.stderr)
             except (OSError, urllib.error.URLError, ValueError, KeyError) as err:
                 print(f'Replay: gagal unggah ke {remote_url} ({err}); tersimpan lokal.', file=sys.stderr)
+        else:
+            # Local mode: the folder holds run.json, skema.json, guide.json, guide/*, video.* (see SKILL.md 2c).
+            print(f'Replay: disimpan -> {folder}', file=sys.stderr)
     return count
 if __name__=='__main__':
     try: print(f'Replay: {collect(Path(sys.argv[1]).resolve(),Path(sys.argv[2]),sys.argv[3])} rekaman disimpan',file=sys.stderr)

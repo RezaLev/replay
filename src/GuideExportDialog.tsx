@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import type { GuideData, GuideNotes } from '../shared/guide.ts';
 import { Icon } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
-import { bakeStepImage, guideHtml, guideMarkdown, guideSections, guideSkill, skillName, type GuideExportMeta } from './guideExport.ts';
+import { bakeStepImage, guideHtml, guideMarkdown, guideSections, guideSkill, sectionHead, skillName, type GuideExportMeta } from './guideExport.ts';
 import type { GuideImageUrl } from './GuideView.tsx';
 
 interface Props {
@@ -73,7 +73,7 @@ function GuidePrint({ guide, notes, meta, images }: { guide: GuideData; notes: G
       <header className="gdp-running">{meta.title}</header>
       {guideSections(guide).map((sec, si) => (
         <section className="gdp-section" key={si}>
-          {(sec.title || sec.url) && <h2 className="gdp-section-head">{sec.title || sec.url}</h2>}
+          {sectionHead(sec) && <h2 className="gdp-section-head">{sectionHead(sec)}</h2>}
           {sec.steps.map(({ step, index }) => (
             <article className="gdp-step" key={index}>
               <div className="gdp-step-text">

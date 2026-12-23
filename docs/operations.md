@@ -62,6 +62,9 @@ Prosedur ini sudah diuji di stack lokal: jumlah baris di database hasil restore 
 - File rekaman (`/replay-files/*`) dikirim dengan `Cache-Control: private, no-cache`, dan respons share memakai `no-store`, sehingga Cloudflare tidak menyimpannya. Sebagai lapisan tambahan, buat **Cache Rule**: *URI Path starts with `/replay-files/`* → **Bypass cache**. Lakukan hal yang sama untuk `/api/`, `/guide/`, dan `/video/`.
 - Setelah perubahan header cache, lakukan **Purge Cache** (Custom Purge dengan awalan `https://<domain>/replay-files/`, atau Purge Everything) untuk membuang salinan lama.
 - Batas percobaan login dan pendaftaran dihitung per IP dari header `cf-connecting-ip`. Pastikan origin hanya bisa diakses lewat Cloudflare (Tunnel atau firewall), supaya header itu tidak bisa dipalsukan.
+- **D1 (Cloudflare Worker):** sebelum deploy versi yang menerima `guideImages`, jalankan sekali `npx wrangler d1 execute replay-db --remote -c workers/wrangler.app.toml --file=workers/migrate-2026-12-23b.sql` (kolom `pending_uploads.guide_images`). Tanpa itu `upload/init` gagal. Server Node/Postgres menambah kolom ini sendiri saat start.
+- **Unggah presigned:** URL PUT presigned (video dan gambar Panduan) menandatangani `Content-Type` (video/webm|video/mp4, image/webp|image/jpeg sesuai ekstensi), dan juga `Content-Length` bila klien mengirim `videoBytes` / `guideImageBytes` saat `upload/init`. Tipe atau ukuran lain ditolak R2/S3 dengan 403. Ukuran yang dikirim juga dicek di awal (video ≤ 250 MB dan tidak melewati `R2_MAX_BYTES`; gambar ≤ 512 KB, total 6 MB). Tanpa ukuran, PUT tetap jalan seperti sebelumnya, dan `upload/commit` memeriksa ulang: video yang kosong, lebih dari 250 MB, atau bukan WebM/MP4 (magic bytes) dihapus dan commit gagal (400/413; token tetap berlaku sampai kedaluwarsa, jadi bisa PUT ulang). Pengecualian: pada unggah ulang run yang sama, kalau objek itu masih video aktif run tersebut (PUT baru tidak sampai), objeknya tidak dihapus dan commit gagal dengan pesan "Video baru belum diterima". Gambar Panduan yang tidak valid dihapus dan langkahnya disimpan tanpa gambar.
+- **Sesi unggah kedaluwarsa:** `sweepExpiredUploads` menghapus baris `pending_uploads` yang kedaluwarsa lebih dari 5 menit (maks 50 per putaran), beserta objek yang di-PUT ke URL-nya tapi tidak pernah di-commit. Sapuan ini dijalankan cron Worker (`*/30 * * * *` di `workers/wrangler.app.toml`), interval di server Node (30 menit, bisa diubah lewat `UPLOAD_SWEEP_INTERVAL_MS`), dan juga saat `upload/init` (hanya 5 baris per init, dan kegagalannya tidak menggagalkan init). Untuk unggah ulang run yang sudah ada, file yang dipakai run itu (video aktif, gambar yang dirujuk `guide.json`) tidak dihapus; yang dihapus hanya baris sesi dan objek yang tidak dipakai. Bila `guide.json` run itu ada tetapi gagal dibaca, baris dibiarkan untuk sapuan berikutnya. Sapuan juga dilewati selama masih ada sesi lain untuk run yang sama yang masih bisa di-commit.
 
 ## 5. Checklist konfigurasi
 
@@ -70,3 +73,35 @@ Prosedur ini sudah diuji di stack lokal: jumlah baris di database hasil restore 
 - Opsional: `APP_NAME` / `APP_ORG` untuk branding, `GOOGLE_CLIENT_ID` + `GOOGLE_CLIENT_SECRET` untuk login Google. Detailnya di [deploy-cloudflare.md](deploy-cloudflare.md#mode-pendaftaran-email-resend-login-google--branding).
 - Mode pendaftaran (Pengguna & akses → Pendaftaran): **Private** kalau akun hanya lewat undangan admin, atau **Public** (sebaiknya dengan allowlist domain) kalau siapa pun boleh mendaftar.
 - Skema database dibuat atau diperbarui otomatis saat aplikasi start (`CREATE TABLE IF NOT EXISTS`), jadi tidak ada langkah migrasi manual.
+
+## 6. E2E lokal
+
+Tes Playwright di `e2e/` berjalan ke stack multi-user (server Node, bukan `npm run dev`). Prasyarat: Docker (OrbStack) menyala, Postgres lokal di `:5432` bisa diakses user `postgres` tanpa sandi, `psql` ada di PATH, dan browser sudah terpasang (`npx playwright install chromium`, sekali saja).
+
+```sh
+npm run e2e                                  # semua spec; stack dibuat otomatis
+npx playwright test e2e/smoke.spec.ts        # satu spec
+REPLAY_RECORD=1 npm run e2e                  # rekam video 1280x720 + trace (konvensi SKILL.md)
+npm run e2e:down                             # matikan container MinIO + Mailpit
+```
+
+Setiap run, `webServer` di `playwright.config.ts` menjalankan `scripts/e2e-server.sh`. Script itu menyalakan `docker-compose.e2e.yml`, mengosongkan bucket dan inbox, men-drop lalu membuat ulang database `replay_e2e`, menjalankan build jika `dist/` belum ada atau sudah usang (paksa dengan `E2E_BUILD=1`), lalu menyalakan server. Setelah itu `e2e/global-setup.ts` mendaftarkan admin lewat `/api/auth/register`; karena ia pengguna pertama, akunnya otomatis menjadi admin.
+
+| Layanan | Alamat |
+| --- | --- |
+| Server Replay | `http://127.0.0.1:3100` (`E2E_PORT`) |
+| Postgres | `postgres://postgres@127.0.0.1:5432/replay_e2e` (`E2E_PG_ADMIN_URL`, `E2E_DB`) |
+| MinIO (S3) | API `127.0.0.1:9100`, console `127.0.0.1:9101`, bucket `replay-e2e`, kredensial `replaye2e` / `replaye2e-secret` |
+| Mailpit | SMTP `127.0.0.1:1025`, UI/API `http://127.0.0.1:8025` |
+| Admin seed | `admin@e2e.test` / `e2e-Admin-pass-123` |
+
+Helper ada di `e2e/fixtures.ts`: `login(page, email, pw)`, `apiSession()`, `adminApi()` (sesi admin bersama per worker; batas login 10/menit/IP berlaku untuk seluruh suite), `createApiKey()`, `uploadRecording({ projectName, title, status, startedAt, duration, events, batchId, videoPath, guide })` (lewat `upload/init` → PUT video + gambar Panduan ke `guideUploadUrls` → `upload/commit` yang asli), dan `mailpit.latestEmailTo(addr)` / `mailpit.firstLink(msg)`.
+
+Report JSON ditulis ke `test-results/report.json`, di folder yang sama dengan video dan trace, sehingga bisa langsung diproses (`REPLAY_URL`/`REPLAY_API_KEY` kosong → disimpan lokal di `recordings/`):
+
+```sh
+REPLAY_RECORD=1 npm run e2e
+python3 scripts/collect.py test-results/report.json "$PWD" "E2E lokal"
+```
+
+`collect.py` hanya membaca video/trace yang berada di bawah folder `report.json`. Jika report ditaruh di tempat lain, arahkan `E2E_OUTPUT_DIR` ke subfolder dari tempat itu.

@@ -1,9 +1,26 @@
 import type { D1Database, R2Bucket, WorkerEnv } from '../env.d.ts';
-import { presignR2PutUrl } from './sigv4.ts';
+import { presignR2PutUrl, type PresignPutHeaders } from './sigv4.ts';
 import { buildReport, cleanSkema } from '../../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../../shared/report/types.ts';
-import { cleanGuide, decodeGuideImages, guideImageType, validGuideNote, withGuideNote, type GuideData, type GuideUpload } from '../../shared/guide.ts';
+import {
+  GUIDE_MAX_IMAGE_BYTES,
+  GUIDE_MAX_TOTAL_BYTES,
+  cleanGuide,
+  decodeGuideImages,
+  guideImageType,
+  imageMagicOk,
+  GUIDE_IMAGE_RE,
+  parseGuideImageNames,
+  validGuideNote,
+  withGuideNote,
+  type GuideData,
+  type GuideUpload,
+} from '../../shared/guide.ts';
 import { normalizeRunStatus } from '../../shared/status.ts';
+import { KIT_VERSION } from '../../shared/kitVersion.ts';
+import { HISTORY_LIMIT, toAttempt, type RunHistory } from '../../shared/history.ts';
+import { INVALID_BATCH_MESSAGE, parseBatch } from '../../shared/batch.ts';
+import { assertShareInviteAllowed, cleanEmailInput, insertInvitedUser, rateLimited, sendInviteEmail, type AuthMailEnv } from './auth.ts';
 import {
   httpError,
   randomHex,
@@ -28,7 +45,16 @@ export interface UserShareItem {
   userId: string;
   email: string;
   createdAt: string;
+  /** "pending": the person was invited by email and has not finished registering yet. */
+  status: 'active' | 'pending';
 }
+
+/** Outstanding invitations (pending people with a share from this user) a non-admin may have at once. */
+export const MAX_PENDING_SHARE_INVITES = 20;
+/** Invitation emails per minute a non-admin may trigger from sharing (new invite or resend). */
+const SHARE_INVITES_PER_MINUTE = 10;
+/** Invitation emails per hour one recipient address may receive from non-admin sharing (new invite or resend). */
+export const SHARE_INVITES_PER_RECIPIENT_PER_HOUR = 3;
 
 const ID_RE = /^[a-f0-9]{16}$/;
 const RUN_RE = /^[a-f0-9]{20}$/;
@@ -36,6 +62,12 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const PERIODS: Record<string, number | null> = { '1d': 86400000, '7d': 604800000, '30d': 2592000000, never: null };
 const UPLOAD_TTL_MS = 10 * 60 * 1000;
 export const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+/** Expired pending uploads are swept only after this extra grace, so a commit that started in time isn't raced. */
+export const PENDING_SWEEP_GRACE_MS = 5 * 60 * 1000;
+/** Rows handled per sweep (cron, Node interval, or opportunistically at upload init) — keeps each run cheap. */
+export const PENDING_SWEEP_BATCH = 50;
+/** Rows swept opportunistically inside upload/init (awaited, so kept small). */
+export const INIT_SWEEP_BATCH = 5;
 const FREE_R2_LIMIT_BYTES = 10 * 1024 * 1024 * 1024;
 const DEFAULT_FREE_UPLOAD_CAP_BYTES = Math.floor(9.5 * 1024 * 1024 * 1024);
 
@@ -67,13 +99,63 @@ export async function guideObjectKeys(bucket: R2Bucket, projectId: string, runId
   return keys;
 }
 
-async function writeGuide(bucket: R2Bucket, projectId: string, runId: string, input: unknown): Promise<void> {
+/** What commit saved for the Panduan: step count, stored images, and referenced images that were not saved. */
+export interface GuideSaveResult {
+  guideSteps: number;
+  guideImages: number;
+  guideMissingImages: string[];
+}
+
+/**
+ * Writes guide.json and its images. Images come from the inline base64 `images` map or, for names not in
+ * it, from objects the client already PUT to the presigned guideUploadUrls (verified here: present, within
+ * GUIDE_MAX_IMAGE_BYTES / GUIDE_MAX_TOTAL_BYTES, magic bytes match the extension) — but only for names
+ * requested in this session's guideImages. Tolerant: a step whose
+ * image is missing or invalid keeps its text with `image: null`; invalid uploaded objects are deleted.
+ */
+async function writeGuide(
+  bucket: R2Bucket,
+  projectId: string,
+  runId: string,
+  input: unknown,
+  requested: ReadonlySet<string>,
+): Promise<GuideSaveResult | null> {
   const guide = cleanGuide(input);
-  if (!guide) return;
+  if (!guide) return null;
   const previous = await guideObjectKeys(bucket, projectId, runId);
   const images = decodeGuideImages((input as GuideUpload).images, guide);
-  for (const step of guide.steps) if (step.image && !images.has(step.image)) step.image = null;
+  let total = 0;
+  for (const bytes of images.values()) total += bytes.length;
   const keep = new Set<string>([guideJsonKey(projectId, runId)]);
+  const presigned = new Set<string>();
+  const rejected: string[] = [];
+  // Only names requested via guideImages in THIS upload session count; anything else in the bucket (e.g. an
+  // image left by an earlier upload of the same runId) is ignored. Requested names were cleared at init.
+  const wanted = [...new Set(guide.steps.map((s) => s.image).filter((x): x is string => !!x && !images.has(x) && requested.has(x)))];
+  for (const name of wanted) {
+    const key = guideKey(projectId, runId, name);
+    const head = await bucket.head(key);
+    if (!head) continue;
+    let ok = head.size > 0 && head.size <= GUIDE_MAX_IMAGE_BYTES && total + head.size <= GUIDE_MAX_TOTAL_BYTES;
+    if (ok) {
+      const start = await bucket.get(key, { range: { offset: 0, length: 12 } });
+      ok = !!start && imageMagicOk(name, new Uint8Array(await start.arrayBuffer()));
+    }
+    if (!ok) {
+      rejected.push(key);
+      continue;
+    }
+    total += head.size;
+    presigned.add(name);
+    keep.add(key);
+  }
+  const missing: string[] = [];
+  for (const step of guide.steps) {
+    if (step.image && !images.has(step.image) && !presigned.has(step.image)) {
+      if (!missing.includes(step.image)) missing.push(step.image);
+      step.image = null;
+    }
+  }
   for (const [name, bytes] of images) {
     const key = guideKey(projectId, runId, name);
     await bucket.put(key, bytes, { httpMetadata: { contentType: guideImageType(name) } });
@@ -82,8 +164,9 @@ async function writeGuide(bucket: R2Bucket, projectId: string, runId: string, in
   await bucket.put(guideJsonKey(projectId, runId), JSON.stringify(guide), {
     httpMetadata: { contentType: 'application/json; charset=utf-8' },
   });
-  const stale = previous.filter((k) => !keep.has(k));
+  const stale = [...new Set([...previous, ...rejected])].filter((k) => !keep.has(k));
   if (stale.length) await bucket.delete(stale);
+  return { guideSteps: guide.steps.length, guideImages: images.size + presigned.size, guideMissingImages: missing };
 }
 
 interface ProjectRow {
@@ -100,6 +183,8 @@ interface RunRow {
   id: string;
   title: string;
   report_title: string | null;
+  batch_id?: string | null;
+  batch_label?: string | null;
   status: string;
   started_at: string | null;
   duration: number | null;
@@ -126,12 +211,21 @@ interface PendingUploadRow {
   run_id: string;
   title: string;
   report_title: string | null;
+  batch_id?: string | null;
+  batch_label?: string | null;
   status: string;
   started_at: string;
   duration: number | null;
   video_ext: string | null;
   video_key: string | null;
+  /** JSON array of Panduan image names requested at init (guideImages); null for older rows. */
+  guide_images?: string | null;
   expires_at: number;
+}
+
+function pendingGuideImages(row: PendingUploadRow): Set<string> {
+  const list = parseJsonObject<unknown>(row.guide_images);
+  return new Set(Array.isArray(list) ? list.filter((n): n is string => typeof n === 'string' && GUIDE_IMAGE_RE.test(n)) : []);
 }
 
 function parseJsonObject<T>(raw: string | null | undefined): T | undefined {
@@ -153,6 +247,8 @@ function rowToRunSummary(
     projectId: row.project_id,
     title: row.title,
     ...(row.report_title ? { reportTitle: row.report_title } : {}),
+    ...(row.batch_id ? { batchId: row.batch_id } : {}),
+    ...(row.batch_label ? { batchLabel: row.batch_label } : {}),
     status: row.status,
     ...(row.started_at ? { startedAt: row.started_at } : {}),
     ...(row.duration !== null && row.duration !== undefined ? { duration: Number(row.duration) } : {}),
@@ -1015,23 +1111,111 @@ export interface InitUploadInput {
   runId?: string;
   title?: string;
   reportTitle?: string;
+  /** Optional: one test invocation (≤64 chars of [A-Za-z0-9._:-]); runs sharing it form a batch. */
+  batchId?: string;
+  batchLabel?: string;
   status?: string;
   startedAt?: string;
   duration?: number;
   hasVideo?: boolean;
   videoExt?: string;
+  /** Optional: Panduan image file names (NNN.webp / NNN.jpg, ≤ GUIDE_MAX_UPLOAD_IMAGES) to get presigned PUT URLs for. */
+  guideImages?: unknown;
+  /** Optional: exact video size in bytes. Checked against MAX_VIDEO_BYTES now and signed into the PUT URL. */
+  videoBytes?: unknown;
+  /** Optional: exact size per guideImages name ({"001.webp": 12345}). Checked now and signed into each PUT URL. */
+  guideImageBytes?: unknown;
   baseUrl?: string;
+}
+
+const videoContentType = (ext: 'webm' | 'mp4') => (ext === 'mp4' ? 'video/mp4' : 'video/webm');
+
+/** Optional byte count from the init body: undefined when absent, else a positive integer (400 otherwise). */
+function optionalByteCount(value: unknown, field: string): number | undefined {
+  if (value === undefined || value === null) return undefined;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value <= 0) {
+    throw httpError(400, `${field} harus berupa bilangan bulat positif (ukuran file dalam byte).`);
+  }
+  return value;
+}
+
+/** Validates guideImageBytes against the requested names and the Panduan limits (per image and total). */
+function parseGuideImageBytes(input: unknown, names: readonly string[]): Map<string, number> {
+  const out = new Map<string, number>();
+  if (input === undefined || input === null) return out;
+  if (typeof input !== 'object' || Array.isArray(input)) {
+    throw httpError(400, 'guideImageBytes harus berupa objek {nama: ukuran byte}.');
+  }
+  let total = 0;
+  for (const [name, raw] of Object.entries(input as Record<string, unknown>)) {
+    if (!names.includes(name)) throw httpError(400, `guideImageBytes: ${name.slice(0, 40)} tidak ada di guideImages.`);
+    const bytes = optionalByteCount(raw, `guideImageBytes.${name}`);
+    if (bytes === undefined) continue;
+    if (bytes > GUIDE_MAX_IMAGE_BYTES) throw httpError(413, `Gambar panduan ${name} melebihi batas ${GUIDE_MAX_IMAGE_BYTES / 1024} KB.`);
+    total += bytes;
+    out.set(name, bytes);
+  }
+  if (total > GUIDE_MAX_TOTAL_BYTES) {
+    throw httpError(413, `Total gambar panduan melebihi batas ${GUIDE_MAX_TOTAL_BYTES / 1024 / 1024} MB.`);
+  }
+  return out;
+}
+
+/** First bytes of a video match its extension: EBML header for .webm, an ISO-BMFF box type for .mp4. */
+export function videoMagicOk(ext: string, b: Uint8Array): boolean {
+  if (ext === 'webm') return b.length >= 4 && b[0] === 0x1a && b[1] === 0x45 && b[2] === 0xdf && b[3] === 0xa3;
+  if (ext === 'mp4') {
+    const box = b.length >= 8 ? String.fromCharCode(b[4], b[5], b[6], b[7]) : '';
+    return ['ftyp', 'moov', 'mdat', 'free', 'skip', 'wide'].includes(box);
+  }
+  return false;
+}
+
+function s3Credentials(env: WorkerEnv) {
+  const bucketName = env.R2_BUCKET_NAME || env.R2_BUCKET;
+  const endpoint = env.R2_ENDPOINT || (env.R2_ACCOUNT_ID ? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : '');
+  return endpoint && bucketName && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY ? { endpoint, bucketName } : null;
+}
+
+/**
+ * Presigned R2/S3 PUT URL for `key` when S3 credentials are configured (Worker secrets or the Node server), else null.
+ * `lock` is signed into the URL: the client must send exactly that Content-Type (and Content-Length, when given).
+ */
+async function presignedPutUrl(env: WorkerEnv, key: string, lock: PresignPutHeaders): Promise<string | null> {
+  const creds = s3Credentials(env);
+  if (!creds || !env.R2_ACCESS_KEY_ID || !env.R2_SECRET_ACCESS_KEY) return null;
+  const { endpoint, bucketName } = creds;
+  return presignR2PutUrl(
+    {
+      endpoint,
+      region: env.R2_REGION || 'auto',
+      bucketName,
+      accessKeyId: env.R2_ACCESS_KEY_ID,
+      secretAccessKey: env.R2_SECRET_ACCESS_KEY,
+    },
+    key,
+    Math.floor(UPLOAD_TTL_MS / 1000),
+    new Date(),
+    lock,
+  );
 }
 
 export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: AccessActor) {
   const { DB: db } = env;
   const now = Date.now();
-  await db.prepare('DELETE FROM pending_uploads WHERE expires_at <= ?').bind(now).run();
+  // Opportunistic cleanup (same sweep as the cron / Node interval, but a small batch so init stays fast).
+  // Never fails the upload: the cron picks up whatever is left.
+  await sweepExpiredUploads(env, { now, limit: INIT_SWEEP_BATCH }).catch((err) => console.error('sweepExpiredUploads (init):', err));
 
   const parsedCap = Number(env.R2_MAX_BYTES || 0);
   const uploadCapBytes = parsedCap > 0 && Number.isFinite(parsedCap) ? parsedCap : DEFAULT_FREE_UPLOAD_CAP_BYTES;
   const usage = await db.prepare('SELECT COALESCE(SUM(video_bytes), 0) AS total_bytes FROM runs').first<{ total_bytes: number }>();
-  if (Number(usage?.total_bytes || 0) >= uploadCapBytes) {
+  const hasVideoInput = input.hasVideo !== false;
+  const declaredVideoBytes = hasVideoInput ? optionalByteCount(input.videoBytes, 'videoBytes') : undefined;
+  if (declaredVideoBytes !== undefined && declaredVideoBytes > MAX_VIDEO_BYTES) {
+    throw httpError(413, `Ukuran video melebihi batas ${MAX_VIDEO_BYTES / 1024 / 1024} MB.`);
+  }
+  if (Number(usage?.total_bytes || 0) + (declaredVideoBytes || 0) >= uploadCapBytes) {
     throw httpError(507, 'Batas aman paket gratis R2 tercapai. Hapus rekaman lama sebelum mengunggah lagi.');
   }
 
@@ -1072,7 +1256,7 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
   }
 
   const runId = typeof input.runId === 'string' && RUN_RE.test(input.runId) ? input.runId : randomHex(10);
-  const hasVideo = input.hasVideo !== false;
+  const hasVideo = hasVideoInput;
   let videoExt: 'webm' | 'mp4' | null = null;
   if (hasVideo) {
     const ext = (input.videoExt || 'webm').toLowerCase().replace(/^\./, '');
@@ -1085,6 +1269,11 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
     typeof input.startedAt === 'string' && Number.isFinite(Date.parse(input.startedAt)) ? input.startedAt : new Date().toISOString();
   const duration = typeof input.duration === 'number' && Number.isFinite(input.duration) && input.duration >= 0 ? input.duration : null;
   const reportTitle = typeof input.reportTitle === 'string' ? input.reportTitle.trim().slice(0, 200) || null : null;
+  const batch = parseBatch(input.batchId, input.batchLabel);
+  if (!batch) throw httpError(400, INVALID_BATCH_MESSAGE);
+  const guideImages = parseGuideImageNames(input.guideImages);
+  if (!Array.isArray(guideImages)) throw httpError(400, guideImages.error);
+  const guideImageBytes = parseGuideImageBytes(input.guideImageBytes, guideImages);
 
   const uploadToken = randomToken(32);
   const tokenHash = await sha256Hex(uploadToken);
@@ -1094,8 +1283,8 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
   await db
     .prepare(
       `INSERT INTO pending_uploads
-       (token_hash, owner_user_id, project_id, project_name, project_path, run_id, title, report_title, status, started_at, duration, video_ext, video_key, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (token_hash, owner_user_id, project_id, project_name, project_path, run_id, title, report_title, batch_id, batch_label, status, started_at, duration, video_ext, video_key, guide_images, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       tokenHash,
@@ -1106,45 +1295,59 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
       runId,
       cleanTitle,
       reportTitle,
+      batch.batchId,
+      batch.batchLabel,
       status,
       startedAt,
       duration,
       videoExt,
       videoKey,
+      guideImages.length ? JSON.stringify(guideImages) : null,
       expiresAt,
     )
     .run();
 
+  // A requested image must come from this session: drop any object with that name left by an earlier upload
+  // of the same runId, so an image that is requested but never PUT ends up missing instead of stale.
+  if (guideImages.length) await env.BUCKET.delete(guideImages.map((name) => guideKey(projectId, runId, name)));
+
+  const base = (input.baseUrl || '').replace(/\/+$/, '');
   let uploadUrl: string | null = null;
-  if (hasVideo && videoKey) {
-    const bucketName = env.R2_BUCKET_NAME || env.R2_BUCKET;
-    const endpoint = env.R2_ENDPOINT || (env.R2_ACCOUNT_ID ? `https://${env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com` : '');
-    if (endpoint && bucketName && env.R2_ACCESS_KEY_ID && env.R2_SECRET_ACCESS_KEY) {
-      uploadUrl = await presignR2PutUrl(
-        {
-          endpoint,
-          region: env.R2_REGION || 'auto',
-          bucketName,
-          accessKeyId: env.R2_ACCESS_KEY_ID,
-          secretAccessKey: env.R2_SECRET_ACCESS_KEY,
-        },
-        videoKey,
-        Math.floor(UPLOAD_TTL_MS / 1000),
-      );
-    } else {
-      const base = (input.baseUrl || '').replace(/\/+$/, '');
-      uploadUrl = `${base}/api/replay/upload/${uploadToken}`;
-    }
+  const contentType = videoExt ? videoContentType(videoExt) : null;
+  if (videoExt && videoKey) {
+    // Presigned URLs sign Content-Type (and Content-Length when videoBytes was given): R2/S3 answer 403 otherwise.
+    uploadUrl =
+      (await presignedPutUrl(env, videoKey, { contentType: videoContentType(videoExt), contentLength: declaredVideoBytes })) ||
+      `${base}/api/replay/upload/${uploadToken}`;
+  }
+  // Panduan images go straight to storage like the video; without S3 credentials they go through the
+  // Worker route PUT /api/replay/upload/<token>/guide/<name>. commit_recording verifies them.
+  // guideUploadUrls is kept for older clients; guideUploads adds the Content-Type each PUT must send.
+  const guideUploadUrls: Record<string, string> = {};
+  const guideUploads: Record<string, { url: string; contentType: string; bytes?: number }> = {};
+  for (const name of guideImages) {
+    const type = guideImageType(name);
+    const bytes = guideImageBytes.get(name);
+    const url =
+      (await presignedPutUrl(env, guideKey(projectId, runId, name), { contentType: type, contentLength: bytes })) ||
+      `${base}/api/replay/upload/${uploadToken}/guide/${name}`;
+    guideUploadUrls[name] = url;
+    guideUploads[name] = { url, contentType: type, ...(bytes !== undefined ? { bytes } : {}) };
   }
 
   return {
     uploadToken,
     uploadUrl,
     method: hasVideo ? 'PUT' : null,
-    contentType: videoExt === 'mp4' ? 'video/mp4' : videoExt === 'webm' ? 'video/webm' : null,
+    contentType,
+    ...(declaredVideoBytes !== undefined && videoExt ? { videoBytes: declaredVideoBytes } : {}),
+    guideUploadUrls,
+    guideUploads,
     expiresAt: new Date(expiresAt).toISOString(),
     projectId,
     runId,
+    // Version of the agent kit this server ships (collect.py / agents warn when theirs is older).
+    kitVersion: KIT_VERSION,
   };
 }
 
@@ -1152,10 +1355,8 @@ async function getPendingUpload(db: D1Database, uploadToken: string): Promise<Pe
   if (!TOKEN_RE.test(uploadToken || '')) throw httpError(401, 'Token upload tidak valid atau kedaluwarsa.');
   const tokenHash = await sha256Hex(uploadToken);
   const row = await db.prepare('SELECT * FROM pending_uploads WHERE token_hash = ?').bind(tokenHash).first<PendingUploadRow>();
-  if (!row || Number(row.expires_at) <= Date.now()) {
-    if (row) await db.prepare('DELETE FROM pending_uploads WHERE token_hash = ?').bind(tokenHash).run();
-    throw httpError(401, 'Token upload tidak valid atau kedaluwarsa.');
-  }
+  // An expired row is left for sweepExpiredUploads, which also removes the objects PUT to its URLs.
+  if (!row || Number(row.expires_at) <= Date.now()) throw httpError(401, 'Token upload tidak valid atau kedaluwarsa.');
   return row;
 }
 
@@ -1173,6 +1374,49 @@ export async function writeUploadedVideoToR2(env: WorkerEnv, uploadToken: string
   const contentType = row.video_ext === 'mp4' ? 'video/mp4' : 'video/webm';
   await env.BUCKET.put(row.video_key, bodyBuf, { httpMetadata: { contentType } });
   return { ok: true, bytes: bodyBuf.byteLength };
+}
+
+/**
+ * Fallback for guideUploadUrls when storage has no S3 credentials: PUT one Panduan image through the Worker.
+ * Only names requested at init are accepted, and only when presigned URLs were not issued. The body is
+ * read incrementally and aborted past GUIDE_MAX_IMAGE_BYTES (chunked bodies have no Content-Length).
+ */
+export async function writeUploadedGuideImageToR2(
+  env: WorkerEnv,
+  uploadToken: string,
+  name: string,
+  request: Request,
+): Promise<{ ok: true; bytes: number }> {
+  const row = await getPendingUpload(env.DB, uploadToken);
+  if (s3Credentials(env)) throw httpError(400, 'Unggah gambar panduan ke guideUploadUrls (URL presigned) dari upload/init.');
+  if (!GUIDE_IMAGE_RE.test(name) || !pendingGuideImages(row).has(name)) {
+    throw httpError(400, 'Nama gambar panduan tidak diminta lewat guideImages saat upload/init.');
+  }
+  const tooBig = `Ukuran gambar panduan melebihi batas ${GUIDE_MAX_IMAGE_BYTES / 1024} KB.`;
+  if (Number(request.headers.get('content-length') || 0) > GUIDE_MAX_IMAGE_BYTES) throw httpError(413, tooBig);
+  if (!request.body) throw httpError(400, 'File gambar kosong.');
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > GUIDE_MAX_IMAGE_BYTES) {
+      await reader.cancel().catch(() => {});
+      throw httpError(413, tooBig);
+    }
+    chunks.push(value);
+  }
+  const bytes = new Uint8Array(size);
+  let offset = 0;
+  for (const c of chunks) {
+    bytes.set(c, offset);
+    offset += c.byteLength;
+  }
+  if (!imageMagicOk(name, bytes)) throw httpError(400, 'Isi file tidak cocok dengan ekstensi gambar (WebP/JPEG).');
+  await env.BUCKET.put(guideKey(row.project_id, row.run_id, name), bytes, { httpMetadata: { contentType: guideImageType(name) } });
+  return { ok: true, bytes: bytes.byteLength };
 }
 
 export async function commitUpload(
@@ -1198,6 +1442,30 @@ export async function commitUpload(
   if (row.video_key) {
     const head = await bucket.head(row.video_key);
     if (!head) throw httpError(400, 'File video belum diunggah ke uploadUrl.');
+    // A presigned PUT without videoBytes is not size-locked: enforce the limit and the format here. A bad
+    // object is deleted and the commit fails (the token stays valid until it expires, so the client can re-PUT).
+    let problem: [number, string] | null = null;
+    if (head.size <= 0) problem = [400, 'File video kosong.'];
+    else if (head.size > MAX_VIDEO_BYTES) problem = [413, `Ukuran video melebihi batas ${MAX_VIDEO_BYTES / 1024 / 1024} MB.`];
+    else {
+      const start = await bucket.get(row.video_key, { range: { offset: 0, length: 12 } });
+      const ext = row.video_ext || row.video_key.split('.').pop() || '';
+      if (!start || !videoMagicOk(ext, new Uint8Array(await start.arrayBuffer()))) {
+        problem = [400, `Isi file video tidak cocok dengan format .${ext} (WebM/MP4).`];
+      }
+    }
+    if (problem) {
+      // Re-upload whose PUT never arrived: the object is still the committed run's live video. Keep it.
+      const live = await db
+        .prepare('SELECT video_key FROM runs WHERE project_id = ? AND id = ?')
+        .bind(row.project_id, row.run_id)
+        .first<{ video_key: string | null }>();
+      if (live?.video_key === row.video_key) {
+        throw httpError(400, 'Video baru belum diterima di uploadUrl (yang ada masih video rekaman sebelumnya). PUT ulang video lalu commit.');
+      }
+      await bucket.delete(row.video_key);
+      throw httpError(problem[0], problem[1]);
+    }
     videoBytes = head.size;
   }
 
@@ -1218,6 +1486,8 @@ export async function commitUpload(
     projectId: row.project_id,
     title: row.title,
     ...(row.report_title ? { reportTitle: row.report_title } : {}),
+    ...(row.batch_id ? { batchId: row.batch_id } : {}),
+    ...(row.batch_label ? { batchLabel: row.batch_label } : {}),
     status: row.status,
     startedAt: row.started_at,
     ...(row.duration !== null && row.duration !== undefined ? { duration: Number(row.duration) } : {}),
@@ -1232,7 +1502,7 @@ export async function commitUpload(
   await bucket.put(runJsonKey(row.project_id, row.run_id), JSON.stringify(record, null, 2), {
     httpMetadata: { contentType: 'application/json; charset=utf-8' },
   });
-  if (input.guide !== undefined) await writeGuide(bucket, row.project_id, row.run_id, input.guide);
+  const savedGuide = input.guide !== undefined ? await writeGuide(bucket, row.project_id, row.run_id, input.guide, pendingGuideImages(row)) : null;
 
   const skema = cleanSkema(input.skema);
   const nowIso = new Date().toISOString();
@@ -1244,11 +1514,13 @@ export async function commitUpload(
     db
       .prepare(
         `INSERT INTO runs
-         (project_id, id, title, report_title, status, started_at, duration, approximate, video_start, video_key, video_ext, video_bytes, event_count, note_count, annotations, archived_at, deleted_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)
+         (project_id, id, title, report_title, batch_id, batch_label, status, started_at, duration, approximate, video_start, video_key, video_ext, video_bytes, event_count, note_count, annotations, archived_at, deleted_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)
          ON CONFLICT (project_id, id) DO UPDATE SET
            title = excluded.title,
            report_title = excluded.report_title,
+           batch_id = excluded.batch_id,
+           batch_label = excluded.batch_label,
            status = excluded.status,
            started_at = excluded.started_at,
            duration = excluded.duration,
@@ -1267,6 +1539,8 @@ export async function commitUpload(
         row.run_id,
         row.title,
         row.report_title,
+        row.batch_id ?? null,
+        row.batch_label ?? null,
         row.status,
         row.started_at,
         row.duration,
@@ -1300,7 +1574,94 @@ export async function commitUpload(
     projectId: row.project_id,
     runId: row.run_id,
     url: `/recordings/${row.project_id}/${row.run_id}`,
+    eventCount: events.length,
+    hasVideo: Boolean(row.video_key),
+    guideSteps: savedGuide?.guideSteps ?? 0,
+    guideImages: savedGuide?.guideImages ?? 0,
+    ...(savedGuide?.guideMissingImages.length ? { guideMissingImages: savedGuide.guideMissingImages } : {}),
+    skema: Boolean(skema),
   };
+}
+
+export interface SweepOptions {
+  now?: number;
+  graceMs?: number;
+  limit?: number;
+}
+
+/**
+ * Like guideObjectKeys, but throws when guide.json exists and cannot be read or parsed (e.g. a transient body
+ * stream error on S3), instead of treating it as "no guide" — the sweep must not delete images it references.
+ */
+async function liveGuideKeysStrict(bucket: R2Bucket, projectId: string, runId: string): Promise<string[]> {
+  const obj = await bucket.get(guideJsonKey(projectId, runId));
+  if (!obj) return [];
+  const raw = await obj.json<unknown>(); // throws on read/parse errors → row kept for the next sweep
+  const guide = cleanGuide(raw);
+  if (!guide) throw new Error(`guide.json tidak valid: ${guideJsonKey(projectId, runId)}`);
+  const keys = [guideJsonKey(projectId, runId)];
+  for (const step of guide.steps) if (step.image) keys.push(guideKey(projectId, runId, step.image));
+  return keys;
+}
+
+/**
+ * Object keys an expired upload session may have PUT that nothing live uses. Safety rules:
+ * - another session for the same (project_id, run_id) that can still commit → nothing (it writes the same keys);
+ * - no committed run → the session's video key (stored ext) and every requested Panduan image key;
+ * - a committed run exists (re-upload) → only keys the live run does not use: the video key when the run's
+ *   video_key differs, and images its guide.json does not reference. Live files are never touched.
+ */
+async function orphanedUploadKeys(env: Pick<WorkerEnv, 'DB' | 'BUCKET'>, row: PendingUploadRow, cutoff: number): Promise<string[]> {
+  const keys = [
+    ...(row.video_key ? [row.video_key] : []),
+    ...[...pendingGuideImages(row)].map((name) => guideKey(row.project_id, row.run_id, name)),
+  ];
+  if (!keys.length) return [];
+  const inFlight = await env.DB.prepare(
+    'SELECT token_hash FROM pending_uploads WHERE project_id = ? AND run_id = ? AND token_hash <> ? AND expires_at > ?',
+  )
+    .bind(row.project_id, row.run_id, row.token_hash, cutoff)
+    .first<{ token_hash: string }>();
+  if (inFlight) return [];
+  const run = await env.DB.prepare('SELECT video_key FROM runs WHERE project_id = ? AND id = ?')
+    .bind(row.project_id, row.run_id)
+    .first<{ video_key: string | null }>();
+  if (!run) return keys;
+  const live = new Set(await liveGuideKeysStrict(env.BUCKET, row.project_id, row.run_id));
+  if (run.video_key) live.add(run.video_key);
+  return keys.filter((k) => !live.has(k));
+}
+
+/**
+ * Removes upload sessions that expired more than `graceMs` ago (oldest first, at most `limit`), together with
+ * the objects PUT to their presigned URLs that were never committed (see orphanedUploadKeys). Run by the
+ * Worker cron, the Node server's interval and opportunistically at upload init. A row whose objects could not
+ * be deleted is kept for the next sweep.
+ */
+export async function sweepExpiredUploads(
+  env: Pick<WorkerEnv, 'DB' | 'BUCKET'>,
+  opts: SweepOptions = {},
+): Promise<{ rows: number; objects: number }> {
+  const now = opts.now ?? Date.now();
+  const cutoff = now - (opts.graceMs ?? PENDING_SWEEP_GRACE_MS);
+  const limit = Math.max(1, Math.floor(opts.limit ?? PENDING_SWEEP_BATCH));
+  const { results } = await env.DB.prepare('SELECT * FROM pending_uploads WHERE expires_at <= ? ORDER BY expires_at LIMIT ?')
+    .bind(cutoff, limit)
+    .all<PendingUploadRow>();
+  let rows = 0;
+  let objects = 0;
+  for (const row of results || []) {
+    try {
+      const keys = await orphanedUploadKeys(env, row, cutoff);
+      if (keys.length) await env.BUCKET.delete(keys);
+      await env.DB.prepare('DELETE FROM pending_uploads WHERE token_hash = ?').bind(row.token_hash).run();
+      rows += 1;
+      objects += keys.length;
+    } catch (err) {
+      console.error('sweepExpiredUploads: row kept for the next sweep', err);
+    }
+  }
+  return { rows, objects };
 }
 
 export async function lookupPublicShare(
@@ -1510,6 +1871,63 @@ export async function reportData(db: D1Database, projectId: string, actor: Acces
   return buildReport(project.id, project.name, inputs);
 }
 
+/**
+ * Every attempt of the run's scenario (same title, same folder), newest first; deleted runs excluded.
+ * Access: the caller must be able to read the run itself. Owners, admins and folder shares see all
+ * attempts in the folder; a user who only has recording shares sees only the attempts that were
+ * shared with them individually (never the existence of the others).
+ */
+export async function runHistory(db: D1Database, projectId: string, runId: string, actor: AccessActor): Promise<RunHistory> {
+  const { access } = await assertRunReadAccess(db, projectId, runId, actor);
+  const row = await db
+    .prepare('SELECT title, deleted_at FROM runs WHERE project_id = ? AND id = ?')
+    .bind(projectId, runId)
+    .first<{ title: string; deleted_at: string | null }>();
+  if (!row || (row.deleted_at && access !== 'owner')) throw httpError(404, 'Rekaman atau folder tidak ditemukan.');
+
+  const fullRead =
+    access !== 'shared' ||
+    Boolean(
+      await db
+        .prepare("SELECT id FROM user_shares WHERE resource_type = 'folder' AND project_id = ? AND shared_with_user_id = ?")
+        .bind(projectId, actor.userId)
+        .first<{ id: string }>(),
+    );
+  const where = `r.project_id = ? AND r.title = ? AND r.deleted_at IS NULL
+    AND (? = 1 OR EXISTS (
+      SELECT 1 FROM user_shares us
+      WHERE us.resource_type = 'recording' AND us.project_id = r.project_id AND us.run_scope = r.id AND us.shared_with_user_id = ?))`;
+  const params = [projectId, row.title, fullRead ? 1 : 0, actor.userId];
+  const [counts, list] = await Promise.all([
+    db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN r.status = 'passed' THEN 1 ELSE 0 END) AS passed,
+                SUM(CASE WHEN r.status = 'failed' THEN 1 ELSE 0 END) AS failed
+         FROM runs r WHERE ${where}`,
+      )
+      .bind(...params)
+      .first<{ total: number | string; passed: number | string | null; failed: number | string | null }>(),
+    db
+      .prepare(
+        `SELECT r.id, r.status, r.started_at, r.duration FROM runs r WHERE ${where}
+         ORDER BY CASE WHEN r.started_at IS NULL THEN 1 ELSE 0 END, r.started_at DESC, r.created_at DESC
+         LIMIT ${HISTORY_LIMIT}`,
+      )
+      .bind(...params)
+      .all<{ id: string; status: string; started_at: string | null; duration: number | null }>(),
+  ]);
+  return {
+    projectId,
+    runId,
+    title: row.title,
+    total: Number(counts?.total || 0),
+    passed: Number(counts?.passed || 0),
+    failed: Number(counts?.failed || 0),
+    attempts: list.results.map((r) => toAttempt({ id: r.id, status: r.status, startedAt: r.started_at, duration: r.duration }, runId)),
+  };
+}
+
 export async function listResourceShares(
   db: D1Database,
   actor: AccessActor,
@@ -1521,65 +1939,185 @@ export async function listResourceShares(
   if (runId && !RUN_RE.test(runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
   const { results } = await db
     .prepare(
-      `SELECT us.id, us.shared_with_user_id AS user_id, u.email, us.created_at
+      `SELECT us.id, us.shared_with_user_id AS user_id, u.email, u.status, us.created_at
        FROM user_shares us
        JOIN users u ON u.id = us.shared_with_user_id
-       WHERE us.resource_type = ? AND us.project_id = ? AND us.run_scope = ? AND u.status = 'active'
+       WHERE us.resource_type = ? AND us.project_id = ? AND us.run_scope = ? AND u.status IN ('active', 'pending')
        ORDER BY u.email ASC`,
     )
     .bind(resourceType, projectId, runScope)
-    .all<{ id: string; user_id: string; email: string; created_at: string }>();
-  return results.map((r) => ({ id: r.id, userId: r.user_id, email: r.email, createdAt: r.created_at }));
+    .all<{ id: string; user_id: string; email: string; status: string; created_at: string }>();
+  return results.map((r) => ({
+    id: r.id,
+    userId: r.user_id,
+    email: r.email,
+    createdAt: r.created_at,
+    status: r.status === 'pending' ? 'pending' : 'active',
+  }));
 }
 
-export async function addUserShare(
+/** Checks write access and the run, and returns what the invitation email names. */
+async function shareResource(
   db: D1Database,
   actor: AccessActor,
-  { projectId, runId, email }: { projectId: string; runId?: string; email: string },
-): Promise<UserShareItem> {
-  await assertProjectWriteAccess(db, projectId, actor);
-  const resourceType = runId ? 'recording' : 'folder';
-  const runScope = runId ? runId : '';
-  if (runId) {
-    if (!RUN_RE.test(runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
-    const run = await db
-      .prepare('SELECT id FROM runs WHERE project_id = ? AND id = ? AND deleted_at IS NULL')
-      .bind(projectId, runId)
-      .first<{ id: string }>();
-    if (!run) throw httpError(404, 'Rekaman tidak ditemukan.');
-  }
+  projectId: string,
+  runId: string | undefined,
+): Promise<{ resourceType: 'folder' | 'recording'; runScope: string; shared: { kind: 'folder' | 'rekaman'; name: string } }> {
+  const project = await assertProjectWriteAccess(db, projectId, actor);
+  if (!runId) return { resourceType: 'folder', runScope: '', shared: { kind: 'folder', name: project.name } };
+  if (!RUN_RE.test(runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
+  const run = await db
+    .prepare('SELECT id, title FROM runs WHERE project_id = ? AND id = ? AND deleted_at IS NULL')
+    .bind(projectId, runId)
+    .first<{ id: string; title: string }>();
+  if (!run) throw httpError(404, 'Rekaman tidak ditemukan.');
+  return { resourceType: 'recording', runScope: runId, shared: { kind: 'rekaman', name: run.title } };
+}
 
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  if (!cleanEmail) throw httpError(400, 'Email penerima wajib diisi.');
-  const target = await db
+async function assertInviteRate(db: D1Database, actor: AccessActor, recipientEmail: string): Promise<void> {
+  if (actor.role === 'admin') return;
+  if (await rateLimited(db, `share-invite:${actor.userId}`, SHARE_INVITES_PER_MINUTE)) {
+    throw httpError(429, 'Terlalu banyak undangan dikirim. Coba lagi sebentar lagi.');
+  }
+  if (await rateLimited(db, `share-invite-to:${recipientEmail}`, SHARE_INVITES_PER_RECIPIENT_PER_HOUR, 3600000)) {
+    throw httpError(429, 'Undangan ke email ini sudah terlalu sering dikirim. Coba lagi dalam satu jam.');
+  }
+}
+
+/** Who sends a share invitation: the access actor plus the email shown as the inviter. */
+export type ShareInviter = AccessActor & { email: string };
+
+/**
+ * Shares a folder (or one recording) with a person by email. An email without an account gets a pending
+ * account and an invitation email naming what was shared (sign-up rules apply unless the actor is an
+ * admin); once they accept, the share is already in place. A pending person is re-invited.
+ */
+export async function addUserShare(
+  env: AuthMailEnv,
+  request: Request,
+  actor: ShareInviter,
+  { projectId, runId, email }: { projectId: string; runId?: string; email: string },
+): Promise<{ item: UserShareItem; invited: boolean }> {
+  const db = env.DB;
+  const { resourceType, runScope, shared } = await shareResource(db, actor, projectId, runId);
+
+  if (!String(email || '').trim()) throw httpError(400, 'Email penerima wajib diisi.');
+  const cleanEmail = cleanEmailInput(email);
+  let target = await db
     .prepare('SELECT id, email, status FROM users WHERE email = ?')
     .bind(cleanEmail)
     .first<{ id: string; email: string; status: string }>();
-  if (!target) throw httpError(404, 'Pengguna dengan email tersebut tidak terdaftar.');
-  if (target.status !== 'active') throw httpError(400, 'Akun pengguna tersebut belum aktif atau sedang diblokir.');
-  if (target.id === actor.userId) throw httpError(400, 'Tidak perlu membagikan ke akun Anda sendiri.');
+  if (target?.id === actor.userId) throw httpError(400, 'Tidak perlu membagikan ke akun Anda sendiri.');
+  if (target && target.status !== 'active' && target.status !== 'pending') {
+    throw httpError(400, 'Akun pengguna tersebut belum aktif atau sedang diblokir.');
+  }
 
-  const existing = await db
-    .prepare(
-      `SELECT id, created_at FROM user_shares
-       WHERE resource_type = ? AND project_id = ? AND run_scope = ? AND shared_with_user_id = ?`,
-    )
-    .bind(resourceType, projectId, runScope, target.id)
-    .first<{ id: string; created_at: string }>();
-  if (existing) {
-    return { id: existing.id, userId: target.id, email: target.email, createdAt: existing.created_at };
+  const existing = target
+    ? await db
+        .prepare(
+          `SELECT id, created_at FROM user_shares
+           WHERE resource_type = ? AND project_id = ? AND run_scope = ? AND shared_with_user_id = ?`,
+        )
+        .bind(resourceType, projectId, runScope, target.id)
+        .first<{ id: string; created_at: string }>()
+    : null;
+  if (target && existing) {
+    const status = target.status === 'pending' ? 'pending' : 'active';
+    return { item: { id: existing.id, userId: target.id, email: target.email, createdAt: existing.created_at, status }, invited: false };
+  }
+
+  // Everything below may send an invitation: check it can go out before anything is stored.
+  const needsInvite = !target || target.status === 'pending';
+  let createdUserId: string | null = null;
+  if (needsInvite) {
+    if (!env.MAILER) throw httpError(503, 'Layanan email belum dikonfigurasi, jadi undangan tidak dapat dikirim. Hubungi administrator.');
+    if (!target) {
+      await assertShareInviteAllowed(db, cleanEmail, actor.role);
+      if (actor.role !== 'admin') {
+        const row = await db
+          .prepare(
+            `SELECT COUNT(DISTINCT us.shared_with_user_id) AS n
+             FROM user_shares us JOIN users u ON u.id = us.shared_with_user_id
+             WHERE us.granted_by_user_id = ? AND u.status = 'pending'`,
+          )
+          .bind(actor.userId)
+          .first<{ n: number | string }>();
+        if (Number(row?.n || 0) >= MAX_PENDING_SHARE_INVITES) {
+          throw httpError(429, `Anda sudah punya ${MAX_PENDING_SHARE_INVITES} undangan yang belum diterima. Batalkan sebagian dulu.`);
+        }
+      }
+    }
+    await assertInviteRate(db, actor, cleanEmail);
+    if (!target) {
+      try {
+        createdUserId = await insertInvitedUser(db, cleanEmail, 'user');
+        target = { id: createdUserId, email: cleanEmail, status: 'pending' };
+      } catch (err) {
+        // A concurrent share to the same new email created the account first: continue as a pending person.
+        const raced = await db
+          .prepare('SELECT id, email, status FROM users WHERE email = ?')
+          .bind(cleanEmail)
+          .first<{ id: string; email: string; status: string }>();
+        if (raced?.status !== 'pending') throw err;
+        target = raced;
+        const sharedAlready = await db
+          .prepare(
+            `SELECT id, created_at FROM user_shares
+             WHERE resource_type = ? AND project_id = ? AND run_scope = ? AND shared_with_user_id = ?`,
+          )
+          .bind(resourceType, projectId, runScope, raced.id)
+          .first<{ id: string; created_at: string }>();
+        if (sharedAlready) {
+          return { item: { id: sharedAlready.id, userId: raced.id, email: raced.email, createdAt: sharedAlready.created_at, status: 'pending' }, invited: false };
+        }
+      }
+    }
   }
 
   const id = randomToken(16);
   const createdAt = new Date().toISOString();
-  await db
+  try {
+    await db
+      .prepare(
+        `INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .bind(id, resourceType, projectId, runScope, target!.id, actor.userId, createdAt)
+      .run();
+    if (needsInvite) await sendInviteEmail(env, request, target!.id, target!.email, actor.email, shared);
+  } catch (err) {
+    // No half-made invitation: drop the share, and the account if this call created it.
+    await db.prepare('DELETE FROM user_shares WHERE id = ?').bind(id).run().catch(() => undefined);
+    if (createdUserId) await db.prepare('DELETE FROM users WHERE id = ?').bind(createdUserId).run().catch(() => undefined);
+    throw err;
+  }
+  return {
+    item: { id, userId: target!.id, email: target!.email, createdAt, status: needsInvite ? 'pending' : 'active' },
+    invited: needsInvite,
+  };
+}
+
+/** Sends the invitation again to a pending person who has this share (a fresh link; the old one stops working). */
+export async function resendShareInvite(
+  env: AuthMailEnv,
+  request: Request,
+  actor: ShareInviter,
+  { projectId, runId, email }: { projectId: string; runId?: string; email: string },
+): Promise<void> {
+  const db = env.DB;
+  const { resourceType, runScope, shared } = await shareResource(db, actor, projectId, runId);
+  const cleanEmail = String(email || '').trim().toLowerCase();
+  const target = await db
     .prepare(
-      `INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      `SELECT u.id, u.email, u.status FROM user_shares us JOIN users u ON u.id = us.shared_with_user_id
+       WHERE us.resource_type = ? AND us.project_id = ? AND us.run_scope = ? AND u.email = ?`,
     )
-    .bind(id, resourceType, projectId, runScope, target.id, actor.userId, createdAt)
-    .run();
-  return { id, userId: target.id, email: target.email, createdAt };
+    .bind(resourceType, projectId, runScope, cleanEmail)
+    .first<{ id: string; email: string; status: string }>();
+  if (!target) throw httpError(404, 'Akses share tidak ditemukan.');
+  if (target.status !== 'pending') throw httpError(400, 'Pengguna tersebut sudah terdaftar; undangan tidak perlu dikirim ulang.');
+  await assertInviteRate(db, actor, target.email);
+  await sendInviteEmail(env, request, target.id, target.email, actor.email, shared);
 }
 
 export async function removeUserShare(db: D1Database, actor: AccessActor, shareId: string | null): Promise<void> {

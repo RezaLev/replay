@@ -2,6 +2,9 @@ import React, { useEffect, useMemo, useState } from 'react';
 import './styles/library.css';
 import { Icon } from './icons.tsx';
 import Report, { ExportMenu } from './Report.tsx';
+import Batches from './Batches.tsx';
+import { groupBatches } from '../shared/batch.ts';
+import HistoryModal from './HistoryModal.tsx';
 import {
   ManageDialog,
   RecordingDropdown,
@@ -77,13 +80,16 @@ interface LibraryProps {
   folderId: string | null;
   onTabChange: (tab: LibraryTab) => void;
   onFolderChange: (folderId: string | null) => void;
+  /** Opens a run by id (from the "Log" / Riwayat pengujian modal). */
+  onOpenRun: (projectId: string, runId: string) => void;
 }
 
-export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onGuide, onAddFolder, onShare, onNotify, tab, folderId, onTabChange }: LibraryProps) {
+export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onGuide, onAddFolder, onShare, onNotify, tab, folderId, onTabChange, onOpenRun }: LibraryProps) {
   const [target, setTarget] = useState<ManageTarget | null>(null);
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
   const [actionError, setActionError] = useState('');
-  const [folderView, setFolderView] = useState<'skema' | 'rekaman'>('skema');
+  const [folderView, setFolderView] = useState<'skema' | 'rekaman' | 'batch'>('skema');
+  const [logTarget, setLogTarget] = useState<{ projectId: string; runId: string } | null>(null);
   const selected = useMemo(() => (folderId ? projects.find(p => p.id === folderId) || null : null), [folderId, projects]);
 
   const entries = useMemo<Entry[]>(
@@ -104,6 +110,9 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   useEffect(() => { setActionError(''); }, [tab, folderId]);
   useEffect(() => { setFolderView('skema'); }, [folderId]);
   const skemaView = Boolean(selected) && tab === 'recordings' && folderView === 'skema';
+  const batchView = Boolean(selected) && tab === 'recordings' && folderView === 'batch';
+  // Grouped from the library payload, which is already access-filtered (recording-only shares see only their runs).
+  const batches = useMemo(() => groupBatches(selected ? selected.runs.filter(r => !r.archivedAt) : []), [selected]);
 
   async function handleMenuAction(project: Project, run: RunSummary, action: RecordingAction) {
     setActionError('');
@@ -143,11 +152,12 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
         <PageTitle title={pageTitle} subtitle={pageSub} actions={actions} badge={readOnlyFolder ? <span className="ui-badge ui-badge-muted ui-badge-nodot">Baca-saja</span> : selected ? <SharePill project={selected} /> : undefined} />
         {selected && tab === 'recordings' && (
           <div className="ui-tabs lib-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={folderView === 'rekaman'} onClick={() => setFolderView('rekaman')}>Rekaman <span className="ui-count">{selected.runs.filter(r => !r.archivedAt).length}</span></button>
+            <button type="button" role="tab" aria-selected={folderView === 'rekaman'} onClick={() => setFolderView('rekaman')}>Rekaman <span className="ui-count" aria-hidden="true">{selected.runs.filter(r => !r.archivedAt).length}</span></button>
             <button type="button" role="tab" aria-selected={folderView === 'skema'} onClick={() => setFolderView('skema')}>Skema</button>
+            <button type="button" role="tab" aria-selected={folderView === 'batch'} onClick={() => setFolderView('batch')}>Batch <span className="ui-count" aria-hidden="true">{batches.filter(b => b.batchId).length}</span></button>
           </div>
         )}
-        {skemaView && selected ? <Report project={selected} onOpen={onOpen} /> : (
+        {skemaView && selected ? <Report project={selected} onOpen={onOpen} onLog={run => setLogTarget({ projectId: selected.id, runId: run.id })} /> : batchView && selected ? <Batches project={selected} batches={batches} onOpen={onOpen} /> : (
           <RecordingsPanel
             entries={view}
             loading={loading}
@@ -162,13 +172,27 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
             isRoot={tab === 'recordings' && !selected}
             onGuide={onGuide}
             onDemo={onDemo}
-            renderMenu={(project, run, menu) => (
-              <RecordingDropdown project={project} run={run} open={menu.open} onToggle={menu.toggle} onClose={menu.close} onAction={(p, r, a) => { menu.close(); void handleMenuAction(p, r, a); }} />
-            )}
+            renderMenu={(project, run, menu) => {
+              const log = () => { menu.close(); setLogTarget({ projectId: project.id, runId: run.id }); };
+              if (run.access === 'shared' || run.access === 'admin') {
+                return run.deleted ? null : <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon record-manage lib-log-btn" aria-label={`Log pengujian ${run.title}`} title="Riwayat pengujian" onClick={e => { e.stopPropagation(); log(); }}><Icon name="history" size={16} /></button>;
+              }
+              return <RecordingDropdown project={project} run={run} open={menu.open} onToggle={menu.toggle} onClose={menu.close} onAction={(p, r, a) => { menu.close(); void handleMenuAction(p, r, a); }} onLog={log} />;
+            }}
           />
         )}
       </main>
       {target && <ManageDialog key={`${target.project.id}-${target.run.id}-${target.action}`} target={target} projects={projects} onClose={() => setTarget(null)} onDone={onRefresh} onNotify={onNotify} />}
+      {logTarget && (
+        <HistoryModal
+          key={`${logTarget.projectId}-${logTarget.runId}`}
+          projectId={logTarget.projectId}
+          runId={logTarget.runId}
+          markCurrent={false}
+          onClose={() => setLogTarget(null)}
+          onOpenRun={onOpenRun}
+        />
+      )}
       {emptyTrashOpen && <EmptyTrashDialog count={trash.length} onClose={() => setEmptyTrashOpen(false)} onDone={onRefresh} onNotify={onNotify} />}
     </>
   );

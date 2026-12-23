@@ -16,6 +16,8 @@ export interface RunSummary {
   projectId: string;
   title: string;
   reportTitle?: string;
+  batchId?: string;
+  batchLabel?: string;
   status: string;
   startedAt?: string;
   duration?: number;
@@ -51,6 +53,8 @@ export interface ReplayEvent {
   timestamp?: string;
   time?: string;
   langkah?: string;
+  /** false: an action in another browser window than the video (seeking would show the wrong moment). */
+  inVideo?: boolean;
   metode?: string;
   url?: string;
   status?: number;

@@ -1,9 +1,9 @@
 """Extract bounded, redacted evidence from a Playwright trace without exporting the trace."""
-import json, os, re, shutil, subprocess, tempfile, zipfile
+import base64, json, os, re, shutil, subprocess, tempfile, zipfile
 from datetime import datetime, timezone
-from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, quote
 from pathlib import Path
-from localize import localize_action, localize_expect, matcher_arg, describe_locator, MASK
+from localize import localize_action, localize_expect, matcher_arg, describe_locator, short_url, MASK, SECRET_EL
 
 SECRET = re.compile(r'password|authorization|token|cookie|secret|api[_-]?key|session',re.I)
 TEXT_SECRET = re.compile(r'(?i)(bearer\s+|(?:password|token|secret|api[_-]?key|authorization)\s*[=:]\s*)([^\s,;]+)')
@@ -85,6 +85,7 @@ def scenario(z):
     if 'test.trace' not in z.namelist():
         return {'steps': [], 'langkah': [], 'ekspektasi': []}
     base=None; parents={}; methods={}; items=[]; titles=[]
+    dropped,_=_dropped_calls(_call_tree(z))
     for line in z.read('test.trace').splitlines():
         try:j=json.loads(line)
         except ValueError:continue
@@ -95,23 +96,23 @@ def scenario(z):
         while anc:
             if methods.get(anc) in ('hook','fixture'):hidden=True;break
             anc=parents.get(anc)
-        if hidden or j.get('title') in IGNORE_TITLES:continue
+        if hidden or j.get('title') in IGNORE_TITLES or cid in dropped:continue
         when=iso(base+j.get('startTime',0)); params=j.get('params') or {}
         if j.get('method')=='test.step':
             titles.append({'langkah':scrub(j.get('title','Langkah')),'waktu':when})
         elif j.get('method')=='pw:api':
             text=localize_action(j.get('title'),params)
-            if text: items.append(('a',scrub(text),when))
+            if text: items.append(('a',scrub(text),when,cid))
         elif j.get('method')=='expect':
             m=re.match(r'Expect\s+"(.*)"$',j.get('title') or '')
-            if m:
+            if m and m.group(1) not in ('toPass','poll'):  # retry wrappers, not expectations
                 matcher=m.group(1); src=_source_line(j.get('stack')); arg=matcher_arg(src,matcher)
-                items.append(('e',scrub(localize_expect(matcher,params,arg,src)),when))
-    actions=[{'langkah':t.replace('**',''),'waktu':w,'perkiraan':True} for k,t,w in items if k=='a']
+                items.append(('e',scrub(localize_expect(matcher,params,arg,src)),when,cid))
+    actions=[{'langkah':t.replace('**',''),'waktu':w,'perkiraan':True,'_cid':c} for k,t,w,c in items if k=='a']
     return {
         'steps': titles or actions,
-        'langkah': [t for k,t,_ in items if k=='a'] if not titles else [x['langkah'] for x in titles],
-        'ekspektasi': [t for k,t,_ in items if k=='e'],
+        'langkah': [t for k,t,_,_ in items if k=='a'] if not titles else [x['langkah'] for x in titles],
+        'ekspektasi': [t for k,t,_,_ in items if k=='e'],
     }
 
 GUIDE_MAX_STEPS = 300
@@ -125,40 +126,212 @@ GUIDE_METHODS = {
     ('Frame','click'):'click', ('Frame','dblclick'):'dblclick', ('Frame','fill'):'fill', ('Frame','selectOption'):'select',
     ('Frame','check'):'check', ('Frame','uncheck'):'uncheck', ('Frame','press'):'press', ('Frame','hover'):'hover',
     ('Frame','setInputFiles'):'upload', ('Frame','goto'):'goto', ('Keyboard','press'):'press',
+    # other navigations are stored as 'goto' (the shared guide contract has no separate action for them)
+    ('Page','reload'):'goto', ('Page','goBack'):'goto', ('Page','goForward'):'goto',
 }
+_NAV_TEXT={'reload':'Muat ulang halaman','goBack':'Kembali ke halaman sebelumnya','goForward':'Maju ke halaman berikutnya'}
 _PERFORM = re.compile(r'^\s*performing .* action')
 _ATTEMPT = re.compile(r'^\s*attempting .* action')
 _WAITING = re.compile(r'^waiting for (.+)$')
 
-def _test_calls(z):
-    """callId -> {'title','params','hidden'} from test.trace (hooks/fixtures flagged hidden)."""
-    out={}
-    if 'test.trace' not in z.namelist(): return out
-    parents={}; methods={}
+def _call_tree(z):
+    """callId -> {'parent','method','title','params','start','done','err'} for every call in test.trace."""
+    nodes={}
+    if 'test.trace' not in z.namelist(): return nodes
     for line in z.read('test.trace').splitlines():
         try:j=json.loads(line)
         except ValueError:continue
-        if j.get('type')!='before':continue
-        cid=j.get('callId'); parents[cid]=j.get('parentId'); methods[cid]=j.get('method')
-        anc=j.get('parentId'); hidden=j.get('title') in IGNORE_TITLES
-        while anc and not hidden:
-            if methods.get(anc) in ('hook','fixture'):hidden=True
-            anc=parents.get(anc)
-        if j.get('method')=='pw:api':
-            out[cid]={'title':j.get('title'),'params':j.get('params') or {},'hidden':hidden}
-        else: out.setdefault(cid,{'title':None,'params':{},'hidden':hidden})
+        cid=j.get('callId')
+        if j.get('type')=='before' and cid:
+            nodes[cid]={'parent':j.get('parentId'),'method':j.get('method'),'title':j.get('title'),'params':j.get('params') or {},
+                        'start':j.get('startTime',0),'done':False,'err':False}
+        elif j.get('type')=='after' and cid in nodes:
+            nodes[cid]['done']=True; nodes[cid]['err']=bool(j.get('error'))
+    return nodes
+
+_RETRY = re.compile(r'toPass|poll', re.I)
+
+def _dropped_calls(nodes):
+    """Calls whose steps must not appear in a guide/skema: attempts of `expect(...).toPass()` / `expect.poll()` that
+    failed and were retried, and actions that failed but whose error was caught (the test went on).
+    The failure that made the test fail (error propagated up to the test) is kept, so failed runs show where they broke."""
+    kids={}
+    for cid,n in nodes.items(): kids.setdefault(n['parent'],[]).append(cid)
+    for v in kids.values(): v.sort(key=lambda c:nodes[c]['start'])
+    err_below=set()
+    for cid,n in nodes.items():
+        if n['err']:
+            anc=cid
+            while anc in nodes and anc not in err_below: err_below.add(anc); anc=nodes[anc]['parent']
+    def chain_failed(cid):
+        anc=nodes[cid]['parent']
+        while anc in nodes:
+            if nodes[anc]['done'] and not nodes[anc]['err']: return False
+            anc=nodes[anc]['parent']
+        return True
+    drop=set()
+    for cid,n in nodes.items():
+        if n['method']!='expect' or not _RETRY.search(n['title'] or ''): continue
+        segs=[]; seg=[]
+        for k in kids.get(cid,[]):
+            seg.append(k)
+            if k in err_below: segs.append((seg,True)); seg=[]
+        if seg: segs.append((seg,False))
+        keep_last=n['err'] or not n['done']  # the retry itself failed: its last attempt is where the test broke
+        for i,(sg,bad) in enumerate(segs):
+            if bad and not (keep_last and i==len(segs)-1): drop.update(sg)
+    errs=sorted((c for c,n in nodes.items() if n['err'] and n['method']=='pw:api'),key=lambda c:nodes[c]['start'])
+    final=next((c for c in reversed(errs) if chain_failed(c)),None)
+    for c in errs:
+        if c!=final: drop.add(c)
+    out=set()
+    for cid in nodes:
+        anc=cid
+        while anc in nodes:
+            if anc in drop: out.add(cid); break
+            anc=nodes[anc]['parent']
+    return out, final
+
+def _test_calls(z, nodes=None):
+    """callId -> {'title','params','hidden','step'} from test.trace (hooks/fixtures flagged hidden;
+    step = title of the innermost enclosing test.step)."""
+    nodes=_call_tree(z) if nodes is None else nodes
+    out={}
+    for cid,n in nodes.items():
+        hidden=n['title'] in IGNORE_TITLES; step=None; anc=n['parent']
+        while anc in nodes:
+            m=nodes[anc]
+            if m['method'] in ('hook','fixture'): hidden=True; break
+            if step is None and m['method']=='test.step': step=m['title']
+            anc=m['parent']
+        if n['method']=='pw:api': out[cid]={'title':n['title'],'params':n['params'],'hidden':hidden,'step':step}
+        else: out[cid]={'title':None,'params':{},'hidden':hidden,'step':step}
     return out
 
-def _guide_text(action, title, params, locator, entry):
+_NODE_CACHE={}  # id(snapshot) -> post-order nodes; cleared per trace (snapshots stay alive meanwhile)
+
+def _snap_nodes(sn):
+    """Post-order flat node list of a frame snapshot (what back-references [[ago, i]] index into)."""
+    if id(sn) not in _NODE_CACHE:
+        out=[]; stack=[(sn.get('html'),False)]
+        while stack:
+            n,done=stack.pop()
+            if isinstance(n,str): out.append(n)
+            elif isinstance(n,list) and n and isinstance(n[0],str):
+                if done: out.append(n)
+                else:
+                    stack.append((n,True))
+                    for c in reversed(n[2:]): stack.append((c,False))
+        _NODE_CACHE[id(sn)]=out
+    return _NODE_CACHE[id(sn)]
+
+def _snapshot_target(snaps, index):
+    """(type, label) of the element marked __playwright_target__ in snaps[index] (label from aria-label,
+    <label for=id>, placeholder); (None, None) when absent. Back-references into earlier snapshots are followed."""
+    found=[]; labels={}
+    def resolve(n,r):
+        if isinstance(n,list) and n and isinstance(n[0],list) and len(n[0])==2:
+            e=r-n[0][0]
+            if 0<=e<=r and e<len(snaps):
+                lst=_snap_nodes(snaps[e]); o=n[0][1]
+                if isinstance(o,int) and 0<=o<len(lst): return lst[o],e
+            return None,r
+        return n,r
+    def text_of(n,r,depth=0):
+        n,r=resolve(n,r)
+        if isinstance(n,str): return n
+        if depth<50 and isinstance(n,list) and n and isinstance(n[0],str): return ''.join(text_of(c,r,depth+1) for c in n[2:])
+        return ''
+    stack=[(snaps[index].get('html'),index,0)]
+    while stack:
+        n,r,depth=stack.pop()
+        n,r=resolve(n,r)
+        if depth>400 or not (isinstance(n,list) and n and isinstance(n[0],str)): continue
+        attrs=n[1] if len(n)>1 and isinstance(n[1],dict) else {}
+        if n[0].upper()=='LABEL' and attrs.get('for'): labels[attrs['for']]=' '.join(text_of(n,r).split())
+        if '__playwright_target__' in attrs and not found and r==index: found.append((n[0].upper(),attrs))
+        for c in reversed(n[2:]): stack.append((c,r,depth+1))
+    if not found: return None,None
+    tag,attrs=found[0]
+    typ=(attrs.get('type') or '').lower() if tag=='INPUT' else tag.lower()
+    label=attrs.get('aria-label') or labels.get(attrs.get('id') or '\0') or attrs.get('placeholder') or None
+    return typ,(label.strip()[:80] if isinstance(label,str) and label.strip() else None)
+
+def _redact(value, secrets):
+    """Replace every secret value (and its URL-encoded form) inside strings of a JSON-like value with MASK."""
+    if not secrets: return value
+    if isinstance(value,dict): return {k:_redact(v,secrets) for k,v in value.items()}
+    if isinstance(value,list): return [_redact(v,secrets) for v in value]
+    if isinstance(value,str):
+        for sv in secrets:
+            if sv in value: value=value.replace(sv,MASK)
+            q=quote(sv,safe='')
+            if q!=sv and q in value: value=value.replace(q,MASK)
+    return value
+
+def secret_values(z, nodes=None):
+    """Values typed into secret fields anywhere in the trace (locator/label/placeholder looks secret, or the target
+    input is type=password in the DOM snapshot). Used to mask the same value wherever else it shows up."""
+    nodes=_call_tree(z) if nodes is None else nodes
+    out=set(); _NODE_CACHE.clear()
+    for n in nodes.values():
+        v=(n['params'] or {}).get('value')
+        if n['method']=='pw:api' and isinstance(v,str) and (n['title'] or '').lower().startswith('fill') and describe_locator(n['params'].get('locator',''))[1]:
+            out.add(v)
+    for name in (x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
+        fills={}; per_frame={}; _NODE_CACHE.clear()
+        for line in z.read(name).splitlines():
+            try:j=json.loads(line)
+            except ValueError:continue
+            if j.get('type')=='before' and j.get('method')=='fill' and isinstance((j.get('params') or {}).get('value'),str):
+                prm=j['params']; fills[j.get('callId')]=prm['value']
+                if SECRET_EL.search(str(prm.get('selector') or '')): out.add(prm['value'])
+            elif j.get('type')=='frame-snapshot':
+                sn=j.get('snapshot') or {}
+                fl=per_frame.setdefault(sn.get('frameId'),[]); fl.append(sn)
+                if sn.get('callId') in fills and fills[sn['callId']] not in out:
+                    typ,label=_snapshot_target(fl,len(fl)-1)
+                    if typ=='password' or (label and SECRET_EL.search(label)): out.add(fills[sn['callId']])
+    _NODE_CACHE.clear()
+    return sorted((v for v in out if len(v)>=3),key=len,reverse=True)
+
+def video_page(z):
+    """(pageId, wall-clock ms of its first screencast frame) of the page the test video shows.
+    Playwright records the video of the `page` fixture, which lives in the first browser context created; contexts the
+    test opens itself (browser.newContext()) come later even when their trace file sorts first."""
+    best=None
+    for name in sorted(x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
+        base=None; wall=None; first={}
+        for line in z.read(name).splitlines():
+            try:j=json.loads(line)
+            except ValueError:continue
+            if j.get('type')=='context-options':
+                base=j.get('wallTime',0)-j.get('monotonicTime',0); wall=j.get('wallTime',0)
+            elif j.get('type')=='screencast-frame' and base is not None and j.get('pageId') not in first:
+                first[j.get('pageId')]=base+j.get('timestamp',0)
+        if not first: continue
+        pid,start=min(first.items(),key=lambda kv:kv[1])
+        if best is None or (wall,start)<best[0]: best=((wall,start),pid,start)
+    return (best[1],best[2]) if best else (None,None)
+
+def _guide_text(action, title, params, locator, entry, target=(None,None)):
     """Indonesian instruction for a step (values of secret fields stay masked)."""
     p=dict(params or {}); p['locator']=p.get('locator') or locator or ''
     ep=entry.get('params') or {}
+    typ,label=target
+    el0,secret=describe_locator(p['locator'])
+    secret=secret or typ=='password' or bool(label and SECRET_EL.search(label))
+    # `locator('#auth-password')` says little: name the field by its label from the DOM snapshot instead
+    if label and el0.startswith('elemen') and action in ('fill','select','check','uncheck','upload','press'):
+        p['locator']="getByLabel('"+label.replace("'",'')+"')"
+    if secret: p['secret']=True
     text=None
+    if action=='goto' and entry.get('method') in _NAV_TEXT: return _NAV_TEXT[entry['method']]
     if title and action!='select': text=localize_action(title,p)
     if text: return text.replace('**','')
-    el,secret=describe_locator(p['locator'])
+    el,_=describe_locator(p['locator'])
     el=el.replace('**','')
-    if action=='goto': return f"Buka halaman {ep.get('url') or p.get('url') or ''}".strip()
+    if action=='goto': return f"Buka halaman {short_url(ep.get('url') or p.get('url') or '')}".strip()
     if action=='fill': return f"Isi {el} dengan '{MASK if secret else (p.get('value') if p.get('value') is not None else ep.get('value',''))}'"
     if action=='press': return f"Tekan tombol '{ep.get('key') or p.get('key') or ''}'"
     if action=='select':
@@ -192,11 +365,12 @@ def _network_resources(z):
                         'frameref':s.get('_frameref'),'sha1':sha,'mime':mime,'size':content.get('size') or 0})
     return out
 
-def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEOUT):
+def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEOUT, prints=None):
     """Render DOM snapshots in headless Chromium (scripts/guide_boxes.mjs): measure each target box and
     screenshot the render (2x WebP, <= GUIDE_MAX_IMAGE).
     frames: frameId -> [raw frame-snapshot dicts]; targets: [{'id','callId','frameId','index'}].
-    Returns ({id: {'x','y','w','h'}}, {id: webp bytes}) — only for rendered targets. Any failure -> ({},{}) (never raises)."""
+    Returns ({id: {'x','y','w','h'}}, {id: webp bytes}) — only for rendered targets. Any failure -> ({},{}) (never raises).
+    `prints` (dict, optional) receives {id: 64x36 grayscale thumbnail bytes} of the rendered images (see _same_picture)."""
     node=shutil.which('node'); script=Path(__file__).with_name('guide_boxes.mjs')
     if not targets or not node or not script.is_file() or not _boxes_enabled(): return {},{}
     try:
@@ -240,16 +414,97 @@ def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEO
                     data=fp.read_bytes()
                 except (OSError,ValueError,TypeError): continue
                 if data[:4]==b'RIFF' and data[8:12]==b'WEBP': imgs[k]=data
+            if prints is not None:
+                for k,b64 in (parsed.get('prints') or {}).items():
+                    try: raw=base64.b64decode(b64) if isinstance(b64,str) else b''
+                    except ValueError: continue
+                    if k in imgs and len(raw)==PRINT_PIXELS: prints[k]=raw
         return out,imgs
     except (OSError,ValueError,KeyError,TypeError,AttributeError,subprocess.SubprocessError,zipfile.BadZipFile):
         return {},{}
 
-def guide(z, project_root=None, _ignore_recorded=False):
-    """Step-by-step guide: one step per user action with the screencast frame just before it and the target box."""
-    tcalls=_test_calls(z)
-    steps=[]; frames_used={}; raw_frames={}; snap_at={}
+PRINT_PIXELS = 64*36  # guide_boxes.mjs PRINT_W x PRINT_H grayscale thumbnail
+# Two thumbnails show "the same picture" when at most this share of their pixels differ by more than PRINT_DELTA
+# (a hover-revealed button or a blinking caret changes a few pixels; a dialog, a new page or typed text far more).
+PRINT_DELTA = 24
+PRINT_MAX_CHANGED = 0.02
+
+def _same_picture(a, b):
+    """True when two guide_boxes.mjs thumbnails are (nearly) identical images."""
+    if not a or not b or len(a)!=len(b): return False
+    changed=sum(1 for x,y in zip(a,b) if abs(x-y)>PRINT_DELTA)
+    return changed <= len(a)*PRINT_MAX_CHANGED
+
+PRINT_FLAT = 0.98  # share of pixels in the background colour above which a picture shows (almost) nothing
+
+def _flat_picture(a):
+    """True when a thumbnail is one background colour except a few pixels: a page still loading (blank + spinner)."""
+    if not a: return False
+    counts=[0]*256
+    for x in a: counts[x]+=1
+    bg=max(range(256),key=counts.__getitem__)
+    near=sum(counts[max(0,bg-8):bg+9])
+    return near >= len(a)*PRINT_FLAT
+
+# A screencast JPEG this small (bytes per pixel) is a near-uniform frame: the page had not painted yet.
+GUIDE_BLANK_BPP = 0.008
+GUIDE_NAV_WINDOW = 3000   # ms after a navigation in which to look for the loaded page's picture
+GUIDE_HOVER_MERGE = 2000  # ms: a hover right before a click on the same page is just the way there
+
+def _blank_frame(z, f):
+    """True when screencast frame f=(ts, ref, w, h) is (nearly) one flat colour, judged by its JPEG size."""
+    try: size=z.getinfo(f[1]).file_size
+    except KeyError: return True
+    w,h=(f[2] or 1280),(f[3] or 720)
+    return size < w*h*GUIDE_BLANK_BPP
+
+# context options that change how a page lays out / paints; guide_boxes.mjs renders snapshots with the same ones
+_RENDER_OPTS=('viewport','isMobile','hasTouch','colorScheme','reducedMotion','forcedColors')
+
+def _render_context(opts):
+    """Subset of a trace's context-options the snapshot render must reproduce (viewport, mobile/touch, colour scheme...)."""
+    if not isinstance(opts,dict): return {}
+    out={}
+    for k in _RENDER_OPTS:
+        v=opts.get(k)
+        if k=='viewport':
+            if isinstance(v,dict) and isinstance(v.get('width'),int) and isinstance(v.get('height'),int) and v['width']>0 and v['height']>0:
+                out[k]={'width':v['width'],'height':v['height']}
+        elif k in ('isMobile','hasTouch'):
+            if isinstance(v,bool): out[k]=v
+        elif isinstance(v,str) and v in ('light','dark','no-preference','reduce','active','none'): out[k]=v
+    return out
+
+def _ctx_field(frame_ctx, frame_id):
+    c=frame_ctx.get(frame_id)
+    return {'context':c} if c else {}
+
+def _drop_repeated_nav_images(steps, prints):
+    """A navigation's picture is the loaded page just before the next action; when that next step is on the same page
+    and its own picture is (nearly) the same, the navigation would only repeat it without a highlight: the
+    navigation step keeps its text and loses the image (`_noimg`); so does one pictured while the page was still
+    loading (a blank page with a spinner). A navigation followed by a step on another page,
+    by a step without picture, or by a visibly different picture keeps its image (it is the only view of that page)."""
+    for i,s in enumerate(steps[:-1]):
+        nx=steps[i+1]
+        if s['action']!='goto' or nx['_page']!=s['_page']: continue
+        a,b=str(s['_cid']),str(nx['_cid'])
+        # a navigation pictured while the page still loads (blank + spinner) shows nothing the next step doesn't
+        if s.get('_webp') and nx.get('_webp'): same=_same_picture(prints.get(a),prints.get(b)) or _flat_picture(prints.get(a))
+        elif not s.get('_webp') and not nx.get('_webp'): same=bool(s['ref']) and s['ref']==nx['ref']
+        else: same=False
+        if same: s['_noimg']=True
+
+def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
+    """Step-by-step guide: one step per user action with the screencast frame just before it and the target box.
+    Failed retry attempts / caught failures are left out, a hover that only leads to the next click is merged into it,
+    navigations get a picture of the loaded page (never a blank frame), and every step carries the test.step it
+    belongs to (`group`) and whether it happened in the page the video shows (`inVideo`)."""
+    nodes=_call_tree(z); tcalls=_test_calls(z,nodes); dropped,final=_dropped_calls(nodes); _NODE_CACHE.clear()
+    if vpage is None: vpage=video_page(z)[0]
+    steps=[]; raw_frames={}; snap_at={}; frame_ctx={}
     for name in sorted(x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
-        base=None; opts_vp=None; calls={}; logs={}; inputs={}; snaps={}; frames={}; order=[]
+        base=None; opts_vp=None; ctx_opts={}; calls={}; logs={}; inputs={}; snaps={}; frames={}; order=[]; ends={}; targets_dom={}; psnaps={}
         for line in z.read(name).splitlines():
             try:j=json.loads(line)
             except ValueError:continue
@@ -258,9 +513,12 @@ def guide(z, project_root=None, _ignore_recorded=False):
                 base=j.get('wallTime',0)-j.get('monotonicTime',0)
                 vp=(j.get('options') or {}).get('viewport')
                 if isinstance(vp,dict) and vp.get('width') and vp.get('height'): opts_vp={'w':vp['width'],'h':vp['height']}
+                ctx_opts=_render_context(j.get('options'))
             elif t=='before':
                 action=GUIDE_METHODS.get((j.get('class'),j.get('method')))
                 if action: calls[cid]=(action,j); order.append(cid)
+            elif t=='after' and cid in calls:
+                ends[cid]=(j.get('endTime'),bool(j.get('error')))
             elif t=='log' and cid in calls:
                 logs.setdefault(cid,[]).append((j.get('time',0),str(j.get('message',''))))
             elif t=='input' and cid in calls:
@@ -269,8 +527,14 @@ def guide(z, project_root=None, _ignore_recorded=False):
                 sn=j.get('snapshot') or {}; sid=sn.get('callId')
                 if sn.get('isMainFrame',True) and sn.get('frameId') and isinstance(sn.get('html'),list):
                     fl=raw_frames.setdefault(sn['frameId'],[]); fl.append(sn)
+                    if ctx_opts: frame_ctx.setdefault(sn['frameId'],ctx_opts)
                     if sn.get('snapshotName'): snap_at[sn['snapshotName']]=(sn['frameId'],len(fl)-1)
                     if sn.get('phase')=='action': snap_at[('action',sid)]=(sn['frameId'],len(fl)-1)
+                    if isinstance(sn.get('timestamp'),(int,float)) and not str(sn.get('frameUrl') or '').startswith('about:'):
+                        psnaps.setdefault(sn.get('pageId'),[]).append((sn['timestamp'],sn['frameId'],len(fl)-1))
+                    if sid in calls and sid not in targets_dom:
+                        tg=_snapshot_target(fl,len(fl)-1)
+                        if tg[0] or tg[1]: targets_dom[sid]=tg
                 if sid in calls and sn.get('isMainFrame',True):
                     key=(sid,sn.get('phase'))
                     if key not in snaps:
@@ -282,11 +546,21 @@ def guide(z, project_root=None, _ignore_recorded=False):
         if base is None: continue
         for fl in frames.values(): fl.sort(key=lambda f:f[0])
         default_page=next(iter(frames),None)
+        # page -> (start, moment it acted) of every user action there (incl. hidden/dropped ones): an action that
+        # waits for its element (e.g. a hover right after a navigation) acts only once the page has painted
+        page_calls={}
+        for cid in order:
+            pg=(snaps.get((cid,'before')) or snaps.get((cid,'after')) or {}).get('pageId') or default_page
+            lg=logs.get(cid,[]); st=calls[cid][1].get('startTime',0)
+            acted=[tm for tm,m in lg if _PERFORM.match(m)] or [tm for tm,m in lg if _ATTEMPT.match(m)]
+            page_calls.setdefault(pg,[]).append((st,acted[-1] if acted else st))
         for cid in order:
             action,b=calls[cid]; tc=tcalls.get(cid)
             if tc and tc['hidden']: continue
+            if cid in dropped: continue
             lg=logs.get(cid,[]); inp=inputs.get(cid,{})
-            start=b.get('startTime',0)
+            start=b.get('startTime',0); end,err=ends.get(cid,(None,False))
+            if err and cid not in nodes and cid!=order[-1]: continue  # no test.trace: a failed, non-final action
             perform=[tm for tm,m in lg if _PERFORM.match(m)]; attempt=[tm for tm,m in lg if _ATTEMPT.match(m)]
             if action=='goto': marker=start
             else: marker=(perform[-1] if perform else inp.get('at') if inp.get('at') is not None else attempt[0] if attempt else start)
@@ -294,15 +568,20 @@ def guide(z, project_root=None, _ignore_recorded=False):
             page=sb.get('pageId') or sa.get('pageId') or default_page
             fl=frames.get(page) or []
             pick=None
-            for f in fl:
-                if f[0]<=marker+GUIDE_LAG.get(action,-2): pick=f
-                else: break
-            if pick is None and fl and action!='goto': pick=fl[0]
+            if action!='goto':
+                k=-1
+                for i,f in enumerate(fl):
+                    if f[0]<=marker+GUIDE_LAG.get(action,-2): k=i
+                    else: break
+                if k<0 and fl: k=0
+                # blank guard: a flat frame (page not painted yet) -> the next painted frame shortly after
+                while 0<=k<len(fl) and _blank_frame(z,fl[k]) and fl[k][0]<=marker+500: k+=1
+                pick=fl[k] if 0<=k<len(fl) and not _blank_frame(z,fl[k]) else None
             locator=''
             for _,m in lg:
                 w=_WAITING.match(m)
                 if w: locator=w.group(1); break
-            text=_guide_text(action,tc and tc['title'],tc and tc['params'],locator,b)
+            text=_guide_text(action,tc and tc['title'],tc and tc['params'],locator,b,targets_dom.get(cid,(None,None)))
             url=(sa.get('url') if action=='goto' else sb.get('url')) or sb.get('url') or sa.get('url')
             vp=sb.get('viewport') or sa.get('viewport')
             viewport={'w':vp['width'],'h':vp['height']} if isinstance(vp,dict) and vp.get('width') and vp.get('height') else opts_vp
@@ -312,15 +591,35 @@ def guide(z, project_root=None, _ignore_recorded=False):
             point={'x':pt['x'],'y':pt['y']} if isinstance(pt,dict) and action!='goto' else None
             steps.append({'_t':marker+base,'action':action,'text':str(scrub(text))[:300],'waktu':iso(base+marker),
                 'url':scrub(url) if url else None,'pageTitle':None,
-                'ref':pick[1] if pick else None,'viewport':viewport,'box':box,'point':point,'_cid':cid,'_snap':inp.get('snap')})
-    steps.sort(key=lambda s:s['_t']); steps=steps[:GUIDE_MAX_STEPS]
+                'ref':pick[1] if pick else None,'viewport':viewport,'box':box,'point':point,'_cid':cid,'_snap':inp.get('snap'),
+                '_page':page,'_mono':marker,'_start':start,'_end':end if isinstance(end,(int,float)) else start,'_fl':fl,'_psnaps':psnaps.get(page) or [],'_calls':page_calls.get(page) or [],
+                '_group':tc and tc.get('step'),'_base':base,'_failed':cid==final or (err and cid not in nodes)})
+    steps.sort(key=lambda s:s['_t'])
+    # a hover immediately followed by a pointer action on the same page only shows the way to that element
+    steps=[s for i,s in enumerate(steps) if not (s['action']=='hover' and i+1<len(steps) and steps[i+1]['action'] in ('click','dblclick','check','uncheck')
+           and steps[i+1]['_page']==s['_page'] and steps[i+1]['_t']-s['_t']<=GUIDE_HOVER_MERGE)]
+    steps=steps[:GUIDE_MAX_STEPS]
     targets=[]
-    for s in steps:
-        if s['action']=='goto': continue
+    for i,s in enumerate(steps):
+        if s['action']=='goto':
+            # the loaded page: latest DOM snapshot / last painted frame between the navigation and the next step there
+            # (bounded by the next action on that page, even one left out of the guide, e.g. a failed retry attempt)
+            nxt=next((x for x in steps[i+1:] if x['_page']==s['_page']),None)
+            nxt_call=min((acted for st,acted in s['_calls'] if st>s['_start']),default=float('inf'))
+            hi=min(nxt['_mono'] if nxt else float('inf'), nxt_call, s['_end']+GUIDE_NAV_WINDOW)
+            cand=[f for f in s['_fl'] if s['_start']<=f[0]<=hi and not _blank_frame(z,f)]
+            if cand: s['ref']=cand[-1][1]
+            sn=[x for x in s['_psnaps'] if s['_end']<=x[0]<=hi]
+            if sn: targets.append({'id':str(s['_cid']),'callId':s['_cid'],'frameId':sn[-1][1],'index':sn[-1][2],**_ctx_field(frame_ctx,sn[-1][1])})
+            # "Lihat di video" for a navigation lands on the loaded page (the moment pictured), not on the blank start
+            at=max(([cand[-1][0]] if cand else [])+([sn[-1][0]] if sn else []),default=None)
+            if at is not None: s['waktu']=iso(s['_base']+at)
+            continue
         loc=snap_at.get(s['_snap']) or snap_at.get(('action',s['_cid'])) or snap_at.get(f"input@{s['_cid']}")
-        if loc: targets.append({'id':str(s['_cid']),'callId':s['_cid'],'frameId':loc[0],'index':loc[1]})
+        if loc: targets.append({'id':str(s['_cid']),'callId':s['_cid'],'frameId':loc[0],'index':loc[1],**_ctx_field(frame_ctx,loc[0]),**({'hover':True,**({'point':s['point']} if s['point'] else {})} if s['action'] in _POINTER_ACTIONS else {})})
+    prints={}
     if targets:
-        measured,rendered=compute_boxes(z,raw_frames,targets,project_root)
+        measured,rendered=compute_boxes(z,raw_frames,targets,project_root,prints=prints)
         # Box/image consistency rule: when the step image is the rendered snapshot, the box MUST come from that same
         # render (the recorded box may be from another scroll position/moment than the render); the recorded box and
         # point are kept only when the image is a screencast frame, or when the render found no target element.
@@ -329,16 +628,22 @@ def guide(z, project_root=None, _ignore_recorded=False):
             if cid in rendered:
                 s['_webp']=rendered[cid]
                 t=next(t for t in targets if str(t['callId'])==cid); vp=raw_frames[t['frameId']][t['index']].get('viewport')
-                # the image covers the render's viewport (what guide_boxes.mjs used: snapshot viewport, else 1280x720)
+                # the image covers the render's viewport (what guide_boxes.mjs used: snapshot viewport, else the
+                # context's viewport, else 1280x720)
+                if not (isinstance(vp,dict) and vp.get('width') and vp.get('height')): vp=(t.get('context') or {}).get('viewport')
                 s['viewport']={'w':vp['width'],'h':vp['height']} if isinstance(vp,dict) and vp.get('width') and vp.get('height') else {'w':1280,'h':720}
+            if s['action']=='goto': continue
             b=measured.get(cid)
             if b and (s['box'] is None or cid in rendered):
                 s['box']=b
                 if s['action'] in _POINTER_ACTIONS and (s['point'] is None or cid in rendered): s['point']={'x':round(b['x']+b['w']/2,2),'y':round(b['y']+b['h']/2,2)}
+    _NODE_CACHE.clear()
+    _drop_repeated_nav_images(steps,prints)
     out=[]; images={}
     for n,s in enumerate(steps,1):
         name=None
-        if s.get('_webp'):
+        if s.get('_noimg'): pass
+        elif s.get('_webp'):
             name=f'{n:03d}.webp'; images[name]=s['_webp']
         elif s['ref']:
             try:
@@ -346,22 +651,30 @@ def guide(z, project_root=None, _ignore_recorded=False):
                 if info.file_size<=GUIDE_MAX_IMAGE:
                     name=f'{n:03d}.jpg'; images[name]=z.read(info)
             except KeyError: pass
-        out.append({'n':n,'text':s['text'],'action':s['action'],'waktu':s['waktu'],'url':s['url'],'pageTitle':s['pageTitle'],
-                    'image':name,'viewport':s['viewport'] if name or s['viewport'] else None,'box':s['box'],'point':s['point']})
+        step={'n':n,'text':s['text'],'action':s['action'],'waktu':s['waktu'],'url':s['url'],'pageTitle':s['pageTitle'],
+              'image':name,'viewport':s['viewport'] if name or s['viewport'] else None,'box':s['box'],'point':s['point']}
+        if s['_group']: step['group']=str(scrub(s['_group']))[:200]
+        if vpage and s['_page']!=vpage: step['inVideo']=False
+        if s['_failed']: step['failed']=True
+        out.append(step)
     return {'v':1,'steps':out}, images
 
 def capture(file, project_root=None):
     events=[]; video_start=None; page_id=None
     explicit_steps=0; fallback_steps=[]
     with zipfile.ZipFile(file) as z:
+        # the video is of the fixture page (first context), not of whichever trace file sorts first
+        page_id,video_start=video_page(z)
+        call_page={}
         for name in sorted(x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
             base=None
             for line in z.read(name).splitlines():
                 try:j=json.loads(line)
                 except ValueError:continue
                 if j.get('type')=='context-options':base=j.get('wallTime',0)-j.get('monotonicTime',0)
-                if j.get('type')=='screencast-frame' and video_start is None and base is not None:
-                    page_id=j.get('pageId'); video_start=base+j.get('timestamp',0)
+                if j.get('type')=='frame-snapshot':
+                    sn=j.get('snapshot') or {}
+                    if sn.get('callId') and sn.get('pageId'): call_page.setdefault(sn['callId'],sn['pageId'])
                 if j.get('type')=='console' and base is not None and (page_id is None or j.get('pageId')==page_id):
                     events.append({'type':'console','level':j.get('messageType','log'),'message':scrub(j.get('text','')),'waktu':iso(base+j.get('time',0))})
                 if base is not None and j.get('type')=='before' and len(fallback_steps)<120:
@@ -384,7 +697,11 @@ def capture(file, project_root=None):
                             fallback_steps.append({'langkah':label,'waktu':iso(base+j.get('startTime',0)),'perkiraan':True})
         sc=scenario(z)
         if explicit_steps==0:
-            events.extend(sc['steps'] or fallback_steps)
+            for st in sc['steps'] or fallback_steps:
+                cid=st.pop('_cid',None)
+                # an action in another browser window than the video: the timeline must not seek the video for it
+                if page_id and cid in call_page and call_page[cid]!=page_id: st['inVideo']=False
+                events.append(st)
         for name in sorted(x for x in z.namelist() if x.endswith('.network')):
             for line in z.read(name).splitlines():
                 try:
@@ -392,6 +709,10 @@ def capture(file, project_root=None):
                     if snap.get('_resourceType') not in ('xhr','fetch') or (page_id and snap.get('pageref')!=page_id):continue
                     events.append({'waktu':snap['startedDateTime'],'metode':req.get('method'),'url':scrub(req.get('url','')),'status':resp.get('status'),'durasi':snap.get('time'),'payload':body(z,req.get('postData')),'response':body(z,resp.get('content'))})
                 except (ValueError,KeyError,TypeError):continue
-        try: g,gi=guide(z,project_root)
+        try: g,gi=guide(z,project_root,vpage=page_id)
         except (ValueError,KeyError,TypeError,OSError,zipfile.BadZipFile): g,gi={'v':1,'steps':[]},{}
-    return {'guide':g if g['steps'] else None,'guideImages':gi,'events':events,'videoStart':iso(video_start) if video_start is not None else None,'hasExplicitSteps':explicit_steps>0,'skema':{'langkah':sc['langkah'],'ekspektasi':sc['ekspektasi']}}
+        secrets=secret_values(z)
+    # a value typed into a secret field is masked everywhere else it shows up (other fills, titles, logs, bodies)
+    events=_redact(events,secrets); skema=_redact({'langkah':sc['langkah'],'ekspektasi':sc['ekspektasi']},secrets)
+    if g['steps']: g=_redact(g,secrets)
+    return {'guide':g if g['steps'] else None,'guideImages':gi,'events':events,'videoStart':iso(video_start) if video_start is not None else None,'hasExplicitSteps':explicit_steps>0,'skema':skema,'secretValues':secrets}

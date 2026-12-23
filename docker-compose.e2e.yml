@@ -1,0 +1,31 @@
+# Stack pendukung e2e lokal (lihat docs/operations.md → "E2E lokal").
+# Dipanggil otomatis oleh scripts/e2e-server.sh; port sengaja tidak bentrok dengan stack dev.
+name: replay-e2e
+services:
+  minio:
+    # Image resmi minio/minio sudah tidak tersedia di Docker Hub; pgsty/minio = build komunitas dari source MinIO.
+    image: pgsty/minio:latest
+    command: server /data --console-address :9001
+    environment:
+      MINIO_ROOT_USER: replaye2e
+      MINIO_ROOT_PASSWORD: replaye2e-secret
+    ports:
+      - "127.0.0.1:9100:9000"   # S3 API
+      - "127.0.0.1:9101:9001"   # console
+    tmpfs:
+      - /data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:1025:1025"   # SMTP
+      - "127.0.0.1:8025:8025"   # web UI + API
+    healthcheck:
+      test: ["CMD", "/mailpit", "readyz"]
+      interval: 2s
+      timeout: 5s
+      retries: 30

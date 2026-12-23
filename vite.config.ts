@@ -15,12 +15,15 @@ import {
   storageStats,
   initUpload,
   writeUploadedVideo,
+  writeUploadedGuideImage,
   commitUpload,
   reportData,
+  runHistory,
   type ManageRunInput,
   type InitUploadInput,
 } from './scripts/recordings.ts';
 import { exportReport, isFormat } from './shared/report/format.ts';
+import { KIT_VERSION } from './shared/kitVersion.ts';
 import { guideImageType } from './shared/guide.ts';
 import { handleMcp } from './scripts/mcp.ts';
 import { handlePublicFolder, setProjectPrivate, setProjectPublic } from './scripts/public-folder.ts';
@@ -326,11 +329,25 @@ function replayApi() {
           }
           return;
         }
+        if (url.pathname === '/api/replay/history') {
+          const cred = await requireAuth(req, res, 'read');
+          if (!cred) return;
+          try {
+            replyJson(res, 200, await runHistory(url.searchParams.get('projectId') || '', url.searchParams.get('runId') || ''));
+          } catch (e) {
+            replyJson(res, errStatus(e) || 400, { error: e instanceof Error ? e.message : 'Riwayat tidak dapat dimuat.' });
+          }
+          return;
+        }
         if (url.pathname === '/api/replay/storage') {
           const cred = await requireAuth(req, res, 'read');
           if (!cred) return;
           replyJson(res, 200, await storageStats());
           return;
+        }
+        if (url.pathname === '/api/replay/kit-version') {
+          if (req.method !== 'GET') return replyJson(res, 405, { error: 'Metode tidak didukung.' });
+          return replyJson(res, 200, { kitVersion: KIT_VERSION, download: `${requestBaseUrl(req)}/replay-agent-kit.zip` });
         }
         if (url.pathname === '/api/replay/upload/init') {
           if (req.method !== 'POST') return replyJson(res, 405, { error: 'Metode tidak didukung.' });
@@ -345,6 +362,15 @@ function replayApi() {
             return replyJson(res, 200, await initUpload({ ...body, baseUrl: requestBaseUrl(req) }));
           } catch (e) {
             return replyJson(res, errStatus(e) || 400, { error: e instanceof Error ? e.message : 'Gagal memulai upload.' });
+          }
+        }
+        const guideUploadMatch = url.pathname.match(/^\/api\/replay\/upload\/([A-Za-z0-9_-]{43})\/guide\/(\d{3}\.(?:jpg|webp))$/);
+        if (guideUploadMatch) {
+          if (req.method !== 'PUT') return replyJson(res, 405, { error: 'Metode tidak didukung.' });
+          try {
+            return replyJson(res, 200, await writeUploadedGuideImage(guideUploadMatch[1], guideUploadMatch[2], req));
+          } catch (e) {
+            return replyJson(res, errStatus(e) || 400, { error: e instanceof Error ? e.message : 'Gagal mengunggah gambar panduan.' });
           }
         }
         const uploadMatch = url.pathname.match(/^\/api\/replay\/upload\/([A-Za-z0-9_-]{43})$/);

@@ -28,6 +28,9 @@ export interface GuideStep {
   viewport: { w: number; h: number } | null;
   box: GuideBox | null;      // target element bounding box
   point: { x: number; y: number } | null; // click point
+  group?: string | null;     // title of the enclosing test.step (Panduan sections follow the video timeline)
+  inVideo?: boolean;         // false: happened in another browser window than the video (no "Lihat di video"); missing = true
+  failed?: boolean;          // true: the action that made the test fail
 }
 
 export interface GuideData {
@@ -35,7 +38,12 @@ export interface GuideData {
   steps: GuideStep[];
 }
 
-/** Upload payload (commit body field `guide`): guide plus base64 images (JPEG/WebP) keyed by file name. */
+/**
+ * Upload payload (commit body field `guide`): guide plus, optionally, base64 images (JPEG/WebP) keyed by
+ * file name. Without `images` (or for names missing from it) the server looks for the image the client
+ * PUT to the presigned `guideUploadUrls[name]` returned by upload init; a step whose image is in neither
+ * place is kept with `image: null`.
+ */
 export interface GuideUpload extends GuideData {
   images?: Record<string, string>;
 }
@@ -48,7 +56,29 @@ export const GUIDE_IMAGE_RE = /^\d{3}\.(?:jpg|webp)$/;
 /** Content-Type for a guide image file name (already validated by GUIDE_IMAGE_RE). */
 export const guideImageType = (name: string): string => (name.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
 
-function imageMagicOk(name: string, b: Uint8Array): boolean {
+/** At most this many guide images can be requested as presigned PUT URLs in one upload session. */
+export const GUIDE_MAX_UPLOAD_IMAGES = 200;
+
+/**
+ * Validates the `guideImages` list of an upload init (file names to receive presigned PUT URLs).
+ * Returns the de-duplicated names, or an error message (Indonesian) when the list is invalid.
+ */
+export function parseGuideImageNames(input: unknown): string[] | { error: string } {
+  if (input === undefined || input === null) return [];
+  if (!Array.isArray(input)) return { error: 'guideImages harus berupa array nama file (mis. ["001.webp"]).' };
+  const names = new Set<string>();
+  for (const name of input) {
+    if (typeof name !== 'string' || !GUIDE_IMAGE_RE.test(name)) {
+      return { error: `Nama gambar panduan tidak valid: ${String(name).slice(0, 40)} (format NNN.webp atau NNN.jpg).` };
+    }
+    names.add(name);
+  }
+  if (names.size > GUIDE_MAX_UPLOAD_IMAGES) return { error: `guideImages maksimal ${GUIDE_MAX_UPLOAD_IMAGES} file.` };
+  return [...names];
+}
+
+/** True when the first bytes match the file extension (RIFF....WEBP for .webp, FF D8 for .jpg). */
+export function imageMagicOk(name: string, b: Uint8Array): boolean {
   if (name.endsWith('.webp')) {
     // RIFF....WEBP
     return b.length >= 12 && b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50;
@@ -95,6 +125,9 @@ export function cleanGuide(input: unknown): GuideData | null {
       viewport: vw && vh && vw > 0 && vh > 0 ? { w: vw, h: vh } : null,
       box: box(s.box),
       point: px !== null && py !== null ? { x: px, y: py } : null,
+      ...(str(s.group, 200) ? { group: str(s.group, 200) } : {}),
+      ...(s.inVideo === false ? { inVideo: false } : {}),
+      ...(s.failed === true ? { failed: true } : {}),
     });
   }
   return steps.length ? { v: 1, steps } : null;
@@ -156,8 +189,11 @@ export function cleanGuideNotes(input: unknown): GuideNotes {
   return out;
 }
 
-/** Compact Panduan step list for agents (MCP get_recording): what each step says and its description. */
-export function guideOutline(guide: GuideData | null, notes: GuideNotes | undefined): { index: number; text: string; note?: string }[] | undefined {
+/** Compact Panduan step list for agents (MCP get_recording): what each step says, whether it has an image, and its description. */
+export function guideOutline(
+  guide: GuideData | null,
+  notes: GuideNotes | undefined,
+): { index: number; text: string; image: boolean; note?: string }[] | undefined {
   if (!guide) return undefined;
-  return guide.steps.map((s, index) => ({ index, text: s.text, ...(notes?.[index] ? { note: notes[index] } : {}) }));
+  return guide.steps.map((s, index) => ({ index, text: s.text, image: Boolean(s.image), ...(notes?.[index] ? { note: notes[index] } : {}) }));
 }

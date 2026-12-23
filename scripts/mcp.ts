@@ -58,7 +58,7 @@ const TOOLS = [
   },
   {
     name: 'get_recording',
-    description: 'Ambil detail satu rekaman (set includeEvents=false untuk metadata & catatan saja tanpa seluruh event).',
+    description: 'Ambil detail satu rekaman (set includeEvents=false untuk metadata & catatan saja tanpa seluruh event; eventCount, video, startedAt, batchId dan panduan = daftar langkah Panduan {index, text, image}). Pakai juga untuk memverifikasi hasil commit_recording.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -164,20 +164,42 @@ const TOOLS = [
   },
   {
     name: 'request_upload',
-    description: 'Minta URL upload sementara sekali pakai (berlaku 10 menit) untuk mengunggah video rekaman langsung tanpa membebani server utama. Wajib API key scope write.',
+    description:
+      'Langkah 1/3 unggah manual (pakai collect.py bila ada Playwright report: hasilnya lebih lengkap). Kembalikan uploadToken, uploadUrl + contentType (video) dan guideUploads {nama: {url, contentType}} (gambar Panduan; guideUploadUrls = URL yang sama), berlaku 10 menit, serta kitVersion (versi kit agen terbaru: bila berbeda dari isi skills/replay/VERSION, beri tahu pengguna untuk memperbarui kit). ' +
+      'Isi selalu: title, status, startedAt (ISO), duration (ms), projectName + projectPath (path repo yang SAMA untuk tiap rekaman repo itu — folder diturunkan dari path; tanpa path rekaman masuk folder lain), reportTitle, batchId + batchLabel (satu per pemanggilan tes), hasVideo/videoExt, guideImages (nama file gambar Panduan); sebaiknya juga videoBytes dan guideImageBytes (ukuran file persis). ' +
+      'Langkah 2: PUT video ke uploadUrl dan tiap gambar ke guideUploads[nama].url dengan header Content-Type PERSIS sama dengan contentType yang dikembalikan (URL ditandatangani dengan Content-Type; tipe lain → 403), body = file utuh berukuran persis seperti yang dikirim di videoBytes/guideImageBytes (ukuran lain → 403), tanpa header Authorization. Wajib API key scope write.',
     inputSchema: {
       type: 'object',
       properties: {
-        title: { type: 'string', maxLength: 200 },
-        projectId: { type: 'string', description: 'Opsional: 16 hex projectId yang sudah ada' },
-        projectName: { type: 'string', maxLength: 100, description: 'Nama folder jika projectId tidak diisi' },
-        projectPath: { type: 'string', maxLength: 300, description: 'Opsional: path direktori proyek' },
-        reportTitle: { type: 'string', maxLength: 200 },
+        title: { type: 'string', maxLength: 200, description: 'Judul skenario, mis. "login.spec.ts › masuk dengan email"' },
+        projectId: { type: 'string', description: 'Opsional: 16 hex projectId yang sudah ada (menggantikan projectPath)' },
+        projectName: { type: 'string', maxLength: 100, description: 'Nama folder (biasanya nama repo)' },
+        projectPath: { type: 'string', maxLength: 300, description: 'Path absolut repo; folder = pemilik + path ini, jadi pakai nilai yang sama tiap unggahan' },
+        reportTitle: { type: 'string', maxLength: 200, description: 'Judul laporan / pemanggilan tes' },
+        batchId: { type: 'string', maxLength: 64, pattern: '^[A-Za-z0-9._:-]+$', description: 'Id batch, sama untuk semua rekaman dari satu pemanggilan tes / job CI' },
+        batchLabel: { type: 'string', maxLength: 200, description: 'Label batch yang tampil di tab Batch (mis. judul --title)' },
         status: { type: 'string', enum: ['passed', 'failed', 'skipped', 'unknown'], default: 'passed' },
-        startedAt: { type: 'string', description: 'ISO timestamp mulai pengujian' },
-        duration: { type: 'number', minimum: 0 },
+        startedAt: { type: 'string', description: 'ISO timestamp mulai pengujian (tanpa ini dipakai waktu unggah)' },
+        duration: { type: 'number', minimum: 0, description: 'Durasi tes dalam milidetik' },
         hasVideo: { type: 'boolean', default: true },
         videoExt: { type: 'string', enum: ['webm', 'mp4'], default: 'webm' },
+        videoBytes: {
+          type: 'integer',
+          minimum: 1,
+          maximum: 262144000,
+          description: 'Opsional, disarankan: ukuran video dalam byte. Dicek di awal (maks 250 MB) dan dikunci di uploadUrl — PUT harus berukuran persis ini.',
+        },
+        guideImages: {
+          type: 'array',
+          maxItems: 200,
+          items: { type: 'string', pattern: '^\\d{3}\\.(jpg|webp)$' },
+          description: 'Nama file gambar Panduan (mis. ["001.webp","002.webp"]); hasilnya guideUploadUrls {nama: URL PUT}. Hanya nama ini yang diterima saat commit. Maks 512 KB/gambar, 6 MB total.',
+        },
+        guideImageBytes: {
+          type: 'object',
+          additionalProperties: { type: 'integer', minimum: 1, maximum: 524288 },
+          description: 'Opsional, disarankan: ukuran tiap gambar dalam byte, mis. {"001.webp": 18234}. Kunci harus ada di guideImages; dicek di awal (512 KB/gambar, 6 MB total) dan dikunci di URL PUT-nya.',
+        },
       },
       required: ['title'],
       additionalProperties: false,
@@ -186,16 +208,27 @@ const TOOLS = [
   },
   {
     name: 'commit_recording',
-    description: 'Finalisasi rekaman setelah video selesai di-PUT ke uploadUrl (mengirim events timeline/network/console untuk disimpan).',
+    description:
+      'Langkah 3/3: finalisasi setelah video dan gambar Panduan di-PUT. Kirim events (tiap langkah punya waktu ISO), videoStart, approximate, skema dan guide (steps saja; gambar sudah lewat guideUploadUrls). ' +
+      'Hasil: eventCount, hasVideo, guideSteps, guideImages, guideMissingImages?, skema — WAJIB dicek (eventCount>0, guideImages = jumlah gambar yang di-PUT, tanpa guideMissingImages, skema true), lalu get_recording (includeEvents=false) untuk startedAt, batchId, video, panduan (image per langkah); laporkan ke pengguna bila ada yang kurang.',
     inputSchema: {
       type: 'object',
       properties: {
         uploadToken: { type: 'string' },
-        events: { type: 'array', items: { type: 'object' } },
-        videoStart: { type: ['string', 'null'] },
-        approximate: { type: 'boolean', default: false },
+        events: {
+          type: 'array',
+          items: { type: 'object' },
+          description: 'Linimasa (lebih dari 2.000 dipotong: dahulukan langkah, console error, request gagal): langkah {langkah, waktu, perkiraan}; network {metode, url, status, waktu, payload?, response?}; console {type:"console", level, message, waktu}. waktu = ISO.',
+        },
+        videoStart: { type: ['string', 'null'], description: 'ISO waktu frame pertama video (untuk sinkron langkah ↔ video)' },
+        approximate: { type: 'boolean', default: false, description: 'true bila waktu langkah hanya perkiraan' },
         skema: { type: 'object', description: 'Skema terbaca: {langkah: string[], ekspektasi: string[], bukti: string|null}.' },
-        guide: { type: 'object', description: 'Panduan langkah: {v:1, steps:[...], images?:{"001.webp"|"001.jpg": base64 WebP/JPEG}}.' },
+        guide: {
+          type: 'object',
+          description:
+            'Panduan: {v:1, steps:[{n, text, action, waktu, url, pageTitle, image:"001.webp"|null, viewport:{w,h}, box:{x,y,w,h}, point:{x,y}}]}. ' +
+            'image merujuk file yang di-PUT ke guideUploadUrls (images base64 inline masih diterima, tapi hindari: batas body 8 MB).',
+        },
       },
       required: ['uploadToken'],
       additionalProperties: false,
@@ -302,11 +335,16 @@ async function callTool(name: string, args: Record<string, unknown> = {}, cred: 
         projectName: typeof args.projectName === 'string' ? args.projectName : undefined,
         projectPath: typeof args.projectPath === 'string' ? args.projectPath : undefined,
         reportTitle: typeof args.reportTitle === 'string' ? args.reportTitle : undefined,
+        batchId: typeof args.batchId === 'string' ? args.batchId : undefined,
+        batchLabel: typeof args.batchLabel === 'string' ? args.batchLabel : undefined,
         status: typeof args.status === 'string' ? args.status : undefined,
         startedAt: typeof args.startedAt === 'string' ? args.startedAt : undefined,
         duration: typeof args.duration === 'number' ? args.duration : undefined,
         hasVideo: typeof args.hasVideo === 'boolean' ? args.hasVideo : true,
         videoExt: typeof args.videoExt === 'string' ? args.videoExt : 'webm',
+        guideImages: args.guideImages,
+        videoBytes: args.videoBytes,
+        guideImageBytes: args.guideImageBytes,
         baseUrl,
       });
     case 'commit_recording':

@@ -3,6 +3,8 @@ import UiDialog from './UiDialog.tsx';
 import { Icon } from './icons.tsx';
 import type { ReplayEvent } from './types';
 
+export { formatDateTimeWib, formatRelDayTimeWib } from './datetime.ts';
+
 export const stamp = (e: ReplayEvent): number => Date.parse(String(e.waktu || e.timestamp || e.time || ''));
 export const sanitize = (v: unknown): unknown =>
   Array.isArray(v)
@@ -23,6 +25,12 @@ export const clock = (e: ReplayEvent): string =>
   new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
     .format(new Date(stamp(e)))
     .replaceAll('.', ':');
+export function StatusBadge({ status }: { status: string }) {
+  if (status === 'passed') return <span className="ui-badge ui-badge-ok">Lulus</span>;
+  if (status === 'failed') return <span className="ui-badge ui-badge-bad">Gagal</span>;
+  if (status === 'skipped') return <span className="ui-badge ui-badge-muted">Dilewati</span>;
+  return <span className="ui-badge ui-badge-muted">Tidak diketahui</span>;
+}
 export const displayJson = (value: unknown): string =>
   value == null ? 'Tidak ada' : typeof value === 'string' ? value : JSON.stringify(sanitize(value), null, 2);
 

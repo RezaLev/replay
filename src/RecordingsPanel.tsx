@@ -4,7 +4,7 @@ import { Icon, type IconName } from './icons.tsx';
 import { pref } from './pref.ts';
 import { LIBRARY_SEARCH_ID } from './librarySearch.ts';
 import { useDebounced } from './useDebounced.ts';
-import { formatTime, playerHeading, splitTitle } from './utils.tsx';
+import { formatDateTimeWib, formatRelDayTimeWib, formatTime, playerHeading, splitTitle, StatusBadge } from './utils.tsx';
 import type { Project, RunSummary } from './types';
 
 // Shared recordings view (summary strip, status filter, search, sort, cards/list). Used by the signed-in Library and by the
@@ -31,25 +31,6 @@ const longLength = (ms?: number) => {
   const seconds = Math.max(0, Math.round(ms / 1000));
   return seconds < 60 ? `${seconds} detik` : `${Math.floor(seconds / 60)} menit ${String(seconds % 60).padStart(2, '0')} detik`;
 };
-const relDate = (value?: string) => {
-  if (!value || !Number.isFinite(Date.parse(value))) return 'Waktu tidak tersedia';
-  const then = new Date(value), now = new Date();
-  const day = 86400000;
-  const start = (d: Date) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
-  const days = Math.round((start(now) - start(then)) / day);
-  if (days <= 0) return 'Hari ini';
-  if (days === 1) return 'Kemarin';
-  if (days < 7) return `${days} hari lalu`;
-  return date(value);
-};
-
-function StatusBadge({ status }: { status: string }) {
-  if (status === 'passed') return <span className="ui-badge ui-badge-ok">Lulus</span>;
-  if (status === 'failed') return <span className="ui-badge ui-badge-bad">Gagal</span>;
-  if (status === 'skipped') return <span className="ui-badge ui-badge-muted">Dilewati</span>;
-  return <span className="ui-badge ui-badge-muted">Tidak diketahui</span>;
-}
-
 interface RecordingRowProps {
   run: RunSummary;
   project: Project;
@@ -104,9 +85,9 @@ function RecordingRow({ run, project, showOwner, onOpen, menuOpen, menu }: Recor
             : null}
         </td>
       )}
-      <td className="lib-col-time" title={date(run.startedAt)}>{relDate(run.startedAt)}</td>
+      <td className="lib-col-time" title={run.startedAt ? formatDateTimeWib(run.startedAt) : undefined}>{formatRelDayTimeWib(run.startedAt)}</td>
       <td className="lib-col-actions" onClick={e => e.stopPropagation()} onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') e.stopPropagation(); }}>
-        {canManage && menu}
+        {menu}
       </td>
     </tr>
   );
@@ -116,7 +97,6 @@ function RecordingCard({ run, project, onOpen, menuOpen, menu }: RecordingRowPro
   const heading = playerHeading(run.title, project.name);
   const { name, context } = splitTitle(heading.title);
   const suite = context.join(' › ');
-  const canManage = run.access !== 'shared' && run.access !== 'admin';
   const owner = run.ownerEmail || '';
   return (
     <article className={`lib-card${menuOpen ? ' menu-open' : ''}${run.deleted ? ' is-deleted' : ''}`}>
@@ -127,7 +107,7 @@ function RecordingCard({ run, project, onOpen, menuOpen, menu }: RecordingRowPro
         <span className="lib-card-play" aria-hidden="true"><Icon name="play" size={18} /></span>
         {hasDuration(run.duration) && <span className="lib-card-dur" title={longLength(run.duration)}>{shortLength(run.duration)}</span>}
       </div>
-      {canManage && menu && <div className="lib-card-menu">{menu}</div>}
+      {menu && <div className="lib-card-menu">{menu}</div>}
       <div className="lib-card-body">
         <button type="button" className="lib-open lib-card-open" disabled={run.deleted} tabIndex={run.deleted ? -1 : undefined} aria-label={`Buka rekaman ${run.title}`} onClick={() => { if (!run.deleted) onOpen(project, run); }}>
           {suite && <span className="lib-card-suite" title={suite}>{suite}</span>}
@@ -137,7 +117,7 @@ function RecordingCard({ run, project, onOpen, menuOpen, menu }: RecordingRowPro
         <div className="lib-card-meta">
           <span className="lib-card-who">
             {owner && <span className="ui-avatar" title={run.access === 'shared' ? `Dibagikan oleh ${owner}` : owner}>{owner.charAt(0)}</span>}
-            <span className="lib-card-date" title={date(run.startedAt)}>{relDate(run.startedAt)}</span>
+            <span className="lib-card-date" title={run.startedAt ? formatDateTimeWib(run.startedAt) : undefined}>{formatRelDayTimeWib(run.startedAt)}</span>
           </span>
           <span className="lib-card-badges">
             <StatusBadge status={run.status} />
