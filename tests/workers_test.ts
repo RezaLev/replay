@@ -932,3 +932,91 @@ test('Resend mailer posts to the Resend API and surfaces failures', async () => 
   assert.ok(withMailerFromEnv(env).MAILER);
   assert.equal(withMailerFromEnv({ ...env, RESEND_API_KEY: undefined }).MAILER, undefined);
 });
+
+test('folder public link: one active link per folder, anonymous read-only viewer, rotate / revoke / expire', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const app = 'https://app.example.workers.dev';
+    const json = (cookie: string, body: unknown) => ({
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: app, ...(cookie ? { Cookie: cookie } : {}) },
+      body: JSON.stringify(body),
+    });
+    await appWorker.fetch(new Request(`${app}/api/auth/register`, json('', { email: 'o@example.com', password: 'password123' })), env);
+    const login = await appWorker.fetch(new Request(`${app}/api/auth/login`, json('', { email: 'o@example.com', password: 'password123' })), env);
+    const cookie = (login.headers.get('set-cookie') || '').split(';')[0];
+
+    const created = (await (await appWorker.fetch(new Request(`${app}/api/replay/projects/action`, json(cookie, { action: 'create', name: 'Demo', path: '/demo' })), env)).json()) as {
+      project: { id: string };
+    };
+    const projectId = created.project.id;
+    const live = 'a'.repeat(20);
+    const archived = 'b'.repeat(20);
+    for (const [id, archivedAt] of [[live, null], [archived, '2026-01-01T00:00:00Z']] as const) {
+      sqlite
+        .prepare('INSERT INTO runs (project_id, id, title, status, started_at, archived_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(projectId, id, `run ${id[0]}`, 'passed', '2026-01-02T00:00:00Z', archivedAt, '2026-01-02T00:00:00Z');
+      await env.BUCKET.put(
+        `recordings/${projectId}/${id}/run.json`,
+        JSON.stringify({ id, projectId, title: `run ${id[0]}`, status: 'passed', events: [{ langkah: 'x', headers: { authorization: 'Bearer topsecret' } }] }),
+      );
+    }
+
+    // anonymous cannot enable
+    assert.equal((await appWorker.fetch(new Request(`${app}/api/replay/projects/action`, json('', { action: 'share-public', projectId })), env)).status, 401);
+
+    const share = async (expiresIn = '7d') =>
+      (await (await appWorker.fetch(new Request(`${app}/api/replay/projects/action`, json(cookie, { action: 'share-public', projectId, expiresIn })), env)).json()) as { link: string };
+    const first = (await share()).link;
+    assert.match(first, /^https:\/\/replay-share\.example\.workers\.dev\/p\/[A-Za-z0-9_-]{43}$/);
+    const tok1 = first.split('/p/')[1];
+
+    const pub = (p: string, init?: RequestInit) => shareWorker.fetch(new Request(`https://share.example.workers.dev${p}`, init), env);
+
+    const info = (await (await pub(`/api/public/${tok1}`)).json()) as { name: string; runs: { id: string }[] };
+    assert.equal(info.name, 'Demo');
+    assert.deepEqual(info.runs.map((r) => r.id), [live]); // archived run hidden
+
+    assert.equal((await pub(`/api/public/${tok1}/report`)).status, 200);
+    assert.equal((await pub(`/api/public/${tok1}/export?format=csv`)).status, 200);
+    const runBody = await (await pub(`/api/public/${tok1}/runs/${live}`)).text();
+    assert.ok(!runBody.includes('topsecret'));
+    // media goes through the D1 row only (no run.json read) and still supports Range
+    sqlite.prepare("UPDATE runs SET video_ext = 'webm' WHERE project_id = ? AND id = ?").run(projectId, live);
+    await env.BUCKET.put(`recordings/${projectId}/${live}/video.webm`, new Uint8Array([1, 2, 3, 4, 5, 6, 7, 8]));
+    const vid = await pub(`/api/public/${tok1}/video/${live}`, { headers: { Range: 'bytes=0-3' } });
+    assert.equal(vid.status, 206);
+    assert.equal((await vid.arrayBuffer()).byteLength, 4);
+    assert.equal((await pub(`/api/public/${tok1}/video/${archived}`)).status, 404);
+    assert.equal((await pub(`/api/public/${tok1}/runs/${archived}`)).status, 404);
+    assert.equal((await pub(`/api/public/${tok1}/runs/${'c'.repeat(20)}`)).status, 404);
+    assert.equal((await pub(`/p/${tok1}/r/${live}`)).status, 200);
+    assert.equal((await pub(`/api/public/${tok1}`, { method: 'POST' })).status, 405);
+    assert.equal((await pub(`/api/public/${'x'.repeat(43)}`)).status, 404);
+
+    const lib = (await (await appWorker.fetch(new Request(`${app}/api/replay/projects`, { headers: { Cookie: cookie } }), env)).json()) as { id: string; publicVisibility?: string; publicLink?: string }[];
+    assert.equal(lib.find((p) => p.id === projectId)?.publicVisibility, 'public');
+    assert.equal(lib.find((p) => p.id === projectId)?.publicLink, first); // owner can copy the link again
+
+    // re-share rotates: still exactly one active link per folder
+    const tok2 = (await share('30d')).link.split('/p/')[1];
+    assert.notEqual(tok1, tok2);
+    assert.equal((await pub(`/api/public/${tok1}`)).status, 404);
+    assert.equal((await pub(`/api/public/${tok2}`)).status, 200);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM project_public_links WHERE project_id = ?').get(projectId)!.n, 1);
+
+    // expired
+    sqlite.prepare('UPDATE project_public_links SET expires_at = ? WHERE project_id = ?').run('2000-01-01T00:00:00Z', projectId);
+    assert.equal((await pub(`/api/public/${tok2}`)).status, 404);
+
+    // revoke
+    const tok3 = (await share()).link.split('/p/')[1];
+    assert.equal((await pub(`/api/public/${tok3}`)).status, 200);
+    assert.equal((await appWorker.fetch(new Request(`${app}/api/replay/projects/action`, json(cookie, { action: 'share-private', projectId })), env)).status, 200);
+    assert.equal((await pub(`/api/public/${tok3}`)).status, 404);
+    const lib2 = (await (await appWorker.fetch(new Request(`${app}/api/replay/projects`, { headers: { Cookie: cookie } }), env)).json()) as { id: string; publicVisibility?: string }[];
+    assert.equal(lib2.find((p) => p.id === projectId)?.publicVisibility, 'private');
+  } finally {
+    sqlite.close();
+  }
+});

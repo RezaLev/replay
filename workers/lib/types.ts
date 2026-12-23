@@ -60,6 +60,13 @@ export interface ProjectMeta {
   ownerUserId?: string;
   ownerEmail?: string;
   access?: 'owner' | 'shared' | 'admin';
+  /** Folder-level public link (owner/admin only; the link itself is never returned). */
+  publicVisibility?: 'public' | 'private';
+  publicExpiresAt?: string | null;
+  /** Full public URL, owner only, so it can be copied again from the Bagikan dialog. */
+  publicLink?: string;
+  /** Number of users this folder is shared with. */
+  sharedWithCount?: number;
 }
 
 export interface ProjectWithRuns extends ProjectMeta {
