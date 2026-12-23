@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { GuideData } from '../shared/guide.ts';
-import { guideHtml, guideMarkdown, guideSkill, guideZoom, highlightGeometry, skillName } from '../src/guideExport.ts';
+import { guideHtml, guideMarkdown, guideSections, guideSkill, guideZoom, highlightGeometry, isLinkableUrl, skillName } from '../src/guideExport.ts';
+import { cleanGuide } from '../shared/guide.ts';
 
 const guide: GuideData = {
   v: 1,
@@ -61,4 +62,37 @@ test('highlight geometry and zoom match the on-screen rules', () => {
   assert.equal(small.z, 1.8);
   assert.equal(small.left, 1280 - 1280 / 1.8); // clamped to the right edge
   assert.equal(small.top, 0);
+});
+
+test('only public, unmasked http(s) page URLs are linkable', () => {
+  assert.equal(isLinkableUrl('https://app.test/login'), true);
+  for (const u of ['http://127.0.0.1:3100/', 'http://localhost:5173/x', 'http://[::1]/', 'http://10.1.2.3/', 'http://172.20.0.1/', 'http://192.168.0.9/',
+    'http://printer.local/', 'https://app.test/login?token=%5Bdisembunyikan%5D', 'https://app.test/?t=[disembunyikan]', 'javascript:alert(1)', null, '']) {
+    assert.equal(isLinkableUrl(u), false, String(u));
+  }
+  assert.equal(isLinkableUrl('http://172.32.0.1/'), true);
+});
+
+test('steps with a test.step group are sectioned by it; skill shows no dead local URL', () => {
+  const local: GuideData = { v: 1, steps: [
+    { ...guide.steps[0], url: 'http://127.0.0.1:3100/login?mode=invite&token=%5Bdisembunyikan%5D', group: 'Masuk' },
+    { ...guide.steps[1], url: 'http://127.0.0.1:3100/', group: 'Masuk' },
+    { ...guide.steps[2], url: 'http://127.0.0.1:3100/', group: 'Buka folder' },
+  ] };
+  const secs = guideSections(local);
+  assert.deepEqual(secs.map(s => [s.title, s.steps.length, s.group]), [['Masuk', 2, true], ['Buka folder', 1, true]]);
+  assert.deepEqual(guideSections(guide).map(s => s.title), ['Masuk', 'Beranda']); // no groups: by page, as before
+  const md = guideSkill(local, {}, meta);
+  assert.doesNotMatch(md, /127\.0\.0\.1:3100\/login/);
+  assert.match(md, /- Buka halaman \/login\?mode=invite&token=\[disembunyikan\] di aplikasi yang diuji/);
+  assert.match(md, /### Masuk \(\/login\?mode=invite&token=\[disembunyikan\]\)/);
+});
+
+test('cleanGuide keeps group / inVideo / failed and drops other values', () => {
+  const g = cleanGuide({ steps: [
+    { text: 'a', action: 'click', group: 'Langkah 1', inVideo: false, failed: true },
+    { text: 'b', action: 'click', group: '', inVideo: true, failed: 'yes' },
+  ] })!;
+  assert.equal(g.steps[0].group, 'Langkah 1'); assert.equal(g.steps[0].inVideo, false); assert.equal(g.steps[0].failed, true);
+  assert.equal('group' in g.steps[1], false); assert.equal('inVideo' in g.steps[1], false); assert.equal('failed' in g.steps[1], false);
 });

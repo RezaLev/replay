@@ -43,7 +43,7 @@ async function openShareDialog(page: Page, projectName: string): Promise<void> {
   }).toPass();
 }
 
-test('undangan: pemilik folder membagikan ke email baru → email registrasi → folder muncul setelah mendaftar', async ({ page, browser }) => {
+test('undangan: pemilik folder membagikan ke email baru → email registrasi → folder muncul setelah mendaftar', async ({ page }) => {
   const suffix = Date.now().toString(36);
   const owner = `pemilik-${suffix}@e2e.test`;
   const invitee = `tamu-${suffix}@e2e.test`;
@@ -88,34 +88,35 @@ test('undangan: pemilik folder membagikan ke email baru → email registrasi →
       return link!;
     });
 
-    const guestContext = await browser.newContext();
-    try {
-      const guest = await guestContext.newPage();
+    // Semua langkah memakai `page` yang sama agar video rekaman (Replay) memuat seluruh alur: sesi pemilik
+    // disimpan, cookie dihapus untuk alur tamu, lalu sesi pemilik dipasang kembali (tanpa login ulang).
+    const ownerCookies = await page.context().cookies();
+    await page.context().clearCookies();
 
-      await test.step('Buka tautan undangan, buat kata sandi → langsung masuk', async () => {
-        await guest.goto(link);
-        await expect(guest.getByRole('heading', { name: 'Terima undangan' })).toBeVisible();
-        await guest.locator('#auth-password').fill('e2e-Tamu-pass-123');
-        await guest.locator('#auth-confirm').fill('e2e-Tamu-pass-123');
-        await guest.getByRole('button', { name: 'Buat akun & masuk' }).click();
-        await guest.waitForURL((url) => !url.pathname.startsWith('/login'));
-      });
+    await test.step('Buka tautan undangan, buat kata sandi → langsung masuk', async () => {
+      await page.goto(link);
+      await expect(page.getByRole('heading', { name: 'Terima undangan' })).toBeVisible();
+      await page.locator('#auth-password').fill('e2e-Tamu-pass-123');
+      await page.locator('#auth-confirm').fill('e2e-Tamu-pass-123');
+      await page.getByRole('button', { name: 'Buat akun & masuk' }).click();
+      await page.waitForURL((url) => !url.pathname.startsWith('/login'));
+    });
 
-      await test.step('Folder yang dibagikan ada di sidebar "Dibagikan ke saya" dan rekamannya bisa dibuka', async () => {
-        await expect(guest.getByText('Dibagikan ke saya')).toBeVisible();
-        await guest.getByRole('button', { name: `${projectName} 1`, exact: true }).click();
-        await expect(guest).toHaveURL(new RegExp(`/folders/${rec.projectId}$`));
-        await guest.getByRole('tab', { name: /^Rekaman/ }).click();
-        await guest.getByText(title).first().click();
-        await expect(guest).toHaveURL(new RegExp(`/recordings/${rec.projectId}/${rec.runId}$`));
-        await expect(guest.getByRole('heading', { level: 1, name: title })).toBeVisible();
-      });
-    } finally {
-      await guestContext.close();
-    }
+    await test.step('Folder yang dibagikan ada di sidebar "Dibagikan ke saya" dan rekamannya bisa dibuka', async () => {
+      await expect(page.getByText('Dibagikan ke saya')).toBeVisible();
+      await page.getByRole('button', { name: `${projectName} 1`, exact: true }).click();
+      await expect(page).toHaveURL(new RegExp(`/folders/${rec.projectId}$`));
+      await page.getByRole('tab', { name: /^Rekaman/ }).click();
+      await page.getByText(title).first().click();
+      await expect(page).toHaveURL(new RegExp(`/recordings/${rec.projectId}/${rec.runId}$`));
+      await expect(page.getByRole('heading', { level: 1, name: title })).toBeVisible();
+    });
+
+    await page.context().clearCookies();
+    await page.context().addCookies(ownerCookies);
 
     await test.step('Di dialog pemilik, penerima kini aktif (tanpa badge)', async () => {
-      await page.reload();
+      await page.goto('/');
       await openShareDialog(page, projectName);
       const row = dialog.locator('.private-share-row', { hasText: invitee });
       await expect(row.getByRole('button', { name: 'Cabut' })).toBeVisible();

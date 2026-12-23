@@ -71,23 +71,61 @@ const hostOf = (url: string | null | undefined): string => {
   try { return new URL(url).host; } catch { return ''; }
 };
 
-interface Section { url: string | null; title: string; steps: { step: GuideStep; index: number }[] }
+const MASKED = /\[disembunyikan\]|%5Bdisembunyikan%5D/i;
 
-/** Consecutive steps on the same page form a section (same grouping as the on-screen view). */
-export function guideSections(guide: GuideData): Section[] {
-  const out: (Section & { key: string })[] = [];
+/** Loopback / private-network / mDNS host: a test server address that means nothing (or the wrong thing) to readers. */
+export function isLocalHost(host: string): boolean {
+  const h = host.toLowerCase().replace(/^\[|\]$/g, '');
+  if (h === 'localhost' || h === '::1' || h === '0.0.0.0' || h.endsWith('.localhost') || h.endsWith('.local')) return true;
+  const m = /^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/.exec(h);
+  if (!m) return false;
+  const a = Number(m[1]), b = Number(m[2]);
+  return a === 10 || a === 127 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254);
+}
+
+/**
+ * True when a recorded page URL may be offered as a link: http(s), not a loopback/private test host and
+ * without a masked secret (a link with `token=[disembunyikan]` opens a broken page).
+ */
+export function isLinkableUrl(url: string | null | undefined): url is string {
+  if (!url || MASKED.test(url)) return false;
+  try {
+    const u = new URL(url);
+    return (u.protocol === 'http:' || u.protocol === 'https:') && !isLocalHost(u.hostname);
+  } catch { return false; }
+}
+
+/** Path (+ query) of a page URL for display; the origin is dropped. */
+export const displayPath = (url: string | null): string => {
+  if (!url) return '';
+  try { const u = new URL(url); return decodeURIComponent((u.pathname || '/') + u.search); } catch { return url; }
+};
+
+export interface GuideSection { url: string | null; title: string; group: boolean; steps: { step: GuideStep; index: number }[] }
+
+/**
+ * Sections of a guide. When the capture recorded the enclosing test.step of each step (`group`), steps are
+ * grouped by it, so the Panduan follows the same outline as the video timeline; otherwise consecutive steps on the
+ * same page form a section (older recordings).
+ */
+export function guideSections(guide: GuideData): GuideSection[] {
+  const grouped = guide.steps.some(s => s.group);
+  const out: (GuideSection & { key: string })[] = [];
   guide.steps.forEach((step, index) => {
-    const key = pageKey(step.url);
+    const key = grouped ? `g:${step.group || ''}` : pageKey(step.url);
     const last = out[out.length - 1];
     if (last && last.key === key) {
       last.steps.push({ step, index });
-      if (!last.title && step.pageTitle) last.title = step.pageTitle;
+      if (!last.title && !grouped && step.pageTitle) last.title = step.pageTitle;
     } else {
-      out.push({ key, url: step.url, title: step.pageTitle || '', steps: [{ step, index }] });
+      out.push({ key, url: step.url, title: (grouped ? step.group : step.pageTitle) || '', group: grouped, steps: [{ step, index }] });
     }
   });
   return out;
 }
+
+/** Heading text of a section: its title, else the page path. */
+export const sectionHead = (sec: GuideSection): string => sec.title || pathOf(sec.url);
 
 const indent = (text: string, pad: string) => text.split('\n').map(l => (l ? pad + l : '')).join('\n');
 
@@ -135,15 +173,16 @@ export function guideSkill(guide: GuideData, notes: GuideNotes = {}, meta: Guide
     '',
     '## Sebelum mulai',
     '',
-    ...(start ? [`- Buka ${start}`] : []),
+    ...(start ? [isLinkableUrl(start) ? `- Buka ${start}` : `- Buka halaman ${displayPath(start)} di aplikasi yang diuji (rekaman dibuat di server uji ${hostOf(start) || 'lokal'}; sesuaikan alamatnya, dan minta nilai yang disamarkan ke pengguna).`] : []),
     '- Nilai yang disamarkan (`••••`) adalah rahasia: minta ke pengguna, jangan menebak.',
     '- Setelah setiap langkah, pastikan halaman berubah sesuai harapan sebelum lanjut. Jika elemen tidak ditemukan, berhenti dan laporkan nomor langkahnya.',
     '',
     '## Langkah',
   ];
   for (const sec of guideSections(guide)) {
-    const where = sec.title && sec.url ? `${sec.title} (${sec.url})` : sec.title || sec.url;
-    lines.push('', where ? `### Halaman: ${where}` : '### Langkah', '');
+    const page = sec.url ? (isLinkableUrl(sec.url) ? sec.url : displayPath(sec.url)) : '';
+    const where = sec.title && page ? `${sec.title} (${page})` : sec.title || page;
+    lines.push('', where ? (sec.group ? `### ${where}` : `### Halaman: ${where}`) : '### Langkah', '');
     for (const { step, index } of sec.steps) {
       lines.push(`${step.n}. ${step.text}`);
       if (notes[index]) lines.push(indent(`Catatan: ${notes[index]}`, '   '));
@@ -168,7 +207,7 @@ export function guideHtml(guide: GuideData, notes: GuideNotes, meta: GuideExport
     `<p style="color:#71717a;margin:0 0 16px">${guide.steps.length} langkah${meta.project ? ` · ${escapeHtml(meta.project)}` : ''}</p>`,
   ];
   for (const sec of guideSections(guide)) {
-    const head = sec.title || pathOf(sec.url);
+    const head = sectionHead(sec);
     if (head) parts.push(`<h2 style="font-size:16px;margin:20px 0 8px;color:#3f3f46">${escapeHtml(head)}</h2>`);
     for (const { step, index } of sec.steps) {
       parts.push(`<p style="font-size:15px;margin:14px 0 6px"><b style="color:${PRIMARY}">${step.n}.</b> ${escapeHtml(step.text)}</p>`);

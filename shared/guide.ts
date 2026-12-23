@@ -28,6 +28,9 @@ export interface GuideStep {
   viewport: { w: number; h: number } | null;
   box: GuideBox | null;      // target element bounding box
   point: { x: number; y: number } | null; // click point
+  group?: string | null;     // title of the enclosing test.step (Panduan sections follow the video timeline)
+  inVideo?: boolean;         // false: happened in another browser window than the video (no "Lihat di video"); missing = true
+  failed?: boolean;          // true: the action that made the test fail
 }
 
 export interface GuideData {
@@ -122,6 +125,9 @@ export function cleanGuide(input: unknown): GuideData | null {
       viewport: vw && vh && vw > 0 && vh > 0 ? { w: vw, h: vh } : null,
       box: box(s.box),
       point: px !== null && py !== null ? { x: px, y: py } : null,
+      ...(str(s.group, 200) ? { group: str(s.group, 200) } : {}),
+      ...(s.inVideo === false ? { inVideo: false } : {}),
+      ...(s.failed === true ? { failed: true } : {}),
     });
   }
   return steps.length ? { v: 1, steps } : null;

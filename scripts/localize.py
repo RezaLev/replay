@@ -2,7 +2,6 @@
 import re
 
 MASK = '••••'
-SECRET_EL = re.compile(r'password|passwd|secret|token|kata\s*sandi|api[_-]?key', re.I)
 ANSI = re.compile(r'\x1b\[[0-9;]*m')
 
 ROLE = {
@@ -34,31 +33,180 @@ def _arg(raw):
     return raw
 
 
+# Fields whose typed value must never be shown (matched against the whole locator/selector, label or placeholder).
+SECRET_EL = re.compile(
+    r'pass(?:word|wd|code|phrase)?(?![a-z])|\bpwd|sandi|confirm|konfirmasi|\botp\b|one[\s_-]?time|\bpin\b|\bcvc\b|\bcvv\b'
+    r'|secret|rahasia|token|api[\s_-]?key|credential|kredensial',
+    re.I)
+
+_SEG_START = re.compile(r'(getByRole|getByText|getByLabel|getByPlaceholder|getByAltText|getByTitle|getByTestId|locator|filter|first|last|nth|and|or|frameLocator|contentFrame|owner)\s*\(')
+
+
+def _segments(loc):
+    """Split a Playwright locator description into [(method, args)] at top-level `.method(` boundaries."""
+    out, i, n = [], 0, len(loc)
+    while i < n:
+        m = _SEG_START.match(loc, i)
+        if not m:
+            nxt = loc.find('.', i + 1)
+            if nxt < 0:
+                break
+            i = nxt + 1
+            continue
+        j = m.end(); depth = 1; quote = None
+        while j < n and depth:
+            ch = loc[j]
+            if quote:
+                if ch == '\\':
+                    j += 1
+                elif ch == quote:
+                    quote = None
+            elif ch in '\'"`':
+                quote = ch
+            elif ch in '([{':
+                depth += 1
+            elif ch in ')]}':
+                depth -= 1
+            j += 1
+        out.append((m.group(1), loc[m.end():j - 1].strip()))
+        i = j
+        if i < n and loc[i] == '.':
+            i += 1
+    return out
+
+
+def _first_arg(args):
+    """First top-level argument of an argument list + the option object text after it (if any)."""
+    depth = 0; quote = None
+    for k, ch in enumerate(args):
+        if quote:
+            if ch == '\\':
+                continue
+            if ch == quote:
+                quote = None
+        elif ch in '\'"`':
+            quote = ch
+        elif ch in '([{':
+            depth += 1
+        elif ch in ')]}':
+            depth -= 1
+        elif ch == ',' and depth == 0:
+            return args[:k].strip(), args[k + 1:].strip()
+    return args.strip(), ''
+
+
+def _opt(opts, key):
+    m = re.search(r'\b' + key + r'\s*:\s*(/(?:\\.|[^/])*/[a-z]*|\'(?:\\.|[^\'])*\'|"(?:\\.|[^"])*"|`[^`]*`|[\w.-]+)', opts or '')
+    return _clean(m.group(1)) if m else ''
+
+
+def _describe_one(method, args):
+    """(text, hasText) for a single locator segment; text is None when the segment says nothing readable."""
+    first, opts = _first_arg(args)
+    if method == 'getByRole':
+        role = ROLE.get(_clean(first), _clean(first))
+        name = _opt(opts, 'name')
+        return (f'{role} **{name}**' if name else role), ''
+    if method == 'getByText':
+        return f"teks '{_clean(first)}'", ''
+    if method == 'getByTestId':
+        return f'elemen **{_clean(first)}**', ''
+    if method in ('getByLabel', 'getByPlaceholder', 'getByAltText', 'getByTitle'):
+        return f'kolom **{_clean(first)}**', ''
+    if method == 'locator':
+        sel = _clean(first)
+        has = _opt(opts, 'hasText')
+        m = re.search(r'\[(?:name|id|data-testid|aria-label|placeholder)=["\']?([^"\'\]]+)', sel)
+        if m:
+            return f'kolom **{m.group(1)}**', has
+        return f'elemen **{sel}**', has
+    if method == 'filter':
+        return None, _opt(args, 'hasText')
+    return None, ''
+
+
+def _context(method, args, text, has):
+    """Readable context phrase for an ancestor segment ('' when it adds nothing)."""
+    if has:
+        first, _ = _first_arg(args)
+        rowish = method == 'getByRole' and _clean(first) in ('row', 'listitem') or re.search(r'row|baris|item|\btr\b|\bli\b', _clean(first), re.I)
+        return f"pada {'baris' if rowish else 'bagian'} **{has}**"
+    if method == 'getByRole' and text:
+        role = _clean(_first_arg(args)[0])
+        if role in ('row', 'listitem', 'cell'):
+            return f'pada {text}'
+        return f'di {text}'
+    if method == 'getByTestId' and text:
+        return f'di {text}'
+    return ''
+
+
 def describe_locator(loc):
-    """Return (text, secret). Names of elements are wrapped in **bold** markers."""
+    """Return (text, secret). Names of elements are wrapped in **bold** markers.
+    For chained locators the LAST (target) segment is described, with readable context from its ancestors:
+    `getByRole('dialog', {name: 'X'}).getByRole('button', {name: 'Y'})` -> "tombol **Y** di dialog **X**"."""
     loc = (loc or '').strip()
     secret = bool(SECRET_EL.search(loc))
-    m = re.search(r"getByRole\(\s*(['\"])(\w+)\1(?:\s*,\s*\{[^}]*?name:\s*(.+?)\s*(?:,[^}]*)?\})?\s*\)", loc, re.S)
-    if m:
-        role = ROLE.get(m.group(2), m.group(2))
-        name = _clean(m.group(3)) if m.group(3) else ''
-        return (f'{role} **{name}**' if name else role), secret
-    m = re.search(r'getByText\(\s*(.+?)\s*(?:,\s*\{[^}]*\})?\s*\)', loc, re.S)
-    if m:
-        return f"teks '{_clean(m.group(1))}'", secret
-    m = re.search(r'getByTestId\(\s*(.+?)\s*\)', loc, re.S)
-    if m:
-        return f'elemen **{_clean(m.group(1))}**', secret
-    m = re.search(r'getBy(?:Label|Placeholder|AltText|Title)\(\s*(.+?)\s*(?:,\s*\{[^}]*\})?\s*\)', loc, re.S)
-    if m:
-        return f'kolom **{_clean(m.group(1))}**', secret
-    m = re.search(r'\[(?:name|id|data-testid|aria-label|placeholder)=["\']?([^"\'\]]+)', loc)
-    if m:
-        return f'kolom **{m.group(1)}**', secret
-    m = re.search(r"locator\(\s*(['\"`])(.*?)\1\s*\)", loc, re.S)
-    if m:
-        return f'elemen **{m.group(2)}**', secret
-    return (f'elemen **{loc}**' if loc else 'elemen'), secret
+    segs = _segments(loc)
+    parsed = []
+    for method, args in segs:
+        text, has = _describe_one(method, args)
+        parsed.append((method, args, text, has))
+    target = None
+    for k in range(len(parsed) - 1, -1, -1):
+        if parsed[k][2]:
+            target = k
+            break
+    if target is None:
+        m = re.search(r'\[(?:name|id|data-testid|aria-label|placeholder)=["\']?([^"\'\]]+)', loc)
+        if m:
+            return f'kolom **{m.group(1)}**', secret
+        return (f'elemen **{loc}**' if loc else 'elemen'), secret
+    text = parsed[target][2]
+    # hasText on the target itself or on a following .filter() narrows the target
+    has_self = parsed[target][3] or next((h for mth, _, _, h in parsed[target + 1:] if mth == 'filter' and h), '')
+    ctx = []
+    if has_self and parsed[target][0] == 'locator' and target > 0:
+        # `.locator('.row', {hasText: X})` as the target (rare) -> describe as the row
+        ctx.append(_context('locator', parsed[target][1], text, has_self))
+    pending_has = ''
+    for k in range(target - 1, -1, -1):
+        method, args, t, has = parsed[k]
+        if method == 'filter':
+            pending_has = pending_has or has
+            continue
+        phrase = _context(method, args, t, has or pending_has)
+        pending_has = ''
+        if phrase and phrase not in ctx:
+            ctx.append(phrase)
+        if len(ctx) >= 2:
+            break
+    return ' '.join([text, *ctx]), secret
+
+
+def short_url(url):
+    """URL for step text: origin dropped for loopback/private hosts (the local test server is meaningless to readers)."""
+    url = (url or '').strip()
+    m = re.match(r'(?i)^https?://([^/?#]+)(.*)$', url)
+    if not m:
+        return url
+    host = m.group(1).rsplit('@', 1)[-1]
+    host = host[1:host.index(']')] if host.startswith('[') and ']' in host else host.split(':')[0]
+    if is_local_host(host):
+        rest = m.group(2) or '/'
+        return rest if rest.startswith('/') else '/' + rest
+    return url
+
+
+def is_local_host(host):
+    h = (host or '').lower().strip('[]')
+    if h in ('localhost', '::1', '0.0.0.0') or h.endswith('.localhost') or h.endswith('.local'):
+        return True
+    p = h.split('.')
+    if len(p) == 4 and all(x.isdigit() for x in p):
+        a, b = int(p[0]), int(p[1])
+        return a in (10, 127) or (a == 172 and 16 <= b <= 31) or (a == 192 and b == 168) or (a == 169 and b == 254)
+    return False
 
 
 _ACTIONS = {
@@ -74,8 +222,9 @@ def localize_action(title, params):
     t = (title or '').strip()
     low = t.lower()
     el, secret = describe_locator(params.get('locator', ''))
+    secret = secret or bool(params.get('secret'))
     if low == 'navigate' or low.startswith('navigate'):
-        return f"Buka halaman {params.get('url', '')}".strip()
+        return f"Buka halaman {short_url(params.get('url', ''))}".strip()
     if low.startswith('fill'):
         val = params.get('value')
         if val is None:
@@ -92,6 +241,8 @@ def localize_action(title, params):
         return 'Muat ulang halaman'
     if low in ('go back', 'goback'):
         return 'Kembali ke halaman sebelumnya'
+    if low in ('go forward', 'goforward'):
+        return 'Maju ke halaman berikutnya'
     if low in _ACTIONS:
         return _ACTIONS[low].format(el=el)
     return None

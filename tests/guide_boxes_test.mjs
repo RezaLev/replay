@@ -29,3 +29,34 @@ test('dangling back-reference is ignored instead of throwing', () => {
   const html = renderSnapshotHtml([{ html: ['DIV', {}, [[5, 0]], 'x'] }], 0);
   assert.equal(html, '<DIV>x</DIV>');
 });
+
+// ---------- end to end through headless Chromium (the renderer the capture uses) ----------
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+
+function runJob(frames, targets) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gb-test-'));
+  fs.mkdirSync(path.join(dir, 'res'));
+  const job = { resourcesDir: path.join(dir, 'res'), imagesDir: path.join(dir, 'img'), resources: [], frames, targets };
+  fs.writeFileSync(path.join(dir, 'job.json'), JSON.stringify(job));
+  const script = new URL('../scripts/guide_boxes.mjs', import.meta.url).pathname;
+  const out = execFileSync(process.execPath, [script, path.join(dir, 'job.json'), '--deadline-ms', '60000'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return JSON.parse(out);
+}
+const snap = (html) => ({ frameId: 'f', frameUrl: 'http://app.test/', viewport: { width: 400, height: 300 }, timestamp: 1, html });
+
+test('pointer targets are hovered: a :hover-only (display:none) control is revealed, measured and shown', { timeout: 90000 }, () => {
+  const css = '.row{position:absolute;left:0;top:0;width:300px;height:40px}.more{display:none;width:26px;height:26px;background:#333}.row:hover .more{display:block}';
+  const html = ['HTML', {}, ['HEAD', {}, ['STYLE', {}, css]], ['BODY', {}, ['DIV', { class: 'row' }, 'Baris', ['BUTTON', { class: 'more', __playwright_target__: '' }]]]];
+  const res = runJob({ f: [snap(html)] }, [{ id: 'c1', callId: 'c1', frameId: 'f', index: 0, hover: true, point: { x: 280, y: 20 } }]);
+  assert.ok(res.boxes.c1 && res.boxes.c1.w === 26, JSON.stringify(res.boxes));
+  assert.ok(res.images.c1);
+});
+
+test('a blank (flat) render produces no image', { timeout: 90000 }, () => {
+  const html = ['HTML', {}, ['BODY', { style: 'margin:0;background:#fff' }]];
+  const res = runJob({ f: [snap(html)] }, [{ id: 'g', callId: 'g', frameId: 'f', index: 0 }]);
+  assert.equal(res.images.g, undefined);
+});

@@ -11,8 +11,9 @@
 //     { resourcesDir, resources:[{url,method,status,mono,frameref,sha1,mime}],
 //       frames:{ frameId:[rawFrameSnapshot,...] },           // in trace order
 //       targets:[{ id, callId, frameId, index }] }                   // index into frames[frameId]
+//       target.hover: pointer action -> the mouse is moved onto the target before the screenshot (:hover styles)
 //     + optional imagesDir: when set, also writes a viewport screenshot of every rendered snapshot
-//       (deviceScaleFactor 2, WebP encoded inside Chromium) to <imagesDir>/<id>.webp
+//       (deviceScaleFactor 2, WebP encoded inside Chromium) to <imagesDir>/<id>.webp; a near-uniform (blank) render is skipped
 //   stdout: {"boxes":{ id: {x,y,w,h} | null }, "images":{ id: "<imagesDir>/<id>.webp" }}
 //   The screenshot is the exact moment of the action, rendered in the same page as the box, so box and image are always aligned.
 // Best effort: always exits 0 with whatever was measured; diagnostics go to stderr.
@@ -201,6 +202,21 @@ async function loadChromium(root) {
 const WEBP_QUALITIES = [0.75, 0.6, 0.45, 0.3];
 const MAX_IMAGE = 512 * 1024; // = GUIDE_MAX_IMAGE_BYTES in shared/guide.ts
 
+/** True when a PNG is (nearly) one flat colour: an unpainted page is no picture for a guide step. */
+export async function isBlankPng(encoder, png) {
+  return encoder.evaluate(async (b64) => {
+    const bin = atob(b64); const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const bmp = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+    const w = 96, h = 54; const canvas = new OffscreenCanvas(w, h); const ctx = canvas.getContext('2d');
+    ctx.drawImage(bmp, 0, 0, w, h);
+    const d = ctx.getImageData(0, 0, w, h).data;
+    let lo = [255, 255, 255], hi = [0, 0, 0];
+    for (let i = 0; i < d.length; i += 4) for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], d[i + c]); hi[c] = Math.max(hi[c], d[i + c]); }
+    return Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) <= 12;
+  }, png.toString('base64'));
+}
+
 /** Encode a PNG as WebP inside Chromium (screenshots only support png/jpeg). Returns Buffer or null. */
 async function encodeWebp(encoder, png) {
   const b64 = png.toString('base64');
@@ -266,7 +282,16 @@ async function measure(browser, job, target, resources, encoder) {
     await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}' }).catch(() => {});
     await page.evaluate(() => document.fonts?.ready).catch(() => {});
     const measureFn = await page.evaluateHandle(`(${pageScript.toString()})()`);
-    const box = await measureFn.evaluate((fn, id) => fn(id), target.callId ?? '');
+    // pointer actions: put the mouse where it was (recorded point) / on the target so :hover-only controls
+    // (row menus, toolbars; often display:none until hovered) show as they did, then measure the revealed target
+    const hoverAt = (x, y) => page.mouse.move(x, y).catch(() => {});
+    if (target.hover && Number.isFinite(target.point?.x) && Number.isFinite(target.point?.y)) await hoverAt(target.point.x, target.point.y);
+    let box = await measureFn.evaluate((fn, id) => fn(id), target.callId ?? '');
+    if (target.hover && box && (box.w > 0 || box.h > 0)) {
+      await hoverAt(box.x + box.w / 2, box.y + box.h / 2);
+      box = (await measureFn.evaluate((fn, id) => fn(id), target.callId ?? '')) || box;
+    }
+    const ok = box && (box.w > 0 || box.h > 0);
     const safeId = String(target.id).replace(/[^\w.-]/g, '_');
     let image = null;
     if (encoder || process.env.GUIDE_BOXES_DEBUG_DIR) {
@@ -274,13 +299,14 @@ async function measure(browser, job, target, resources, encoder) {
       await page.addStyleTag({ content: '*{caret-color:transparent!important}' }).catch(() => {});
       const png = await page.screenshot({ type: 'png', animations: 'disabled', caret: 'hide' }).catch(() => null);
       if (png && process.env.GUIDE_BOXES_DEBUG_DIR) fs.writeFileSync(path.join(process.env.GUIDE_BOXES_DEBUG_DIR, `${safeId}.png`), png);
-      if (png && encoder) {
+      if (png && encoder && (await isBlankPng(encoder, png).catch(() => false))) {
+        process.stderr.write(`guide_boxes: ${target.id}: blank render skipped\n`);
+      } else if (png && encoder) {
         const webp = await encodeWebp(encoder, png).catch((e) => { process.stderr.write(`guide_boxes: ${target.id}: webp: ${String(e.message).split('\n')[0]}\n`); return null; });
         if (webp) { image = path.join(job.imagesDir, `${safeId}.webp`); fs.writeFileSync(image, webp); }
       }
     }
     const r = (n) => Math.round(n * 100) / 100;
-    const ok = box && (box.w > 0 || box.h > 0);
     return { box: ok ? { x: r(box.x), y: r(box.y), w: r(box.w), h: r(box.h) } : null, image };
   } finally {
     await context.close().catch(() => {});

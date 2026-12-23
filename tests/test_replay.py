@@ -255,9 +255,14 @@ class SkemaTest(unittest.TestCase):
             self.assertIsNone(skema['bukti'])
 
 
+def fake_jpg(tag):
+    """Stand-in for a painted screencast JPEG: big enough not to count as a blank (flat) frame."""
+    return b'\xff\xd8\xff' + tag + bytes(range(256)) * 40 + b'\xff\xd9'
+
+
 def make_guide_trace(path):
     """Synthetic trace: goto, fill email, fill password, click (slow actionability), a hidden hook click."""
-    def jpg(tag): return b'\xff\xd8\xff' + tag + b'\xff\xd9'
+    jpg = fake_jpg
     ctx = {'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 1000, 'options': {'viewport': {'width': 1280, 'height': 800}}}
     snap = lambda cid, url: {'type': 'frame-snapshot', 'snapshot': {'callId': cid, 'phase': 'before', 'pageId': 'p1', 'frameUrl': url, 'isMainFrame': True, 'viewport': {'width': 1280, 'height': 800}}}
     ctx_lines = [
@@ -312,9 +317,9 @@ class GuideTest(unittest.TestCase):
         self.assertEqual(email['url'], 'http://app.test/login?token=%5Bdisembunyikan%5D')
         self.assertTrue(email['waktu'].endswith('Z'))
         # frame choice: last frame at/before the moment the action is performed (not before.startTime)
-        self.assertEqual(email['image'], '001.jpg'); self.assertEqual(imgs['001.jpg'], b'\xff\xd8\xff1\xff\xd9')
-        self.assertEqual(imgs['002.jpg'], b'\xff\xd8\xff1\xff\xd9')
-        self.assertEqual(imgs['003.jpg'], b'\xff\xd8\xff3\xff\xd9')  # f3@1600 <= performing@1650; f4@1700 is after
+        self.assertEqual(email['image'], '001.jpg'); self.assertEqual(imgs['001.jpg'], fake_jpg(b'1'))
+        self.assertEqual(imgs['002.jpg'], fake_jpg(b'1'))
+        self.assertEqual(imgs['003.jpg'], fake_jpg(b'3'))  # f3@1600 <= performing@1650; f4@1700 is after
         self.assertEqual(click['text'], 'Klik tombol Masuk')
         blob = json.dumps(g, ensure_ascii=False)
         self.assertNotIn('sandi-super', blob); self.assertNotIn('abc', blob)
@@ -383,7 +388,7 @@ def make_modern_trace(path, with_box=False):
         z.writestr('0-trace.network', json.dumps({'type': 'resource-snapshot', 'snapshot': {'_resourceType': 'stylesheet', '_monotonicTime': 1005, '_frameref': 'f1',
             'request': {'method': 'GET', 'url': 'http://app.test/a.css'}, 'response': {'status': 200, 'content': {'mimeType': 'text/css', '_sha1': 'abc.css'}}}}))
         z.writestr('resources/abc.css', b'input{width:10px}')
-        z.writestr('screencast/f1.jpeg', b'\xff\xd8\xff1\xff\xd9')
+        z.writestr('screencast/f1.jpeg', fake_jpg(b'1'))
 
 
 class FakeNode:
@@ -624,3 +629,185 @@ class GuideUploadTest(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+def make_retry_trace(path):
+    """Synthetic trace of a test that: opens a page (first frame still blank), opens a row menu inside
+    expect(...).toPass() where attempt 1 fails, swallows one failing click (try/catch), fills a password
+    (#pw is type=password only in the DOM snapshot), its confirmation and a note repeating the same value,
+    then fails on the last click (the test's failure)."""
+    ctx = {'type': 'context-options', 'wallTime': 1_700_000_000_000, 'monotonicTime': 1000, 'options': {'viewport': {'width': 1280, 'height': 720}}}
+    blank = b'\xff\xd8\xff' + b'\x00' * 200 + b'\xff\xd9'
+    calls = []  # (cid, parent, method(test), title, params, class, ctxmethod, ctxparams, start, end, err)
+    t = [2000]
+
+    def call(cid, parent, title, params, method, cparams, dur=40, err=False):
+        start = t[0]; t[0] += dur + 10
+        calls.append((cid, parent, title, params, method, cparams, start, start + dur, err))
+    loc = lambda s: {'locator': s}
+    call('g0', 's1', 'Navigate', {'url': 'http://127.0.0.1:3100/app'}, 'goto', {'url': 'http://127.0.0.1:3100/app'}, dur=100)
+    call('h1', 'tp', 'Hover', loc("getByRole('button', { name: 'Baris 1', exact: true })"), 'hover', {'selector': 'a'})
+    call('c1', 'tp', 'Click', loc("getByRole('button', { name: 'Kelola Baris' })"), 'click', {'selector': 'b'})
+    call('m1', 'tp', 'Click', loc("getByRole('menuitem', { name: 'Bagikan' })"), 'click', {'selector': 'c'}, dur=2000, err=True)
+    call('h2', 'tp', 'Hover', loc("getByRole('button', { name: 'Baris 1', exact: true })"), 'hover', {'selector': 'a'})
+    call('c2', 'tp', 'Click', loc("getByRole('button', { name: 'Kelola Baris' })"), 'click', {'selector': 'b'})
+    call('m2', 'tp', 'Click', loc("getByRole('menuitem', { name: 'Bagikan' })"), 'click', {'selector': 'c'})
+    call('k1', 's1', 'Click', loc("getByRole('button', { name: 'Opsional' })"), 'click', {'selector': 'k'}, err=True)
+    call('f1', 's2', 'Fill "Rahasia-123"', {'locator': "locator('#pw')", 'value': 'Rahasia-123'}, 'fill', {'selector': '#pw', 'value': 'Rahasia-123'})
+    call('f2', 's2', 'Fill "Rahasia-123"', {'locator': "locator('#ulang')", 'value': 'Rahasia-123'}, 'fill', {'selector': '#ulang', 'value': 'Rahasia-123'})
+    call('f3', 's2', 'Fill "kata: Rahasia-123"', {'locator': "getByLabel('Catatan')", 'value': 'kata: Rahasia-123'}, 'fill', {'selector': 'n', 'value': 'kata: Rahasia-123'})
+    call('x1', 's2', 'Click', loc("getByRole('dialog', { name: 'Masuk' }).getByRole('button', { name: 'Kirim' })"), 'click', {'selector': 'x'}, err=True)
+    test_lines = [ctx,
+        {'type': 'before', 'callId': 's1', 'method': 'test.step', 'title': 'Buka menu baris', 'startTime': 1990},
+        {'type': 'before', 'callId': 'tp', 'parentId': 's1', 'method': 'expect', 'title': 'Expect "toPass"', 'startTime': 2140}]
+    ctx_lines = [ctx]
+    frame = 0
+
+    def add_frame(ts, data):
+        nonlocal frame
+        frame += 1; name = f'screencast/f{frame}.jpeg'
+        ctx_lines.append({'type': 'screencast-frame', 'pageId': 'p1', 'file': name, 'width': 1280, 'height': 720, 'timestamp': ts})
+        frames[name] = data
+    frames = {}
+    add_frame(1995, blank)  # about:blank before the navigation
+    for cid, parent, title, params, method, cparams, start, end, err in calls:
+        if cid == 'f1':
+            test_lines.append({'type': 'after', 'callId': 's1', 'endTime': start - 5})
+            test_lines.append({'type': 'before', 'callId': 's2', 'method': 'test.step', 'title': 'Masuk dengan Rahasia-123', 'startTime': start - 4})
+        test_lines.append({'type': 'before', 'callId': cid, 'parentId': parent, 'method': 'pw:api', 'title': title, 'params': params, 'startTime': start})
+        test_lines.append({'type': 'after', 'callId': cid, 'endTime': end, **({'error': {'message': 'Timeout'}} if err else {})})
+        if cid == 'm2':
+            test_lines.append({'type': 'after', 'callId': 'tp', 'endTime': end + 1})
+        cls = 'Frame'
+        ctx_lines.append({'type': 'before', 'callId': cid, 'class': cls, 'method': method, 'startTime': start, 'params': cparams})
+        if method == 'goto':
+            add_frame(start + 30, blank)  # still blank while loading
+            add_frame(end + 5, fake_jpg(b'loaded'))
+        else:
+            add_frame(start + 12, fake_jpg(cid.encode()))  # painted once the action ran
+            ctx_lines.append({'type': 'log', 'callId': cid, 'time': start + 10, 'message': f'  performing {method} action'})
+            if cid in ('f1', 'f2'):
+                html = ['HTML', {}, ['BODY', {}, ['LABEL', {'for': cid}, 'Sandi baru' if cid == 'f1' else 'Ulangi'],
+                                    ['INPUT', {'__playwright_target__': '', 'id': cid, 'type': 'password'}]]]
+                ctx_lines.append({'type': 'frame-snapshot', 'snapshot': {'callId': cid, 'phase': 'action', 'pageId': 'p1', 'frameId': 'fr1', 'frameUrl': 'http://127.0.0.1:3100/app',
+                                  'isMainFrame': True, 'html': html, 'timestamp': start + 9, 'viewport': {'width': 1280, 'height': 720}}})
+        ctx_lines.append({'type': 'after', 'callId': cid, 'endTime': end, **({'error': {'message': 'Timeout'}} if err else {})})
+    test_lines.append({'type': 'after', 'callId': 's2', 'endTime': t[0], 'error': {'message': 'Timeout'}})
+    with zipfile.ZipFile(path, 'w') as z:
+        z.writestr('0-trace.trace', '\n'.join(json.dumps(x) for x in ctx_lines))
+        z.writestr('test.trace', '\n'.join(json.dumps(x) for x in test_lines))
+        for name, data in frames.items(): z.writestr(name, data)
+
+
+class GuideQualityTest(unittest.TestCase):
+    def capture(self, maker=make_retry_trace):
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / 'trace.zip'; maker(trace)
+            with mock.patch.object(trace_capture.shutil, 'which', return_value=None):
+                return trace_capture.capture(trace, d)
+
+    def test_failed_retry_attempts_and_caught_failures_are_dropped_final_failure_kept(self):
+        steps = self.capture()['guide']['steps']
+        texts = [s['text'] for s in steps]
+        self.assertEqual(texts[:3], ['Buka halaman /app', 'Klik tombol Kelola Baris', 'Klik menu Bagikan'])  # one attempt, hover merged
+        self.assertEqual(sum(t == 'Klik menu Bagikan' for t in texts), 1)
+        self.assertNotIn('Klik tombol Opsional', texts)  # caught failure
+        self.assertEqual(texts[-1], 'Klik tombol Kirim di dialog Masuk')
+        self.assertTrue(steps[-1]['failed'])
+        self.assertTrue(all('failed' not in s for s in steps[:-1]))
+        self.assertFalse(any(s['action'] == 'hover' for s in steps))
+
+    def test_skema_drops_failed_attempts_too(self):
+        r = self.capture()
+        self.assertEqual(r['skema']['langkah'], ['Buka menu baris', f'Masuk dengan {localize.MASK}'])
+
+    def test_goto_skips_blank_frames(self):
+        steps, imgs = (lambda r: (r['guide']['steps'], r['guideImages']))(self.capture())
+        self.assertEqual(steps[0]['action'], 'goto')
+        self.assertEqual(imgs[steps[0]['image']], fake_jpg(b'loaded'))
+        for name, data in imgs.items():
+            self.assertGreater(len(data), 1000, name)  # no flat frame anywhere
+
+    def test_secrets_masked_by_dom_type_repeated_value_and_everywhere(self):
+        r = self.capture()
+        steps = r['guide']['steps']
+        self.assertIn("Isi kolom Sandi baru dengan '••••'", [s['text'] for s in steps])
+        self.assertIn("Isi kolom Ulangi dengan '••••'", [s['text'] for s in steps])
+        self.assertIn("Isi kolom Catatan dengan 'kata: ••••'", [s['text'] for s in steps])
+        blob = json.dumps({k: r[k] for k in ('guide', 'events', 'skema')}, ensure_ascii=False)
+        self.assertNotIn('Rahasia-123', blob)
+        self.assertEqual(r['secretValues'], ['Rahasia-123'])
+
+    def test_steps_carry_their_test_step_group(self):
+        steps = self.capture()['guide']['steps']
+        self.assertEqual(steps[0]['group'], 'Buka menu baris')
+        self.assertEqual(steps[-1]['group'], f'Masuk dengan {localize.MASK}')
+        self.assertTrue(all('inVideo' not in s for s in steps))  # single page = the video page
+
+    def test_video_start_comes_from_first_context_not_first_file(self):
+        def maker(path):
+            def ctx_file(wall, page, frame_ts, cid, start):
+                return '\n'.join(json.dumps(x) for x in [
+                    {'type': 'context-options', 'wallTime': wall, 'monotonicTime': 1000},
+                    {'type': 'screencast-frame', 'pageId': page, 'file': f'screencast/{page}.jpeg', 'width': 1280, 'height': 720, 'timestamp': frame_ts},
+                    {'type': 'before', 'callId': cid, 'class': 'Frame', 'method': 'click', 'startTime': start, 'params': {'selector': 'b'}},
+                    {'type': 'frame-snapshot', 'snapshot': {'callId': cid, 'phase': 'before', 'pageId': page, 'frameUrl': 'http://app.test/', 'isMainFrame': True}},
+                    {'type': 'after', 'callId': cid, 'endTime': start + 10}])
+            with zipfile.ZipFile(path, 'w') as z:
+                # 0-trace sorts first but is the context the test opened later (guest window)
+                z.writestr('0-trace.trace', ctx_file(1_700_000_005_000, 'guest', 1100, 'cg', 1200))
+                z.writestr('1-trace.trace', ctx_file(1_700_000_000_000, 'owner', 1050, 'co', 1100))
+                z.writestr('screencast/guest.jpeg', fake_jpg(b'g')); z.writestr('screencast/owner.jpeg', fake_jpg(b'o'))
+        r = self.capture(maker)
+        self.assertEqual(r['videoStart'], trace_capture.iso(1_700_000_000_000 - 1000 + 1050))
+        by_text = {s['waktu']: s for s in r['guide']['steps']}
+        owner, guest = sorted(by_text.values(), key=lambda s: s['waktu'])
+        self.assertNotIn('inVideo', owner)
+        self.assertIs(guest['inVideo'], False)
+
+    def test_blank_frame_detection(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / 'z.zip'
+            with zipfile.ZipFile(p, 'w') as z:
+                z.writestr('a.jpeg', b'\xff\xd8' + b'\x00' * 3000); z.writestr('b.jpeg', fake_jpg(b'x'))
+            with zipfile.ZipFile(p) as z:
+                self.assertTrue(trace_capture._blank_frame(z, (0, 'a.jpeg', 1280, 720)))
+                self.assertFalse(trace_capture._blank_frame(z, (0, 'b.jpeg', 640, 360)))
+                self.assertTrue(trace_capture._blank_frame(z, (0, 'missing.jpeg', 1280, 720)))
+
+
+class LocatorTextTest(unittest.TestCase):
+    def d(self, loc):
+        return localize.describe_locator(loc)[0].replace('**', '')
+
+    def test_chained_locators_describe_the_target_with_context(self):
+        dlg = "getByRole('dialog', { name: 'Bagikan folder' })"
+        self.assertEqual(self.d(dlg + ".getByRole('button', { name: 'Bagikan' })"), 'tombol Bagikan di dialog Bagikan folder')
+        self.assertEqual(self.d(dlg + ".getByLabel('Email penerima')"), 'kolom Email penerima di dialog Bagikan folder')
+        self.assertEqual(self.d(dlg + ".locator('.private-share-row').filter({ hasText: 'a@b.test' }).getByRole('button', { name: 'Kirim ulang' })"),
+                         'tombol Kirim ulang pada baris a@b.test di dialog Bagikan folder')
+        self.assertEqual(self.d("locator('.share-row', { hasText: 'Budi' }).getByRole('button', { name: 'Cabut' })"), 'tombol Cabut pada baris Budi')
+        self.assertEqual(self.d("getByRole('row', { name: 'Budi' }).getByRole('checkbox')"), 'kotak centang pada baris Budi')
+        self.assertEqual(self.d("getByText('Bayar dengan kartu').first()"), "teks 'Bayar dengan kartu'")
+        self.assertEqual(self.d("getByRole('tab', { name: /^Rekaman/ })"), 'tab Rekaman')
+
+    def test_playwright_titles_use_the_same_rule(self):
+        loc = "getByRole('dialog', { name: 'Bagikan folder' }).getByRole('button', { name: 'Bagikan' })"
+        self.assertEqual(localize.localize_action('Click', {'locator': loc}), 'Klik tombol **Bagikan** di dialog **Bagikan folder**')
+        self.assertEqual(localize.localize_expect('toBeVisible', {'locator': loc}), 'Tombol **Bagikan** di dialog **Bagikan folder** terlihat di layar')
+
+    def test_secret_fields_widened(self):
+        for loc in ("locator('#auth-confirm')", "getByLabel('Ulangi kata sandi')", "getByPlaceholder('Kode OTP')", "locator('#pwd')",
+                    "getByLabel('PIN')", "locator('input[name=passcode]')", "getByLabel('API key')"):
+            self.assertTrue(localize.describe_locator(loc)[1], loc)
+        for loc in ("getByLabel('Email')", "getByRole('button', { name: 'Spinner' })", "getByLabel('Pinned')", "getByLabel('Passport')"):
+            self.assertFalse(localize.describe_locator(loc)[1], loc)
+        text = localize.localize_action('Fill "x-secret-1"', {'locator': "locator('#auth-confirm')", 'value': 'x-secret-1'})
+        self.assertEqual(text, f"Isi elemen **#auth-confirm** dengan '{localize.MASK}'")
+
+    def test_loopback_origins_are_stripped_from_step_text(self):
+        self.assertEqual(localize.localize_action('Navigate', {'url': 'http://127.0.0.1:3100/login?mode=invite'}), 'Buka halaman /login?mode=invite')
+        self.assertEqual(localize.localize_action('Navigate', {'url': 'http://localhost:5173'}), 'Buka halaman /')
+        self.assertEqual(localize.localize_action('Navigate', {'url': 'http://192.168.1.5/x'}), 'Buka halaman /x')
+        self.assertEqual(localize.localize_action('Navigate', {'url': 'https://app.example.com/x'}), 'Buka halaman https://app.example.com/x')
+        self.assertEqual(localize.localize_action('Reload', {}), 'Muat ulang halaman')

@@ -3,7 +3,7 @@
 import base64, hashlib, json, os, re, shutil, sys, urllib.error, urllib.request, uuid, zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from trace_capture import capture
+from trace_capture import capture, _redact as redact_values
 from localize import plain_error
 
 SENSITIVE = re.compile(r'password|authorization|token|cookie|secret', re.I)
@@ -200,6 +200,9 @@ def collect(report, project, title, root=None):
             p=Path(a['path']).resolve()
             if p.is_file() and p.is_relative_to(evidence) and p.suffix.lower() in ('.webm','.mp4'):
                 video='video'+p.suffix.lower(); shutil.copyfile(p,folder/video); break
+        # values typed into secret fields (trace_capture.secret_values) are masked in every other text too
+        secrets=(trace or {}).get('secretValues') or []
+        events=redact_values(events,secrets)
         annotations=None
         try:
             previous=json.loads((folder/'run.json').read_text(encoding='utf-8'))
@@ -211,6 +214,7 @@ def collect(report, project, title, root=None):
         skema=dict((trace or {}).get('skema') or {'langkah':[],'ekspektasi':[]})
         errs=attempt.get('errors') or []
         skema['bukti']=plain_error(errs[0].get('message','')) if errs and attempt.get('status') in ('failed','timedOut') else None
+        skema=redact_values(skema,secrets)
         skema['v']=1; meta['skema']=skema
         (folder/'skema.json').write_text(json.dumps(skema,ensure_ascii=False,indent=2),encoding='utf-8')
         guide = (trace or {}).get('guide'); gimages = (trace or {}).get('guideImages') or {}

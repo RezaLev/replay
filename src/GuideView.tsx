@@ -3,7 +3,7 @@ import { GUIDE_NOTE_MAX, type GuideData, type GuideStep } from '../shared/guide.
 import { Icon } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
 import GuideExportDialog from './GuideExportDialog.tsx';
-import { guideZoom, highlightGeometry, type GuideExportMeta } from './guideExport.ts';
+import { displayPath, guideSections, guideZoom, highlightGeometry, isLinkableUrl, sectionHead, type GuideExportMeta } from './guideExport.ts';
 
 export { guideZoom };
 
@@ -11,28 +11,6 @@ export { guideZoom };
 export type GuideImageUrl = (image: string) => string;
 
 const reducedMotion = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-const pageKey = (url: string | null): string => {
-  if (!url) return '';
-  try { const u = new URL(url); return u.origin + u.pathname; } catch { return url; }
-};
-const pagePath = (url: string | null): string => {
-  if (!url) return 'Halaman';
-  try { const u = new URL(url); return u.pathname || '/'; } catch { return url; }
-};
-
-interface Section { key: string; url: string | null; title: string; steps: GuideStep[] }
-
-function groupSections(steps: GuideStep[]): Section[] {
-  const out: Section[] = [];
-  for (const s of steps) {
-    const key = pageKey(s.url);
-    const last = out[out.length - 1];
-    if (last && last.key === key) { last.steps.push(s); if (!last.title && s.pageTitle) last.title = s.pageTitle; continue; }
-    out.push({ key, url: s.url, title: s.pageTitle || '', steps: [s] });
-  }
-  return out;
-}
 
 /** Highlight box (and click dot) positioned with percentages of the viewport the screenshot covers. */
 export function Highlight({ step, showDot = true }: { step: GuideStep; showDot?: boolean }) {
@@ -166,7 +144,7 @@ function NoteEditor({ initial, n, onSave, onCancel }: { initial: string; n: numb
 
 export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, onNote = null, exportMeta = { title: 'Panduan' } }: GuideViewProps) {
   const steps = guide.steps;
-  const sections = useMemo(() => groupSections(steps), [steps]);
+  const sections = useMemo(() => guideSections(guide), [guide]);
   const [active, setActive] = useState(0);
   const [zoom, setZoom] = useState<number | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -233,24 +211,25 @@ export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, on
         </div>
 
         {sections.map((sec, si) => (
-          <section className="gd-section" key={si} aria-label={sec.title || pagePath(sec.url)}>
-            {(sec.url || sec.title) && (
+          <section className="gd-section" key={si} aria-label={sectionHead(sec) || 'Halaman'}>
+            {sectionHead(sec) && (
               <h2 className="gd-section-head">
-                <span className="gd-section-title">{sec.title || pagePath(sec.url)}</span>
-                {sec.url && /^https?:/i.test(sec.url) && (
-                  <a className="gd-section-link" href={sec.url} target="_blank" rel="noopener noreferrer" aria-label={`Buka halaman ${sec.title || pagePath(sec.url)} di tab baru`} title={sec.url}>
+                <span className="gd-section-title" title={!sec.group && sec.url ? sec.url : undefined}>{sectionHead(sec)}</span>
+                {sec.group && sec.url && !isLinkableUrl(sec.url) && <span className="gd-section-path" title={sec.url}>{displayPath(sec.url)}</span>}
+                {isLinkableUrl(sec.url) && (
+                  <a className="gd-section-link" href={sec.url} target="_blank" rel="noopener noreferrer" aria-label={`Buka halaman ${displayPath(sec.url)} di tab baru`} title={sec.url}>
                     <Icon name="external" size={14} />
                   </a>
                 )}
               </h2>
             )}
-            {sec.steps.map(s => {
+            {sec.steps.map(({ step: s }) => {
               const i = s.n - 1;
               return (
                 <section key={s.n} className={`gd-step${i === active ? ' active' : ''}`} data-i={i} ref={el => { stepEls.current[i] = el; }} aria-labelledby={`gd-s${s.n}`}>
                   <div className="gd-step-head">
                     <span className="gd-num" aria-hidden="true">{s.n}</span>
-                    <p className="gd-text" id={`gd-s${s.n}`}>{s.text}</p>
+                    <p className="gd-text" id={`gd-s${s.n}`}>{s.text}{s.failed && <span className="gd-failed"> Gagal di langkah ini</span>}</p>
                     {(onNote || onSeekVideo) && (
                       <div className="gd-step-actions">
                         {onNote && editing !== i && (
@@ -258,7 +237,8 @@ export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, on
                             <Icon name="edit" size={14} />{notes[i] ? 'Edit deskripsi' : 'Tambah deskripsi'}
                           </button>
                         )}
-                        {onSeekVideo && <button type="button" className="ui-btn ui-btn-ghost gd-seek" onClick={() => onSeekVideo(s)} aria-label={`Lihat langkah ${s.n} di video`}><Icon name="play-fill" size={14} />Lihat di video</button>}
+                        {onSeekVideo && s.inVideo !== false && <button type="button" className="ui-btn ui-btn-ghost gd-seek" onClick={() => onSeekVideo(s)} aria-label={`Lihat langkah ${s.n} di video`}><Icon name="play-fill" size={14} />Lihat di video</button>}
+                        {onSeekVideo && s.inVideo === false && <span className="gd-elsewhere" title="Langkah ini terjadi di jendela browser lain yang tidak ada di video">di jendela lain</span>}
                       </div>
                     )}
                   </div>
