@@ -66,7 +66,7 @@ export interface UploadRecordingInput {
   duration?: number;
   /** Default: 3 langkah contoh mulai dari startedAt. */
   events?: ReplayEvent[];
-  /** Diteruskan ke upload/init; dipakai mulai Task 3 (batch). Server yang belum mengenalnya mengabaikannya. */
+  /** Diteruskan ke upload/init: rekaman dengan batchId sama tampil sebagai satu grup di tab Batch. */
   batchId?: string;
   batchLabel?: string;
   /** Path file .webm/.mp4; tanpa ini rekaman dibuat dengan hasVideo:false. */

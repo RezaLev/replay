@@ -16,6 +16,8 @@ export interface RunSummary {
   projectId: string;
   title: string;
   reportTitle?: string;
+  batchId?: string;
+  batchLabel?: string;
   status: string;
   startedAt?: string;
   duration?: number;

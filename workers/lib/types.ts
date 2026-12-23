@@ -29,6 +29,9 @@ export interface RunRecord {
   projectId: string;
   title: string;
   reportTitle?: string;
+  /** One test invocation (collect.py call / CI job); see shared/batch.ts. */
+  batchId?: string;
+  batchLabel?: string;
   status: string;
   startedAt?: string;
   duration?: number;

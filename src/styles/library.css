@@ -302,3 +302,21 @@ select.ui-input { appearance: auto; }
 .lib-tabs { align-self: flex-start; }
 .lib-stats > div { box-shadow: none; background: color-mix(in oklch, var(--canvas) 50%, white); }
 .lib-stats strong { font-weight: 700; }
+
+/* ---------- batches (Batch tab) ---------- */
+.batch-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.batch-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.batch-total { color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
+.batch-col-rate { width: 1%; white-space: nowrap; text-align: right; }
+.batch-runs { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 8px 16px 12px 56px; list-style: none; }
+.batch-run:disabled { cursor: default; opacity: .6; }
+.batch-run-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.batch-run-title .lib-title, .batch-run-title .lib-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.batch-run .batch-run-time { flex: none; color: var(--muted-foreground); }
+@media (max-width: 900px) {
+  .batch-table .batch-col-rate { display: none; }
+  .batch-table .batch-time { white-space: normal; }
+  .batch-total { display: none; }
+  .batch-runs { padding-left: 16px; }
+  .batch-run { flex-wrap: wrap; }
+}

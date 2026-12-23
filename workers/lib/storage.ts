@@ -5,6 +5,7 @@ import type { ReportData, SkemaInput } from '../../shared/report/types.ts';
 import { cleanGuide, decodeGuideImages, guideImageType, validGuideNote, withGuideNote, type GuideData, type GuideUpload } from '../../shared/guide.ts';
 import { normalizeRunStatus } from '../../shared/status.ts';
 import { HISTORY_LIMIT, toAttempt, type RunHistory } from '../../shared/history.ts';
+import { INVALID_BATCH_MESSAGE, parseBatch } from '../../shared/batch.ts';
 import {
   httpError,
   randomHex,
@@ -100,6 +101,8 @@ interface RunRow {
   id: string;
   title: string;
   report_title: string | null;
+  batch_id?: string | null;
+  batch_label?: string | null;
   status: string;
   started_at: string | null;
   duration: number | null;
@@ -126,6 +129,8 @@ interface PendingUploadRow {
   run_id: string;
   title: string;
   report_title: string | null;
+  batch_id?: string | null;
+  batch_label?: string | null;
   status: string;
   started_at: string;
   duration: number | null;
@@ -153,6 +158,8 @@ function rowToRunSummary(
     projectId: row.project_id,
     title: row.title,
     ...(row.report_title ? { reportTitle: row.report_title } : {}),
+    ...(row.batch_id ? { batchId: row.batch_id } : {}),
+    ...(row.batch_label ? { batchLabel: row.batch_label } : {}),
     status: row.status,
     ...(row.started_at ? { startedAt: row.started_at } : {}),
     ...(row.duration !== null && row.duration !== undefined ? { duration: Number(row.duration) } : {}),
@@ -942,6 +949,9 @@ export interface InitUploadInput {
   runId?: string;
   title?: string;
   reportTitle?: string;
+  /** Optional: one test invocation (≤64 chars of [A-Za-z0-9._:-]); runs sharing it form a batch. */
+  batchId?: string;
+  batchLabel?: string;
   status?: string;
   startedAt?: string;
   duration?: number;
@@ -1012,6 +1022,8 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
     typeof input.startedAt === 'string' && Number.isFinite(Date.parse(input.startedAt)) ? input.startedAt : new Date().toISOString();
   const duration = typeof input.duration === 'number' && Number.isFinite(input.duration) && input.duration >= 0 ? input.duration : null;
   const reportTitle = typeof input.reportTitle === 'string' ? input.reportTitle.trim().slice(0, 200) || null : null;
+  const batch = parseBatch(input.batchId, input.batchLabel);
+  if (!batch) throw httpError(400, INVALID_BATCH_MESSAGE);
 
   const uploadToken = randomToken(32);
   const tokenHash = await sha256Hex(uploadToken);
@@ -1021,8 +1033,8 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
   await db
     .prepare(
       `INSERT INTO pending_uploads
-       (token_hash, owner_user_id, project_id, project_name, project_path, run_id, title, report_title, status, started_at, duration, video_ext, video_key, expires_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+       (token_hash, owner_user_id, project_id, project_name, project_path, run_id, title, report_title, batch_id, batch_label, status, started_at, duration, video_ext, video_key, expires_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .bind(
       tokenHash,
@@ -1033,6 +1045,8 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
       runId,
       cleanTitle,
       reportTitle,
+      batch.batchId,
+      batch.batchLabel,
       status,
       startedAt,
       duration,
@@ -1145,6 +1159,8 @@ export async function commitUpload(
     projectId: row.project_id,
     title: row.title,
     ...(row.report_title ? { reportTitle: row.report_title } : {}),
+    ...(row.batch_id ? { batchId: row.batch_id } : {}),
+    ...(row.batch_label ? { batchLabel: row.batch_label } : {}),
     status: row.status,
     startedAt: row.started_at,
     ...(row.duration !== null && row.duration !== undefined ? { duration: Number(row.duration) } : {}),
@@ -1171,11 +1187,13 @@ export async function commitUpload(
     db
       .prepare(
         `INSERT INTO runs
-         (project_id, id, title, report_title, status, started_at, duration, approximate, video_start, video_key, video_ext, video_bytes, event_count, note_count, annotations, archived_at, deleted_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)
+         (project_id, id, title, report_title, batch_id, batch_label, status, started_at, duration, approximate, video_start, video_key, video_ext, video_bytes, event_count, note_count, annotations, archived_at, deleted_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL, ?)
          ON CONFLICT (project_id, id) DO UPDATE SET
            title = excluded.title,
            report_title = excluded.report_title,
+           batch_id = excluded.batch_id,
+           batch_label = excluded.batch_label,
            status = excluded.status,
            started_at = excluded.started_at,
            duration = excluded.duration,
@@ -1194,6 +1212,8 @@ export async function commitUpload(
         row.run_id,
         row.title,
         row.report_title,
+        row.batch_id ?? null,
+        row.batch_label ?? null,
         row.status,
         row.started_at,
         row.duration,

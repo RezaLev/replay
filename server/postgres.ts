@@ -121,6 +121,9 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
 CREATE INDEX IF NOT EXISTS idx_runs_history ON runs(project_id, title, started_at);
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS batch_id TEXT;
+ALTER TABLE runs ADD COLUMN IF NOT EXISTS batch_label TEXT;
+CREATE INDEX IF NOT EXISTS idx_runs_batch ON runs(project_id, batch_id);
 
 CREATE TABLE IF NOT EXISTS scenarios (
   project_id TEXT NOT NULL,
@@ -173,6 +176,8 @@ CREATE TABLE IF NOT EXISTS pending_uploads (
   expires_at BIGINT NOT NULL
 );
 ALTER TABLE pending_uploads ADD COLUMN IF NOT EXISTS owner_user_id TEXT;
+ALTER TABLE pending_uploads ADD COLUMN IF NOT EXISTS batch_id TEXT;
+ALTER TABLE pending_uploads ADD COLUMN IF NOT EXISTS batch_label TEXT;
 CREATE INDEX IF NOT EXISTS idx_pending_uploads_expires ON pending_uploads(expires_at);
 `;
 

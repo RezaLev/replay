@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import './styles/library.css';
 import { Icon } from './icons.tsx';
 import Report, { ExportMenu } from './Report.tsx';
+import Batches from './Batches.tsx';
+import { groupBatches } from '../shared/batch.ts';
 import {
   formatRecordingDate as date,
   ManageDialog,
@@ -209,7 +211,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
   const [menuKey, setMenuKey] = useState<string | null>(null);
   const [actionError, setActionError] = useState('');
-  const [folderView, setFolderView] = useState<'skema' | 'rekaman'>('skema');
+  const [folderView, setFolderView] = useState<'skema' | 'rekaman' | 'batch'>('skema');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
   const [sort, setSort] = useState<SortKey>('newest');
   const [viewMode, setViewMode] = useState<ViewMode>(readView);
@@ -261,6 +263,9 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   useEffect(() => { setQuery(''); setMenuKey(null); setStatusFilter('all'); }, [tab, folderId]);
   useEffect(() => { setFolderView('skema'); }, [folderId]);
   const skemaView = Boolean(selected) && tab === 'recordings' && folderView === 'skema';
+  const batchView = Boolean(selected) && tab === 'recordings' && folderView === 'batch';
+  // Grouped from the library payload, which is already access-filtered (recording-only shares see only their runs).
+  const batches = useMemo(() => groupBatches(selected ? selected.runs.filter(r => !r.archivedAt) : []), [selected]);
   const showOwner = recordings.some(x => x.run.access && x.run.access !== 'owner');
 
   async function handleMenuAction(project: Project, run: RunSummary, action: RecordingAction) {
@@ -305,9 +310,10 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
           <div className="ui-tabs lib-tabs" role="tablist">
             <button type="button" role="tab" aria-selected={folderView === 'rekaman'} onClick={() => setFolderView('rekaman')}>Rekaman <span className="ui-count">{selected.runs.filter(r => !r.archivedAt).length}</span></button>
             <button type="button" role="tab" aria-selected={folderView === 'skema'} onClick={() => setFolderView('skema')}>Skema</button>
+            <button type="button" role="tab" aria-selected={folderView === 'batch'} onClick={() => setFolderView('batch')}>Batch <span className="ui-count">{batches.filter(b => b.batchId).length}</span></button>
           </div>
         )}
-        {skemaView && selected ? <Report project={selected} onOpen={onOpen} /> : <>
+        {skemaView && selected ? <Report project={selected} onOpen={onOpen} /> : batchView && selected ? <Batches project={selected} batches={batches} onOpen={onOpen} /> : <>
           {!loading && !error && view.length > 0 && (
             <section className="lib-strip" aria-label="Ringkasan">
               <div>

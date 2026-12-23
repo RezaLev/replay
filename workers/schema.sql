@@ -82,6 +82,8 @@ CREATE TABLE IF NOT EXISTS runs (
   id TEXT NOT NULL,
   title TEXT NOT NULL,
   report_title TEXT,
+  batch_id TEXT,
+  batch_label TEXT,
   status TEXT NOT NULL DEFAULT 'unknown',
   started_at TEXT,
   duration REAL,
@@ -101,6 +103,7 @@ CREATE TABLE IF NOT EXISTS runs (
 CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
 CREATE INDEX IF NOT EXISTS idx_runs_history ON runs(project_id, title, started_at);
+CREATE INDEX IF NOT EXISTS idx_runs_batch ON runs(project_id, batch_id);
 
 -- Readable scenario steps (Langkah / Ekspektasi / Bukti), one row per run.
 CREATE TABLE IF NOT EXISTS scenarios (
@@ -146,6 +149,8 @@ CREATE TABLE IF NOT EXISTS pending_uploads (
   run_id TEXT NOT NULL,
   title TEXT NOT NULL,
   report_title TEXT,
+  batch_id TEXT,
+  batch_label TEXT,
   status TEXT NOT NULL DEFAULT 'passed',
   started_at TEXT NOT NULL,
   duration REAL,

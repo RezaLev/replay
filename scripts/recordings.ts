@@ -9,6 +9,7 @@ import type { ReportData, SkemaInput } from '../shared/report/types.ts';
 import { cleanGuide, decodeGuideImages, validGuideNote, withGuideNote, type GuideUpload } from '../shared/guide.ts';
 import { normalizeRunStatus } from '../shared/status.ts';
 import { buildRunHistory, type RunHistory } from '../shared/history.ts';
+import { INVALID_BATCH_MESSAGE, parseBatch } from '../shared/batch.ts';
 import { errCode, httpError, type ProjectMeta, type ProjectWithRuns, type RunRecord, type RunSummary } from './types.ts';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'recordings');
@@ -515,6 +516,8 @@ interface PendingUpload {
   runId: string;
   title: string;
   reportTitle?: string;
+  batchId: string | null;
+  batchLabel: string | null;
   status: string;
   startedAt: string;
   duration?: number;
@@ -542,6 +545,8 @@ export interface InitUploadInput {
   runId?: string;
   title?: string;
   reportTitle?: string;
+  batchId?: string;
+  batchLabel?: string;
   status?: string;
   startedAt?: string;
   duration?: number;
@@ -585,6 +590,8 @@ export async function initUpload(input: InitUploadInput) {
     videoExt = ext;
   }
 
+  const batch = parseBatch(input.batchId, input.batchLabel);
+  if (!batch) throw httpError(400, INVALID_BATCH_MESSAGE);
   const status = normalizeRunStatus(input.status);
   const startedAt = typeof input.startedAt === 'string' && Number.isFinite(Date.parse(input.startedAt))
     ? input.startedAt
@@ -605,6 +612,7 @@ export async function initUpload(input: InitUploadInput) {
     runId,
     title: cleanTitle,
     reportTitle: typeof input.reportTitle === 'string' ? input.reportTitle.trim().slice(0, 200) : undefined,
+    ...batch,
     status,
     startedAt,
     duration,
@@ -737,6 +745,8 @@ export async function commitUpload(input: {
     projectId: entry.projectId,
     title: entry.title,
     ...(entry.reportTitle ? { reportTitle: entry.reportTitle } : {}),
+    ...(entry.batchId ? { batchId: entry.batchId } : {}),
+    ...(entry.batchLabel ? { batchLabel: entry.batchLabel } : {}),
     status: entry.status,
     startedAt: entry.startedAt,
     ...(entry.duration !== undefined ? { duration: entry.duration } : {}),

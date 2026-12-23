@@ -142,11 +142,13 @@ export async function buildMigrationPlan(recRoot = recordingsDir, authPath = aut
     const noteCount = record.annotations ? Object.keys(record.annotations).length : 0;
     const annotationsJson = record.annotations ? JSON.stringify(record.annotations) : null;
     stmts.push(
-      `INSERT OR REPLACE INTO runs (project_id, id, title, report_title, status, started_at, duration, approximate, video_start, video_key, video_ext, video_bytes, event_count, note_count, annotations, archived_at, deleted_at, created_at) VALUES (${[
+      `INSERT OR REPLACE INTO runs (project_id, id, title, report_title, batch_id, batch_label, status, started_at, duration, approximate, video_start, video_key, video_ext, video_bytes, event_count, note_count, annotations, archived_at, deleted_at, created_at) VALUES (${[
         sqlLiteral(projectId),
         sqlLiteral(runId),
         sqlLiteral(record.title || runId),
         sqlLiteral(record.reportTitle ?? null),
+        sqlLiteral(record.batchId ?? null),
+        sqlLiteral(record.batchLabel ?? null),
         sqlLiteral(record.status || 'unknown'),
         sqlLiteral(record.startedAt ?? null),
         sqlLiteral(record.duration ?? null),

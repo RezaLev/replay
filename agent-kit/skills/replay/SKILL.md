@@ -56,6 +56,7 @@ Saat memakai alur MCP (berlaku dengan R2 Presigned PUT URL — nol traffic video
    - `projectName` & `projectPath`: nama dan absolute path root repo (konsisten per proyek)
    - `status`: `'passed' | 'failed' | 'skipped' | 'unknown'`
    - `videoExt`: `'webm'` atau `'mp4'` (`hasVideo: false` jika tanpa video)
+   - `batchId` & `batchLabel` (opsional, disarankan): satu `batchId` yang **sama** untuk semua rekaman dari satu kali menjalankan tes (maks 64 karakter `A-Z a-z 0-9 . _ : -`, mis. uuid hex atau `gh-<GITHUB_RUN_ID>-<GITHUB_RUN_ATTEMPT>`), dan `batchLabel` = judul pemanggilan (maks 200). Rekaman lalu dikelompokkan di tab **Batch** folder; tanpa `batchId` masuk grup "Tanpa batch". `collect.py` mengisi keduanya otomatis.
 2. Unggah file video biner (`<= 250 MB`) dengan HTTP **`PUT`** ke `uploadUrl`.
    - **Penting:** jangan sertakan header `Authorization: Bearer rk_...` ke `uploadUrl` presigned R2.
 3. Panggil **`commit_recording`** (`write` scope) dengan `uploadToken`, `videoStart` (ISO string saat video mulai atau `null`), `approximate` (`boolean`), dan `events` (array).

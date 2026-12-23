@@ -22,6 +22,7 @@ import type {
   WorkerEnv,
 } from '../workers/env.d.ts';
 import { buildMigrationPlan } from '../scripts/migrate-to-r2.ts';
+import { groupBatches, type RunBatch } from '../shared/batch.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1019,6 +1020,125 @@ test('run history (Riwayat pengujian): same title in one folder, newest first, a
     assert.equal((await history(owner, P1, 'nope')).status, 400);
     const anon = await appWorker.fetch(new Request(`https://app.example.workers.dev/api/replay/history?projectId=${P1}&runId=${rid(2)}`), env);
     assert.equal(anon.status, 401);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('batches: batchId/batchLabel travel init → commit (HTTP + MCP), are validated, and group per folder with access', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const now = new Date().toISOString();
+    const base = 'https://app.example.workers.dev';
+    const session = (userId: string, email: string) => {
+      sqlite
+        .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', 'user', 'active', ?)")
+        .run(userId, email, now);
+      const token = `tok-${userId}`;
+      sqlite
+        .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+        .run(createHash('sha256').update(token).digest('hex'), userId, Date.now() + 3600_000);
+      return `replay_session=${token}`;
+    };
+    const owner = session('u-owner', 'owner@example.com');
+    const recGuest = session('u-rec', 'rec@example.com');
+    const key = ((await (
+      await appWorker.fetch(
+        new Request(`${base}/api/auth/keys`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: owner },
+          body: JSON.stringify({ name: 'ci', scopes: ['read', 'write'] }),
+        }),
+        env,
+      )
+    ).json()) as { key: string }).key;
+    const auth = { 'Content-Type': 'application/json', Authorization: `Bearer ${key}` };
+    const httpInit = (body: Record<string, unknown>) =>
+      appWorker.fetch(new Request(`${base}/api/replay/upload/init`, { method: 'POST', headers: auth, body: JSON.stringify(body) }), env);
+    const mcp = async (name: string, args: Record<string, unknown>) => {
+      const res = await appWorker.fetch(
+        new Request(`${base}/mcp`, {
+          method: 'POST',
+          headers: auth,
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+        }),
+        env,
+      );
+      const result = ((await res.json()) as { result: { content: { text: string }[]; isError?: boolean } }).result;
+      return { isError: Boolean(result.isError), text: result.content[0].text };
+    };
+    const commit = async (uploadToken: string) => {
+      const res = await appWorker.fetch(
+        new Request(`${base}/api/replay/upload/commit`, { method: 'POST', headers: auth, body: JSON.stringify({ uploadToken, events: [] }) }),
+        env,
+      );
+      assert.equal(res.status, 200);
+      return (await res.json()) as { projectId: string; runId: string };
+    };
+    const folder = { projectName: 'web', projectPath: '/work/web', hasVideo: false };
+    const upload = async (title: string, status: string, startedAt: string, batch: Record<string, string> = {}) => {
+      const init = await httpInit({ ...folder, title, status, startedAt, ...batch });
+      assert.equal(init.status, 200);
+      return commit(((await init.json()) as { uploadToken: string }).uploadToken);
+    };
+
+    // HTTP init → commit carries the batch; an old-style upload (no batch) still works.
+    const a1 = await upload('a.spec.ts › satu', 'passed', '2026-12-23T01:00:00.000Z', { batchId: 'gh-42-1', batchLabel: 'Regresi pagi' });
+    const a2 = await upload('a.spec.ts › dua', 'failed', '2026-12-23T01:00:05.000Z', { batchId: 'gh-42-1', batchLabel: 'Regresi pagi' });
+    const old = await upload('a.spec.ts › lama', 'passed', '2026-12-22T01:00:00.000Z');
+    const row = (runId: string) =>
+      sqlite.prepare('SELECT batch_id, batch_label FROM runs WHERE id = ?').get(runId) as { batch_id: string | null; batch_label: string | null };
+    assert.deepEqual({ ...row(a1.runId) }, { batch_id: 'gh-42-1', batch_label: 'Regresi pagi' });
+    assert.deepEqual({ ...row(old.runId) }, { batch_id: null, batch_label: null });
+    const runJson = JSON.parse(await (await env.BUCKET.get(`recordings/${a2.projectId}/${a2.runId}/run.json`))!.text()) as Record<string, unknown>;
+    assert.equal(runJson.batchId, 'gh-42-1');
+    assert.equal(runJson.batchLabel, 'Regresi pagi');
+
+    // MCP request_upload advertises and accepts the batch fields.
+    const tools = await appWorker.fetch(
+      new Request(`${base}/mcp`, { method: 'POST', headers: auth, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }),
+      env,
+    );
+    const toolList = ((await tools.json()) as { result: { tools: { name: string; inputSchema: { properties: Record<string, unknown> } }[] } }).result.tools;
+    const props = toolList.find((t) => t.name === 'request_upload')!.inputSchema.properties;
+    assert.ok(props.batchId && props.batchLabel);
+    const viaMcp = await mcp('request_upload', { ...folder, title: 'b.spec.ts › mcp', status: 'passed', startedAt: '2026-12-23T05:00:00.000Z', batchId: 'b-2', batchLabel: '  Sore  ' });
+    assert.equal(viaMcp.isError, false);
+    const b1 = await commit((JSON.parse(viaMcp.text) as { uploadToken: string }).uploadToken);
+    assert.deepEqual({ ...row(b1.runId) }, { batch_id: 'b-2', batch_label: 'Sore' });
+
+    // Invalid batchId: bad characters, too long, wrong type — rejected before anything is stored.
+    const pendingBefore = (sqlite.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get() as { n: number }).n;
+    for (const batchId of ['bad id!', 'x'.repeat(65), 'a/b', 42]) {
+      const res = await httpInit({ ...folder, title: 'x', batchId });
+      assert.equal(res.status, 400, String(batchId));
+      assert.match(((await res.json()) as { error: string }).error, /batchId/);
+    }
+    assert.equal((await mcp('request_upload', { ...folder, title: 'x', batchId: 'no spaces' })).isError, true);
+    assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get() as { n: number }).n, pendingBefore);
+
+    // Library payload exposes the fields; grouping: newest batch first, "Tanpa batch" last, counts per batch.
+    const projects = async (cookie: string) =>
+      (await (await appWorker.fetch(new Request(`${base}/api/replay/projects`, { headers: { Cookie: cookie } }), env)).json()) as {
+        id: string;
+        runs: { id: string; title: string; status: string; startedAt?: string; duration?: number; batchId?: string; batchLabel?: string }[];
+      }[];
+    const web = (await projects(owner)).find((p) => p.id === a1.projectId)!;
+    assert.equal(web.runs.find((r) => r.id === a1.runId)?.batchLabel, 'Regresi pagi');
+    assert.equal(web.runs.find((r) => r.id === old.runId)?.batchId, undefined);
+    const summary = (bs: RunBatch[]) => bs.map((b) => [b.batchId, b.label, b.startedAt, b.total, b.passed, b.failed, b.runs.map((r) => r.runId)]);
+    assert.deepEqual(summary(groupBatches(web.runs)), [
+      ['b-2', 'Sore', '2026-12-23T05:00:00.000Z', 1, 1, 0, [b1.runId]],
+      ['gh-42-1', 'Regresi pagi', '2026-12-23T01:00:00.000Z', 2, 1, 1, [a1.runId, a2.runId]],
+      [null, null, '2026-12-22T01:00:00.000Z', 1, 1, 0, [old.runId]],
+    ]);
+
+    // Recording-only share: the payload (and so the Batch tab) only holds the runs shared with them.
+    sqlite
+      .prepare("INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES ('s1', 'recording', ?, ?, 'u-rec', 'u-owner', ?)")
+      .run(a2.projectId, a2.runId, now);
+    const guestWeb = (await projects(recGuest)).find((p) => p.id === a1.projectId)!;
+    assert.deepEqual(summary(groupBatches(guestWeb.runs)), [['gh-42-1', 'Regresi pagi', '2026-12-23T01:00:05.000Z', 1, 0, 1, [a2.runId]]]);
   } finally {
     sqlite.close();
   }

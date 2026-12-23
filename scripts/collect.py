@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Copy sanitized Playwright report data into the local Replay library."""
-import base64, hashlib, json, os, re, shutil, sys, urllib.error, urllib.request, zipfile
+import base64, hashlib, json, os, re, shutil, sys, urllib.error, urllib.request, uuid, zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from trace_capture import capture
@@ -77,6 +77,15 @@ def write_guide(folder, guide, images):
 
 USER_AGENT = 'replay-collect/1.0'
 
+def new_batch_id(env=os.environ):
+    """Batch id: in GitHub Actions the workflow run (+attempt), so every collect() call in one run (matrix
+    shards, several specs) lands in one batch; elsewhere a fresh uuid per collect() call."""
+    run_id = re.sub(r'[^A-Za-z0-9]', '', env.get('GITHUB_RUN_ID') or '')
+    if env.get('GITHUB_ACTIONS') and run_id:
+        attempt = re.sub(r'[^A-Za-z0-9]', '', env.get('GITHUB_RUN_ATTEMPT') or '') or '1'
+        return f'gh-{run_id}-{attempt}'[:64]
+    return uuid.uuid4().hex
+
 def upload_remote(base_url, api_key, project_meta, meta, video_path):
     base = base_url.rstrip('/')
     # Cloudflare (error 1010) blocks urllib's default 'Python-urllib' User-Agent, so always send our own.
@@ -85,6 +94,7 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
     init_body = json.dumps({
         'projectName': project_meta['name'], 'projectPath': project_meta['path'],
         'runId': meta['id'], 'title': meta['title'], 'reportTitle': meta.get('reportTitle'),
+        'batchId': meta.get('batchId'), 'batchLabel': meta.get('batchLabel'),
         'status': meta.get('status'), 'startedAt': meta.get('startedAt'), 'duration': meta.get('duration'),
         'hasVideo': bool(video_path), 'videoExt': ext or 'webm',
     }).encode()
@@ -120,7 +130,7 @@ def collect(report, project, title, root=None):
     except (OSError, ValueError):
         pass
     (runs / 'project.json').write_text(json.dumps(project_meta, ensure_ascii=False),encoding='utf-8')
-    count=0
+    count=0; batch_id=new_batch_id(); batch_label=(title or '').strip()[:200] or None
     for suite in data.get('suites', []):
       for name, test in walk(suite):
        for idx, attempt in enumerate(test.get('results', [])):
@@ -148,7 +158,7 @@ def collect(report, project, title, root=None):
             previous=json.loads((folder/'run.json').read_text(encoding='utf-8'))
             if isinstance(previous.get('annotations'),dict):annotations=previous['annotations']
         except (OSError,ValueError):pass
-        meta={'id':run_id,'projectId':project_id,'title':name,'reportTitle':title,'status':attempt.get('status','unknown'),'startedAt':attempt.get('startTime'),'duration':attempt.get('duration'),'approximate':inferred,'videoStart':trace.get('videoStart') if trace else None,'video':f'/replay-files/{project_id}/{run_id}/{video}' if video else None,'events':events}
+        meta={'id':run_id,'projectId':project_id,'title':name,'reportTitle':title,'batchId':batch_id,'batchLabel':batch_label,'status':attempt.get('status','unknown'),'startedAt':attempt.get('startTime'),'duration':attempt.get('duration'),'approximate':inferred,'videoStart':trace.get('videoStart') if trace else None,'video':f'/replay-files/{project_id}/{run_id}/{video}' if video else None,'events':events}
         if annotations:meta['annotations']=annotations
         (folder/'run.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8'); count+=1
         skema=dict((trace or {}).get('skema') or {'langkah':[],'ekspektasi':[]})

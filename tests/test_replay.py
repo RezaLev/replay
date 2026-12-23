@@ -501,5 +501,45 @@ class UploadUserAgentTest(unittest.TestCase):
         self.assertTrue(all(ua == collect.USER_AGENT for _, ua in seen))
 
 
+class BatchTest(unittest.TestCase):
+    def test_new_batch_id_uses_github_run_or_uuid(self):
+        self.assertEqual(collect.new_batch_id({'GITHUB_ACTIONS': 'true', 'GITHUB_RUN_ID': '123456', 'GITHUB_RUN_ATTEMPT': '2'}), 'gh-123456-2')
+        self.assertEqual(collect.new_batch_id({'GITHUB_ACTIONS': 'true', 'GITHUB_RUN_ID': '99'}), 'gh-99-1')
+        a, b = collect.new_batch_id({}), collect.new_batch_id({})
+        self.assertRegex(a, r'^[0-9a-f]{32}$'); self.assertNotEqual(a, b)
+
+    def test_one_batch_per_collect_call_and_sent_on_upload_init(self):
+        with tempfile.TemporaryDirectory() as d:
+            d = Path(d)
+            def report(name):
+                p = d / name / 'report.json'; p.parent.mkdir()
+                p.write_text(json.dumps({'suites': [{'title': 'a.spec.ts', 'specs': [
+                    {'title': t, 'tests': [{'projectName': 'chromium', 'results': [{'status': 'passed', 'startTime': '2026-01-01T00:00:00Z', 'duration': 5}]}]}
+                    for t in ('satu', 'dua')]}]}))
+                return p
+            root = d / 'rec'
+            with mock.patch.dict(collect.os.environ, {}, clear=True):
+                collect.collect(report('r1'), d, 'Regresi pagi', root=root)
+                collect.collect(report('r2'), d, 'Regresi sore', root=root)
+            metas = [json.loads(p.read_text()) for p in root.glob('*/*/run.json')]
+            by_label = {}
+            for m in metas: by_label.setdefault(m['batchLabel'], set()).add(m['batchId'])
+            self.assertEqual(sorted(by_label), ['Regresi pagi', 'Regresi sore'])
+            self.assertTrue(all(len(ids) == 1 for ids in by_label.values()))
+            self.assertNotEqual(by_label['Regresi pagi'], by_label['Regresi sore'])
+
+        bodies = []
+        class Resp(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        def fake_urlopen(req, timeout=None):
+            bodies.append(json.loads(req.data or b'{}'))
+            return Resp(json.dumps({'uploadToken': 't', 'uploadUrl': None}).encode())
+        with mock.patch('urllib.request.urlopen', fake_urlopen):
+            collect.upload_remote('https://replay.example', 'rk_x', {'name': 'p', 'path': '/p'},
+                                  {'id': 'r', 'title': 't', 'batchId': 'gh-1-1', 'batchLabel': 'CI'}, None)
+        self.assertEqual((bodies[0]['batchId'], bodies[0]['batchLabel']), ('gh-1-1', 'CI'))
+
+
 if __name__ == '__main__':
     unittest.main()
