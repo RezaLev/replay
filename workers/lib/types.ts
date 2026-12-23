@@ -70,6 +70,11 @@ export interface ProjectMeta {
   publicLink?: string;
   /** Number of users this folder is shared with. */
   sharedWithCount?: number;
+  /**
+   * true when the actor sees this folder only through recording shares (no folder access): `runs` then holds just
+   * the shared recordings, and folder-level views (e.g. the batch playlist) stay hidden.
+   */
+  recordingsOnly?: boolean;
 }
 
 export interface ProjectWithRuns extends ProjectMeta {

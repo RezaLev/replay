@@ -93,13 +93,13 @@ const REST: [string, string, string][] = [
   ['/mcp', '—', 'Server MCP (JSON-RPC lewat HTTP); scope dicek per tool'],
 ];
 
-const ACCESS: [string, string, string, string, string][] = [
-  ['Pemilik folder', 'Semua', 'Lengkap', 'Ya', 'Kelola, import, bagikan, catatan'],
-  ['Admin', 'Semua folder', 'Lengkap', 'Ya', 'Baca-saja'],
-  ['Penerima share folder', 'Semua di folder', 'Lengkap', 'Ya', 'Baca-saja'],
-  ['Penerima share rekaman', 'Yang dibagikan saja', 'Skenario rekaman itu, tanpa katalog', 'Rekaman itu saja', 'Baca-saja'],
-  ['Link publik folder', 'Semua yang aktif, tanpa login', 'Lengkap + ekspor', 'Ya', 'Tidak'],
-  ['Link publik rekaman', 'Satu rekaman, tanpa login', 'Tidak', 'Tidak', 'Tidak'],
+const ACCESS: [string, string, string, string, string, string][] = [
+  ['Pemilik folder', 'Semua', 'Lengkap', 'Ya', 'Ya', 'Kelola, import, bagikan, catatan'],
+  ['Admin', 'Semua folder', 'Lengkap', 'Ya', 'Ya', 'Baca-saja'],
+  ['Penerima share folder', 'Semua di folder', 'Lengkap', 'Ya', 'Ya', 'Baca-saja'],
+  ['Penerima share rekaman', 'Yang dibagikan saja', 'Skenario rekaman itu, tanpa katalog', 'Rekaman itu saja', 'Tidak', 'Baca-saja'],
+  ['Link publik folder', 'Semua yang aktif, tanpa login', 'Lengkap + ekspor', 'Ya', 'Ya', 'Tidak'],
+  ['Link publik rekaman', 'Satu rekaman, tanpa login', 'Tidak', 'Tidak', 'Tidak', 'Tidak'],
 ];
 
 /** Dark code block with a language label and a copy button. */
@@ -448,6 +448,7 @@ jobs:
           ['Console', <>Log console browser; angka di tab menjadi merah bila ada error. Tombol <strong>Error</strong> menyaring hanya yang bermasalah, dan kolom cari tersedia di kedua tab.</>],
           ['Panduan', <>Langkah bergambar ala tutorial dengan sorotan elemen yang diklik, dikelompokkan per <code>test.step</code>. Tiap langkah punya <strong>Lihat di video</strong>; pemilik bisa menulis deskripsi. <strong>Ekspor</strong>: unduh sebagai skill <code>SKILL.md</code>, salin HTML/Markdown, atau simpan PDF.</>],
           ['Riwayat', <>Tombol di kanan atas: berapa kali skenario ini dites, hasil tiap percobaan, dan kapan.</>],
+          ['Daftar putar', <>Muncul di atas Network/Console (di ponsel: di bawah video, tertutup) bila rekaman dibuka dari tab <strong>Batch</strong> (semua rekaman batch itu, urut waktu jalan) atau <strong>Skema</strong> (skenario folder sesuai urutan tabel Skema; yang <em>Belum dijalankan</em> abu-abu dan dilewati). Dari tab Rekaman, Riwayat, atau tautan lain tidak ada daftar. <strong>Putar otomatis</strong> (bawaan aktif) membuka rekaman berikutnya saat video selesai; <strong>Ulangi</strong> kembali ke awal setelah yang terakhir; <strong>Hanya gagal</strong> menyaring dan memutar yang gagal saja.</>],
         ]} />
         <p>Pintasan keyboard di video: <kbd>Spasi</kbd> putar/jeda, <kbd>←</kbd> <kbd>→</kbd> 5 detik, <kbd>[</kbd> <kbd>]</kbd> langkah, <kbd>,</kbd> <kbd>.</kbd> frame, <kbd>&lt;</kbd> <kbd>&gt;</kbd> kecepatan.</p>
         <h3>Tab folder: Rekaman | Skema | Batch</h3>
@@ -481,8 +482,8 @@ jobs:
         <h3>Link publik folder</h3>
         <p>Di dialog <strong>Bagikan</strong> folder, bagian <strong>Akses publik</strong> → pilih masa berlaku → <strong>Jadikan publik</strong>. Siapa pun dengan tautan bisa melihat folder tanpa login: tab Rekaman, Skema (dengan ekspor), dan Batch, serta membuka tiap rekaman. Satu folder punya satu tautan; <strong>Buat tautan baru</strong> mematikan yang lama, dan <strong>Jadikan privat</strong> mencabutnya.</p>
         <h3>Siapa melihat apa</h3>
-        <DocTable label="Hak akses" head={['Peran', 'Rekaman', 'Skema + katalog', 'Batch', 'Kelola & import']} rows={ACCESS} />
-        <p><em>Lengkap</em> berarti semua skenario folder, termasuk yang <strong>Belum dijalankan</strong> dari katalog. Admin melihat folder semua pengguna. Riwayat penerima share rekaman hanya berisi percobaan yang dibagikan kepadanya.</p>
+        <DocTable label="Hak akses" head={['Peran', 'Rekaman', 'Skema + katalog', 'Batch', 'Daftar putar', 'Kelola & import']} rows={ACCESS} />
+        <p><em>Lengkap</em> berarti semua skenario folder, termasuk yang <strong>Belum dijalankan</strong> dari katalog. <em>Daftar putar</em> (Batch/Skema di halaman rekaman) hanya untuk akses tingkat folder, jadi penerima share rekaman tidak pernah melihat rekaman lain di batch atau folder itu. Admin melihat folder semua pengguna. Riwayat penerima share rekaman hanya berisi percobaan yang dibagikan kepadanya.</p>
         <Callout tone="warn" icon="shield">Link publik bisa diteruskan ke siapa saja. Pakai masa berlaku sesingkat mungkin dan hanya untuk rekaman dari data dummy.</Callout>
       </section>
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import demoEvents from './demo-data.json';
 import './styles/index.css';
@@ -26,7 +26,8 @@ import {
   type ManageTarget,
   type RecordingAction,
 } from './RecordingManage.tsx';
-import { parseRoute, routePath, type AppRoute } from './routes.ts';
+import { parseRoute, routePath, type AppRoute, type ListKind } from './routes.ts';
+import { buildBatchPlaylist, buildSkemaPlaylist, cachedThumb, type PlaylistData, type SkemaScenario } from './Playlist.tsx';
 import { formatDateTimeWib, playerHeading } from './utils.tsx';
 import { useBrandName } from './brand.ts';
 import type { AuthUser, FolderModalTarget, Project, ReplayEvent, RunSummary } from './types';
@@ -53,7 +54,7 @@ const demoRecording: ActiveRecording = {
 };
 
 function App() {
-  const [route, setRoute] = useState<AppRoute>(() => parseRoute(location.pathname));
+  const [route, setRoute] = useState<AppRoute>(() => parseRoute(location.pathname, location.search));
   const [authUser, setAuthUser] = useState<AuthUser | null | undefined>(undefined);
   const [projects, setProjects] = useState<Project[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
@@ -81,7 +82,7 @@ function App() {
 
   function navigate(next: AppRoute, { replace = false } = {}) {
     const nextPath = routePath(next);
-    if (location.pathname !== nextPath || location.hash) {
+    if (location.pathname + location.search !== nextPath || location.hash) {
       history[replace ? 'replaceState' : 'pushState'](null, '', nextPath);
     }
     setRoute(next);
@@ -102,7 +103,7 @@ function App() {
   }
 
   useEffect(() => {
-    const onPop = () => setRoute(parseRoute(location.pathname));
+    const onPop = () => setRoute(parseRoute(location.pathname, location.search));
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -214,6 +215,42 @@ function App() {
     });
   }, [projects, route, recording]);
 
+  // List shown next to the Player (?daftar=batch|skema): folder-level access only — a folder the user sees only
+  // through recording shares (recordingsOnly) never gets one, whatever the URL says.
+  const listProject = route.view === 'player' && route.list ? projects.find(p => p.id === route.projectId && !p.recordingsOnly) : undefined;
+  const [skema, setSkema] = useState<{ projectId: string; runs: RunSummary[]; scenarios: SkemaScenario[] } | null>(null);
+  const wantSkema = route.view === 'player' && route.list === 'skema' && listProject ? listProject : null;
+  useEffect(() => {
+    if (!wantSkema || (skema?.projectId === wantSkema.id && skema.runs === wantSkema.runs)) return;
+    let live = true;
+    fetch(`/api/replay/report?projectId=${wantSkema.id}`)
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => { if (live && d && Array.isArray(d.scenarios)) setSkema({ projectId: wantSkema.id, runs: wantSkema.runs, scenarios: d.scenarios }); })
+      .catch(() => {});
+    return () => { live = false; };
+  }, [wantSkema]);
+  const currentRunId = recording?.meta?.runId;
+  const playlist = useMemo<PlaylistData | null>(() => {
+    if (route.view !== 'player' || !route.list || !listProject || currentRunId !== route.runId) return null;
+    const { projectId, runId, list } = route;
+    const base = list === 'batch'
+      ? buildBatchPlaylist(listProject.runs, runId)
+      : skema?.projectId === projectId ? buildSkemaPlaylist(skema.scenarios, listProject.runs, runId, listProject.name) : null;
+    if (!base) return null;
+    const files = (id: string) => `/replay-files/${projectId}/${id}`;
+    return {
+      ...base,
+      href: id => routePath({ view: 'player', projectId, runId: id, list }),
+      onOpen: id => navigate({ view: 'player', projectId, runId: id, list }),
+      guideThumb: id => cachedThumb(`${projectId}/${id}`, async () => {
+        const r = await fetch(`${files(id)}/guide.json`);
+        if (!r.ok) return null;
+        const image = cleanGuide(await r.json())?.steps.find(st => st.image)?.image;
+        return image ? `${files(id)}/guide/${image}` : null;
+      }),
+    };
+  }, [route, listProject, skema, currentRunId]);
+
   const appName = useBrandName();
   useEffect(() => {
     if (route.view === 'settings') document.title = `${appName} — Profil & pengaturan`;
@@ -229,8 +266,8 @@ function App() {
     else document.title = `${appName} — Semua rekaman`;
   }, [route, projects, recording, appName]);
 
-  const openRun = (project: Project, run: RunSummary) => {
-    navigate({ view: 'player', projectId: project.id, runId: run.id });
+  const openRun = (project: Project, run: RunSummary, list?: ListKind) => {
+    navigate(list ? { view: 'player', projectId: project.id, runId: run.id, list } : { view: 'player', projectId: project.id, runId: run.id });
   };
 
   const showDemo = () => {
@@ -457,6 +494,7 @@ function App() {
                 />
                 <Player
                   {...recording}
+                  playlist={playlist}
                   onAnnotate={recording.demo || !recording.meta || !canManagePlayer ? null : (i, n) => annotate(i, n, recording.meta!)}
                   onGuideNote={recording.demo || !recording.meta || !canManagePlayer ? null : (i, n) => saveGuideNote(i, n, recording.meta!)}
                   onBack={() => navigate({ view: 'library', tab: 'recordings', folderId: activeFolderId })}

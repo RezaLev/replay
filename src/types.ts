@@ -44,6 +44,8 @@ export interface Project {
   publicExpiresAt?: string | null;
   publicLink?: string;
   sharedWithCount?: number;
+  /** Visible only through recording shares (runs = just those recordings): no folder-level views such as the batch playlist. */
+  recordingsOnly?: boolean;
   runs: RunSummary[];
   trash?: RunSummary[];
 }

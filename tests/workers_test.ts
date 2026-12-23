@@ -1124,9 +1124,11 @@ test('batches: batchId/batchLabel travel init → commit (HTTP + MCP), are valid
     const projects = async (cookie: string) =>
       (await (await appWorker.fetch(new Request(`${base}/api/replay/projects`, { headers: { Cookie: cookie } }), env)).json()) as {
         id: string;
+        recordingsOnly?: boolean;
         runs: { id: string; title: string; status: string; startedAt?: string; duration?: number; batchId?: string; batchLabel?: string }[];
       }[];
     const web = (await projects(owner)).find((p) => p.id === a1.projectId)!;
+    assert.equal(web.recordingsOnly, undefined);
     assert.equal(web.runs.find((r) => r.id === a1.runId)?.batchLabel, 'Regresi pagi');
     assert.equal(web.runs.find((r) => r.id === old.runId)?.batchId, undefined);
     const summary = (bs: RunBatch[]) => bs.map((b) => [b.batchId, b.label, b.startedAt, b.total, b.passed, b.failed, b.runs.map((r) => r.runId)]);
@@ -1142,6 +1144,8 @@ test('batches: batchId/batchLabel travel init → commit (HTTP + MCP), are valid
       .run(a2.projectId, a2.runId, now);
     const guestWeb = (await projects(recGuest)).find((p) => p.id === a1.projectId)!;
     assert.deepEqual(summary(groupBatches(guestWeb.runs)), [['gh-42-1', 'Regresi pagi', '2026-12-23T01:00:05.000Z', 1, 0, 1, [a2.runId]]]);
+    // ...and is flagged recordingsOnly, so the Player hides the batch playlist (no folder-level access).
+    assert.equal(guestWeb.recordingsOnly, true);
   } finally {
     sqlite.close();
   }

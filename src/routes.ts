@@ -1,3 +1,11 @@
+/** Which list the Player shows, carried in the URL as ?daftar=… so reloads and moving through the list keep it. */
+export type ListKind = 'batch' | 'skema';
+export const LIST_PARAM = 'daftar';
+export const parseListKind = (search: string): ListKind | undefined => {
+  const v = new URLSearchParams(search).get(LIST_PARAM);
+  return v === 'batch' || v === 'skema' ? v : undefined;
+};
+
 export type LibraryTab = 'recordings' | 'archive' | 'trash';
 
 export type AppRoute =
@@ -5,10 +13,11 @@ export type AppRoute =
   | { view: 'settings' }
   | { view: 'admin' }
   | { view: 'guide' }
-  | { view: 'player'; projectId: string; runId: string }
+  /** list: which list the Player shows (opened from the folder's Batch / Skema tab); none otherwise. */
+  | { view: 'player'; projectId: string; runId: string; list?: ListKind }
   | { view: 'demo' };
 
-export function parseRoute(pathname: string): AppRoute {
+export function parseRoute(pathname: string, search = ''): AppRoute {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
   if (path === '/settings') return { view: 'settings' };
   if (path === '/admin') return { view: 'admin' };
@@ -19,7 +28,10 @@ export function parseRoute(pathname: string): AppRoute {
   const folder = path.match(/^\/folders\/([a-f0-9]{16})$/);
   if (folder) return { view: 'library', tab: 'recordings', folderId: folder[1] };
   const rec = path.match(/^\/recordings\/([a-f0-9]{16})\/([a-f0-9]{20})$/);
-  if (rec) return { view: 'player', projectId: rec[1], runId: rec[2] };
+  if (rec) {
+    const list = parseListKind(search);
+    return list ? { view: 'player', projectId: rec[1], runId: rec[2], list } : { view: 'player', projectId: rec[1], runId: rec[2] };
+  }
   return { view: 'library', tab: 'recordings', folderId: null };
 }
 
@@ -28,7 +40,7 @@ export function routePath(route: AppRoute): string {
   if (route.view === 'admin') return '/admin';
   if (route.view === 'guide') return '/panduan';
   if (route.view === 'demo') return '/demo';
-  if (route.view === 'player') return `/recordings/${route.projectId}/${route.runId}`;
+  if (route.view === 'player') return `/recordings/${route.projectId}/${route.runId}${route.list ? `?${LIST_PARAM}=${route.list}` : ''}`;
   if (route.folderId) return `/folders/${route.folderId}`;
   if (route.tab === 'archive') return '/archive';
   if (route.tab === 'trash') return '/trash';

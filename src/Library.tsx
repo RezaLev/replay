@@ -16,7 +16,7 @@ import RecordingsPanel, { type Entry } from './RecordingsPanel.tsx';
 import { PageTitle } from './TopBar.tsx';
 import UiDialog from './UiDialog.tsx';
 import SharePill from './SharePill.tsx';
-import type { LibraryTab } from './routes.ts';
+import type { LibraryTab, ListKind } from './routes.ts';
 import type { Project, RunSummary } from './types';
 
 function EmptyTrashDialog({ count, onClose, onDone, onNotify }: { count: number; onClose: () => void; onDone: () => Promise<void>; onNotify?: (text: string, tone?: 'ok' | 'error') => void }) {
@@ -69,7 +69,8 @@ interface LibraryProps {
   loading: boolean;
   error: string;
   onRefresh: () => Promise<void>;
-  onOpen: (project: Project, run: RunSummary) => void;
+  /** list: opened from the Skema / Batch tab, so the Player shows that list (Rekaman tab: none). */
+  onOpen: (project: Project, run: RunSummary, list?: ListKind) => void;
   onDemo: () => void;
   onGuide?: () => void;
   onAddFolder?: () => void;
@@ -157,13 +158,13 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
             <button type="button" role="tab" aria-selected={folderView === 'batch'} onClick={() => setFolderView('batch')}>Batch <span className="ui-count" aria-hidden="true">{batches.filter(b => b.batchId).length}</span></button>
           </div>
         )}
-        {skemaView && selected ? <Report project={selected} onOpen={onOpen} onLog={run => setLogTarget({ projectId: selected.id, runId: run.id })} /> : batchView && selected ? <Batches project={selected} batches={batches} onOpen={onOpen} /> : (
+        {skemaView && selected ? <Report project={selected} onOpen={(p, r) => onOpen(p, r, 'skema')} onLog={run => setLogTarget({ projectId: selected.id, runId: run.id })} /> : batchView && selected ? <Batches project={selected} batches={batches} onOpen={(p, r) => onOpen(p, r, 'batch')} /> : (
           <RecordingsPanel
             entries={view}
             loading={loading}
             error={error}
             onRefresh={onRefresh}
-            onOpen={onOpen}
+            onOpen={(p, r) => onOpen(p, r)}
             resetKey={`${tab}:${folderId || ''}`}
             notice={actionError}
             emptyIcon={tab === 'archive' ? 'archive' : tab === 'trash' ? 'trash' : selected ? 'folder' : 'library'}

@@ -528,6 +528,7 @@ async function libraryRaw(db: D1Database, actor: AccessActor): Promise<ProjectWi
         ownerUserId: r.proj_owner_user_id || undefined,
         ownerEmail: r.proj_owner_email || undefined,
         access: 'shared',
+        recordingsOnly: true,
         runs: [],
         trash: [],
       };

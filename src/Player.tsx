@@ -8,6 +8,7 @@ import { pref } from './pref.ts';
 import GuideView, { type GuideImageUrl } from './GuideView.tsx';
 import VideoHighlight, { hasGuideMarks } from './VideoHighlight.tsx';
 import type { GuideData, GuideStep } from '../shared/guide.ts';
+import { PlaylistPanel, takeAutoplay, useMediaQuery, usePlaylist, type PlaylistData } from './Playlist.tsx';
 
 export interface PlayerProps {
   title: string;
@@ -32,6 +33,8 @@ export interface PlayerProps {
   /** Descriptions for Panduan steps (by step index); editable only when onGuideNote is given. */
   guideNotes?: Record<string, string>;
   onGuideNote?: ((index: number, note: string) => Promise<void>) | null;
+  /** Batch playlist; only passed for viewers with folder-level access (never for recording shares / single-recording links). */
+  playlist?: PlaylistData | null;
 }
 
 const RATES = [0.1, 0.25, 0.5, 0.75, 1, 1.5, 2];
@@ -71,6 +74,7 @@ export default function Player({
   guideImageUrl = () => '',
   guideNotes = {},
   onGuideNote = null,
+  playlist = null,
 }: PlayerProps) {
   const [mode, setMode] = useState<View>(initialView);
   const view: View = guide && mode === 'guide' ? 'guide' : 'video';
@@ -93,6 +97,8 @@ export default function Player({
   const [hl, setHl] = useState<boolean>(storedHl);
   const toggleHl = () => setHl(v => { pref.set(HL_KEY, v ? '0' : '1'); return !v; });
   const videoRef = useRef<HTMLVideoElement>(null);
+  const mobile = useMediaQuery('(max-width: 900px)');
+  const pl = usePlaylist(playlist, mobile);
   const stepRefs = useRef<(HTMLButtonElement | null)[]>([]);
   const activeRef = useRef(-1);
   const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
@@ -105,6 +111,15 @@ export default function Player({
   const origin = Number.isFinite(parsedVideoStart) ? parsedVideoStart : steps.length ? stamp(steps[0]) : events.length ? stamp(events[0]) : 0;
   const offset = (e: ReplayEvent) => Math.max(0, (stamp(e) - origin) / 1000);
   const noteMap = useMemo<Record<number, string>>(() => Object.fromEntries(Object.entries(annotations || {}).map(([k, v]) => [Number(k), v])), [annotations]);
+
+  // Opened by playlist autoplay: keep the muted state of the previous video and try to play; when the browser's
+  // autoplay policy refuses, the recording simply stays paused.
+  const autoStart = (el: HTMLVideoElement) => {
+    const go = playlist && takeAutoplay(playlist.currentId);
+    if (!go || viewRef.current !== 'video') return;
+    el.muted = go.muted;
+    try { el.play()?.catch(() => {}); } catch { /* not playable */ }
+  };
 
   const isErrorEvent = (e: ReplayEvent) => e.metode ? (e.status ?? 0) >= 400 : e.level === 'error';
 
@@ -297,6 +312,22 @@ export default function Player({
   const consoleErrors = consoleEntries.filter(isErrorEvent).length;
   const poster = (item: ReplayEvent) => { let path = item.url || item.message || item.pesan || 'Pesan console'; try { const u = new URL(path); path = u.pathname + u.search; } catch { } return path; };
 
+  const inspector = <aside className="rp-inspector" aria-label="Inspektur">
+        <div className="ui-tabs rp-tabs" role="tablist">{([['network', 'Network', network.length, errorMarks.length - consoleErrors], ['console', 'Console', consoleEntries.length, consoleErrors]] as const).map(([key, label, count, errs]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label} <span aria-hidden="true" className={`ui-count${key === 'console' && errs > 0 ? ' rp-count-bad' : ''}`}>{count}</span></button>)}</div>
+        <div className="rp-filter"><input type="search" className="ui-input" placeholder={tab === 'network' ? 'Cari request atau status…' : 'Cari pesan console…'} aria-label="Cari aktivitas" value={query} onChange={e => setQuery(e.target.value)} /><button type="button" className={`ui-btn rp-err-btn${errorsOnly ? ' active' : ''}`} aria-pressed={errorsOnly} onClick={() => setErrorsOnly(v => !v)}>Error{errorCount > 0 ? ` (${errorCount})` : ''}</button></div>
+        <div className="rp-logs" aria-live="polite">{visible.length ? visible.map((item, i) => { const path = poster(item); const bad = isErrorEvent(item); return <div className={`rp-log${videoSrc && offset(item) < now ? ' past' : ''}${i === nearest ? ' near' : ''}${bad ? ' bad' : ''}`} key={`${stamp(item)}-${i}`}><button type="button" className="rp-log-seek" disabled={!videoSrc} onClick={() => seek(item)} aria-label={`Arahkan video ke ${clock(item)} WIB: ${path}`}><span className={`rp-method rp-m-${item.metode || item.level || 'LOG'}`}>{item.metode || item.level || 'LOG'}</span><span className="rp-path" title={path}>{path}</span>{tab === 'network' && <span className={`rp-status${(item.status ?? 0) >= 400 ? ' bad' : ''}`}>{item.status || '—'}</span>}<span className="rp-log-time">{formatTimeMs(offset(item))}</span></button><button type="button" className="rp-log-view" aria-label={`Lihat detail ${item.metode || 'console'}: ${path}`} title="Lihat detail" onClick={() => { setCopiedField(null); setSelected(item); }}><Icon name="eye" size={17} /></button></div>; }) : <div className="rp-empty">{query || errorsOnly ? 'Tidak ada aktivitas yang cocok.' : tab === 'console' ? 'Log console tidak direkam pada sesi ini.' : 'Tidak ada data network yang terekam pada sesi ini.'}</div>}</div>
+        <div className="rp-foot">
+          <p>Klik baris untuk menuju waktu terkait, atau ikon mata untuk detail.</p>
+          <ul className="rp-keys" aria-label="Pintasan keyboard">
+            <li><kbd>Spasi</kbd>putar/jeda</li>
+            <li><kbd>← →</kbd>5 dtk</li>
+            <li><kbd>[ ]</kbd>langkah</li>
+            <li><kbd>, .</kbd>frame</li>
+            <li><kbd>&lt; &gt;</kbd>kecepatan</li>
+          </ul>
+        </div>
+      </aside>;
+  const dialog = <Dialog open={!!selected} onClose={() => setSelected(null)} label={selected?.metode ? 'Detail network' : 'Detail console'} title={selected ? (selected.metode ? `${selected.metode} ${selected.status || ''}` : (selected.level || 'Console')) : 'Aktivitas'}>{selected && <div className="dialog-body rp-detail"><div className="rp-detail-line"><strong>{selected.metode}</strong><span>{selected.url}</span><span className={`rp-status${(selected.status ?? 0) >= 400 ? ' bad' : ''}`}>{selected.status || '—'}</span></div>{(selected.metode ? [['Waktu', `${clock(selected)} WIB`], ['Request payload', selected.payload], ['Response body', selected.response]] : [['Waktu', `${clock(selected)} WIB`], ['Pesan', selected.message || selected.pesan || selected]]).map(([label, value]) => { const key = String(label); const text = displayJson(value); return <React.Fragment key={key}><div className="rp-detail-label-row"><span className="rp-detail-label">{key}</span>{key !== 'Waktu' && value != null && <button type="button" className="rp-detail-copy" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopiedField(key); } catch { setCopiedField(null); } }}>{copiedField === key ? 'Tersalin' : 'Salin'}</button>}</div><pre>{text}</pre></React.Fragment>; })}</div>}</Dialog>;
   const header = topbar && <PageTitle compact back={onBack || undefined} backLabel={backLabel} title={title} badge={statusBadge} subtitle={subtitle} actions={headingActions} />;
   const body = <>
     {header}
@@ -310,7 +341,7 @@ export default function Player({
     <div className={`rp${topbar ? ' rp-standalone' : ''}${view === 'guide' ? ' rp-off' : ''}`}>
       <section className="rp-stage" aria-label="Rekaman">
         <div className="rp-stage-inner">
-        <div className="rp-video">{videoSrc && guide && hl && view === 'video' && <VideoHighlight videoRef={videoRef} guide={guide} origin={origin} />}{videoSrc ? <video ref={videoRef} controls preload="metadata" playsInline src={videoSrc} onLoadedMetadata={e => { setDuration(e.currentTarget.duration); e.currentTarget.defaultPlaybackRate = rate; e.currentTarget.playbackRate = rate; applyHash(); }} onTimeUpdate={e => setNow(e.currentTarget.currentTime)} /> : <div className="rp-video-empty"><strong>Video tidak tersedia</strong><span>Video tidak tersedia untuk pengujian ini.</span></div>}</div>
+        <div className="rp-video">{videoSrc && guide && hl && view === 'video' && <VideoHighlight videoRef={videoRef} guide={guide} origin={origin} />}{videoSrc ? <video ref={videoRef} controls preload="metadata" playsInline src={videoSrc} onLoadedMetadata={e => { const el = e.currentTarget; setDuration(el.duration); el.defaultPlaybackRate = rate; el.playbackRate = rate; applyHash(); autoStart(el); }} onTimeUpdate={e => setNow(e.currentTarget.currentTime)} onEnded={e => pl?.onEnded(e.currentTarget.muted)} /> : <div className="rp-video-empty"><strong>Video tidak tersedia</strong><span>Video tidak tersedia untuk pengujian ini.</span></div>}</div>
         {videoSrc && <div className="rp-timeline">
           <div className="rp-tl-time"><span className="rp-tabular">{formatTimeMs(now)}</span><span className="rp-tl-sep">/</span><span className="rp-tabular rp-tl-total">{duration == null ? '--:--.---' : formatTimeMs(duration)}</span>
             <span className="rp-tl-ctl">
@@ -334,6 +365,7 @@ export default function Player({
             <button type="button" className="rp-caption-btn" aria-label="Langkah berikutnya" title="Langkah berikutnya (])" disabled={activeStep >= steps.length - 1} onClick={() => stepBy(1)}><Icon name="chevron" size={16} /></button>
           </span>
         </div>}
+      {pl && mobile && <PlaylistPanel ctl={pl} className="pl-inline" />}
       <section className="rp-steps" aria-label="Langkah">
         <div className="rp-pane-head"><h2>Langkah</h2><span className="rp-count">{steps.length}</span></div>
         {approximate && <p className="rp-approx">Waktu pada video bersifat perkiraan.</p>}
@@ -341,23 +373,9 @@ export default function Player({
       </section>
         </div>
       </section>
-      <aside className="rp-inspector" aria-label="Inspektur">
-        <div className="ui-tabs rp-tabs" role="tablist">{([['network', 'Network', network.length, errorMarks.length - consoleErrors], ['console', 'Console', consoleEntries.length, consoleErrors]] as const).map(([key, label, count, errs]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label} <span aria-hidden="true" className={`ui-count${key === 'console' && errs > 0 ? ' rp-count-bad' : ''}`}>{count}</span></button>)}</div>
-        <div className="rp-filter"><input type="search" className="ui-input" placeholder={tab === 'network' ? 'Cari request atau status…' : 'Cari pesan console…'} aria-label="Cari aktivitas" value={query} onChange={e => setQuery(e.target.value)} /><button type="button" className={`ui-btn rp-err-btn${errorsOnly ? ' active' : ''}`} aria-pressed={errorsOnly} onClick={() => setErrorsOnly(v => !v)}>Error{errorCount > 0 ? ` (${errorCount})` : ''}</button></div>
-        <div className="rp-logs" aria-live="polite">{visible.length ? visible.map((item, i) => { const path = poster(item); const bad = isErrorEvent(item); return <div className={`rp-log${videoSrc && offset(item) < now ? ' past' : ''}${i === nearest ? ' near' : ''}${bad ? ' bad' : ''}`} key={`${stamp(item)}-${i}`}><button type="button" className="rp-log-seek" disabled={!videoSrc} onClick={() => seek(item)} aria-label={`Arahkan video ke ${clock(item)} WIB: ${path}`}><span className={`rp-method rp-m-${item.metode || item.level || 'LOG'}`}>{item.metode || item.level || 'LOG'}</span><span className="rp-path" title={path}>{path}</span>{tab === 'network' && <span className={`rp-status${(item.status ?? 0) >= 400 ? ' bad' : ''}`}>{item.status || '—'}</span>}<span className="rp-log-time">{formatTimeMs(offset(item))}</span></button><button type="button" className="rp-log-view" aria-label={`Lihat detail ${item.metode || 'console'}: ${path}`} title="Lihat detail" onClick={() => { setCopiedField(null); setSelected(item); }}><Icon name="eye" size={17} /></button></div>; }) : <div className="rp-empty">{query || errorsOnly ? 'Tidak ada aktivitas yang cocok.' : tab === 'console' ? 'Log console tidak direkam pada sesi ini.' : 'Tidak ada data network yang terekam pada sesi ini.'}</div>}</div>
-        <div className="rp-foot">
-          <p>Klik baris untuk menuju waktu terkait, atau ikon mata untuk detail.</p>
-          <ul className="rp-keys" aria-label="Pintasan keyboard">
-            <li><kbd>Spasi</kbd>putar/jeda</li>
-            <li><kbd>← →</kbd>5 dtk</li>
-            <li><kbd>[ ]</kbd>langkah</li>
-            <li><kbd>, .</kbd>frame</li>
-            <li><kbd>&lt; &gt;</kbd>kecepatan</li>
-          </ul>
-        </div>
-      </aside>
+      {pl && !mobile ? <div className="rp-side"><PlaylistPanel ctl={pl} />{inspector}</div> : inspector}
     </div>
-    <Dialog open={!!selected} onClose={() => setSelected(null)} label={selected?.metode ? 'Detail network' : 'Detail console'} title={selected ? (selected.metode ? `${selected.metode} ${selected.status || ''}` : (selected.level || 'Console')) : 'Aktivitas'}>{selected && <div className="dialog-body rp-detail"><div className="rp-detail-line"><strong>{selected.metode}</strong><span>{selected.url}</span><span className={`rp-status${(selected.status ?? 0) >= 400 ? ' bad' : ''}`}>{selected.status || '—'}</span></div>{(selected.metode ? [['Waktu', `${clock(selected)} WIB`], ['Request payload', selected.payload], ['Response body', selected.response]] : [['Waktu', `${clock(selected)} WIB`], ['Pesan', selected.message || selected.pesan || selected]]).map(([label, value]) => { const key = String(label); const text = displayJson(value); return <React.Fragment key={key}><div className="rp-detail-label-row"><span className="rp-detail-label">{key}</span>{key !== 'Waktu' && value != null && <button type="button" className="rp-detail-copy" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopiedField(key); } catch { setCopiedField(null); } }}>{copiedField === key ? 'Tersalin' : 'Salin'}</button>}</div><pre>{text}</pre></React.Fragment>; })}</div>}</Dialog>
+    {dialog}
   </>;
   return topbar ? <div className="rp-page">{body}</div> : body;
 }

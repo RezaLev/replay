@@ -60,7 +60,7 @@ test('batch: rekaman dikelompokkan per pemanggilan tes di tab Batch folder', asy
 
   await test.step('Klik skenario yang gagal → Player membuka run itu', async () => {
     await scenarios.nth(1).click();
-    await expect(page).toHaveURL(new RegExp(`/recordings/${a2.projectId}/${a2.runId}$`));
+    await expect(page).toHaveURL(new RegExp(`/recordings/${a2.projectId}/${a2.runId}\\?daftar=batch$`));
     await expect(page.getByRole('heading', { level: 1, name: 'Password salah' })).toBeVisible();
   });
 });

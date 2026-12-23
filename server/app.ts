@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
-import { Readable } from 'node:stream';
+import { Readable, pipeline } from 'node:stream';
 import appWorker from '../workers/app.ts';
 import shareWorker, { SHARE_ROUTE_RE } from '../workers/share.ts';
 import type { Fetcher, WorkerEnv } from '../workers/env.d.ts';
@@ -213,10 +213,9 @@ export async function writeWebResponse(res: ServerResponse, webRes: Response): P
   }
 
   const nodeStream = Readable.fromWeb(webRes.body as unknown as import('node:stream/web').ReadableStream);
-  nodeStream.on('error', () => {
-    if (!res.destroyed) res.destroy();
-  });
-  nodeStream.pipe(res);
+  // pipeline (not pipe): when the client goes away mid-body (aborted video range requests, closed tabs) the source
+  // is destroyed too, which cancels the upstream S3 GET and frees its socket instead of leaking it until the pool runs dry.
+  pipeline(nodeStream, res, () => {});
 }
 
 export function createNodeHttpListener(handler: (request: Request) => Promise<Response>, publicUrl?: string) {
