@@ -124,7 +124,7 @@ GUIDE_MAX_IMAGE = 512 * 1024
 GUIDE_LAG={'click':8,'dblclick':8,'hover':8,'check':8,'uncheck':8,'select':8,'fill':60,'press':60}
 GUIDE_METHODS = {
     ('Frame','click'):'click', ('Frame','dblclick'):'dblclick', ('Frame','fill'):'fill', ('Frame','selectOption'):'select',
-    ('Frame','check'):'check', ('Frame','uncheck'):'uncheck', ('Frame','press'):'press', ('Frame','hover'):'hover',
+    ('Frame','type'):'fill', ('Frame','check'):'check', ('Frame','uncheck'):'uncheck', ('Frame','press'):'press', ('Frame','hover'):'hover',
     ('Frame','setInputFiles'):'upload', ('Frame','goto'):'goto', ('Keyboard','press'):'press',
     # other navigations are stored as 'goto' (the shared guide contract has no separate action for them)
     ('Page','reload'):'goto', ('Page','goBack'):'goto', ('Page','goForward'):'goto',
@@ -275,16 +275,16 @@ def secret_values(z, nodes=None):
     nodes=_call_tree(z) if nodes is None else nodes
     out=set(); _NODE_CACHE.clear()
     for n in nodes.values():
-        v=(n['params'] or {}).get('value')
-        if n['method']=='pw:api' and isinstance(v,str) and (n['title'] or '').lower().startswith('fill') and describe_locator(n['params'].get('locator',''))[1]:
+        v=(n['params'] or {}).get('value',(n['params'] or {}).get('text'))
+        if n['method']=='pw:api' and isinstance(v,str) and (n['title'] or '').lower().startswith(('fill','type','press sequentially')) and describe_locator(n['params'].get('locator',''))[1]:
             out.add(v)
     for name in (x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
         fills={}; per_frame={}; _NODE_CACHE.clear()
         for line in z.read(name).splitlines():
             try:j=json.loads(line)
             except ValueError:continue
-            if j.get('type')=='before' and j.get('method')=='fill' and isinstance((j.get('params') or {}).get('value'),str):
-                prm=j['params']; fills[j.get('callId')]=prm['value']
+            if j.get('type')=='before' and j.get('method') in ('fill','type') and isinstance((j.get('params') or {}).get('value',(j.get('params') or {}).get('text')),str):
+                prm=j['params']; fills[j.get('callId')]=prm.get('value',prm.get('text'))
                 if SECRET_EL.search(str(prm.get('selector') or '')): out.add(prm['value'])
             elif j.get('type')=='frame-snapshot':
                 sn=j.get('snapshot') or {}
@@ -333,6 +333,7 @@ def _guide_text(action, title, params, locator, entry, target=(None,None)):
     el=el.replace('**','')
     if action=='goto': return f"Buka halaman {short_url(ep.get('url') or p.get('url') or '')}".strip()
     if action=='fill': return f"Isi {el} dengan '{MASK if secret else (p.get('value') if p.get('value') is not None else ep.get('value',''))}'"
+    if action=='fill' and entry.get('method')=='type': return f"Ketik '{MASK if secret else (p.get('text') if p.get('text') is not None else ep.get('text',''))}' di {el}"
     if action=='press': return f"Tekan tombol '{ep.get('key') or p.get('key') or ''}'"
     if action=='select':
         o=(ep.get('options') or [{}])[0]; v=(o.get('label') or o.get('value') or '') if isinstance(o,dict) else ''

@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises';
-import { expect, request, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
 
-export { expect, test } from '@playwright/test';
+export { expect, test };
 
 export const BASE_URL = `http://127.0.0.1:${process.env.E2E_PORT || 3100}`;
 export const MAILPIT_URL = process.env.E2E_MAILPIT_URL || 'http://127.0.0.1:8025';
@@ -11,17 +11,35 @@ export const ADMIN = { email: 'admin@e2e.test', password: 'e2e-Admin-pass-123' }
 
 /** Login lewat halaman /login (UI asli). */
 export async function login(page: Page, email: string = ADMIN.email, password: string = ADMIN.password): Promise<void> {
-  await page.goto('/login');
-  await page.locator('#auth-email').fill(email);
-  await page.locator('#auth-password').fill(password);
-  await page.locator('#auth-password').press('Enter');
+  // Login dibatasi 10/menit per IP; suite penuh bisa melewatinya. Saat ditolak (429), tunggu jendela berikutnya.
+  for (let attempt = 0; ; attempt++) {
+    await page.goto('/login');
+    await page.locator('#auth-email').fill(email);
+    await page.locator('#auth-password').fill(password);
+    const res = page.waitForResponse((r) => r.url().endsWith('/api/auth/login') && r.request().method() === 'POST');
+    await page.locator('#auth-password').press('Enter');
+    if ((await res).status() !== 429 || attempt >= 2) break;
+    await waitRateWindow();
+  }
   await page.waitForURL((url) => !url.pathname.startsWith('/login'));
+}
+
+const RATE_WINDOW_MS = 61_000;
+
+/** Tunggu jendela rate limit; perpanjang batas waktu tes supaya jeda ini tidak membuatnya gagal. */
+async function waitRateWindow(): Promise<void> {
+  try { const info = test.info(); info.setTimeout(info.timeout + RATE_WINDOW_MS); } catch { /* di luar tes */ }
+  await new Promise((r) => setTimeout(r, RATE_WINDOW_MS));
 }
 
 /** APIRequestContext dengan cookie sesi user (POST /api/auth/login). Panggil dispose() setelah selesai. */
 export async function apiSession(email: string = ADMIN.email, password: string = ADMIN.password): Promise<APIRequestContext> {
   const ctx = await request.newContext({ baseURL: BASE_URL });
-  const res = await ctx.post('/api/auth/login', { data: { email, password } });
+  let res = await ctx.post('/api/auth/login', { data: { email, password } });
+  for (let attempt = 0; res.status() === 429 && attempt < 2; attempt++) {
+    await waitRateWindow();
+    res = await ctx.post('/api/auth/login', { data: { email, password } });
+  }
   if (!res.ok()) throw new Error(`Login API gagal (${res.status()}): ${await res.text()}`);
   return ctx;
 }
@@ -94,6 +112,8 @@ export interface UploadRecordingInput {
    * `guideImages` di upload/init, di-PUT ke `guideUploadUrls[nama]`, lalu commit hanya mengirim steps.
    */
   guide?: { steps: Record<string, unknown>[]; images: Record<string, Uint8Array> };
+  /** Skema (tab Skema): langkah/ekspektasi/bukti, dikirim apa adanya di upload/commit seperti collect.py. */
+  skema?: { langkah: string[]; ekspektasi: string[]; bukti?: string | null };
   /** Default: API key admin (dibuat sekali per worker). */
   apiKey?: string;
   as?: { email: string; password: string };
@@ -175,6 +195,7 @@ export async function uploadRecording(input: UploadRecordingInput): Promise<Uplo
         videoStart: input.videoPath ? startedAt : null,
         approximate: false,
         ...(input.guide ? { guide: { v: 1, steps: input.guide.steps } } : {}),
+        ...(input.skema ? { skema: input.skema } : {}),
       },
     });
     const commit = await commitRes.json();

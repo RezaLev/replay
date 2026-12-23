@@ -259,6 +259,12 @@ def localize_action(title, params):
             m = re.match(r'fill\s+"(.*)"$', t, re.I)
             val = m.group(1) if m else ''
         return f"Isi {el} dengan '{MASK if secret else val}'"
+    if low.startswith('type') or low.startswith('press sequentially'):
+        val = params.get('text')
+        if val is None:
+            m = re.match(r'(?:type|press sequentially)\s+"(.*)"$', t, re.I)
+            val = m.group(1) if m else ''
+        return f"Ketik '{MASK if secret else val}' di {el}"
     if low.startswith('press'):
         m = re.match(r'press\s+"(.*)"$', t, re.I)
         return f"Tekan tombol '{params.get('key') or (m.group(1) if m else '')}'"
