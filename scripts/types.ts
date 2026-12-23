@@ -49,6 +49,10 @@ export interface ProjectMeta {
   id: string;
   name: string;
   path: string;
+  publicVisibility?: 'public' | 'private';
+  publicExpiresAt?: string | null;
+  publicLink?: string;
+  sharedWithCount?: number;
 }
 
 export interface ProjectWithRuns extends ProjectMeta {

@@ -23,6 +23,7 @@ import {
 import { exportReport, isFormat } from './shared/report/format.ts';
 import { guideImageType } from './shared/guide.ts';
 import { handleMcp } from './scripts/mcp.ts';
+import { handlePublicFolder, setProjectPrivate, setProjectPublic } from './scripts/public-folder.ts';
 import { errStatus, type ApiScope, type AuthCredential } from './scripts/types.ts';
 
 interface ProjectActionBody {
@@ -31,6 +32,7 @@ interface ProjectActionBody {
   path?: string;
   projectId?: string;
   destinationId?: string;
+  expiresIn?: string;
 }
 
 async function manage(req: IncomingMessage, res: ServerResponse, cred: AuthCredential): Promise<void> {
@@ -245,7 +247,6 @@ async function manageProjects(req: IncomingMessage, res: ServerResponse, cred: A
   if (req.method !== 'POST') return replyJson(res, 405, { error: 'Metode tidak didukung.' });
   if (!originOk(req)) return replyJson(res, 403, { error: 'Asal permintaan tidak diizinkan.' });
   if (!req.headers['content-type']?.startsWith('application/json')) return replyJson(res, 415, { error: 'Format permintaan tidak didukung.' });
-  if (cred.via === 'key' && !cred.scopes.includes('write')) return replyJson(res, 403, { error: 'API key tidak memiliki scope yang diperlukan.' });
   const raw = await readBody(req);
   if (raw === null) return replyJson(res, 413, { error: 'Permintaan terlalu besar.' });
   let body: ProjectActionBody;
@@ -255,6 +256,10 @@ async function manageProjects(req: IncomingMessage, res: ServerResponse, cred: A
     return replyJson(res, 400, { error: 'Permintaan tidak valid.' });
   }
   try {
+    const sharing = body.action === 'share-public' || body.action === 'share-private';
+    if (cred.via === 'key' && !cred.scopes.includes(sharing ? 'share' : 'write')) return replyJson(res, 403, { error: 'API key tidak memiliki scope yang diperlukan.' });
+    if (body.action === 'share-public') return replyJson(res, 200, await setProjectPublic(body.projectId, body.expiresIn, requestBaseUrl(req)));
+    if (body.action === 'share-private') return replyJson(res, 200, await setProjectPrivate(body.projectId));
     if (body.action === 'create') return replyJson(res, 200, { ok: true, project: await createProject(body.name, body.path) });
     if (body.action === 'rename') return replyJson(res, 200, { ok: true, project: await renameProject(body.projectId, body.name) });
     if (body.action === 'delete') return replyJson(res, 200, await deleteProject(body.projectId, body.destinationId));
@@ -275,6 +280,17 @@ function replayApi() {
     configureServer(server: ViteDevServer) {
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url || '/', 'http://localhost');
+        const publicHandled = await handlePublicFolder(req, res, url);
+        if (publicHandled) return;
+        if (url.pathname.startsWith('/p/') && /^\/p\/[A-Za-z0-9_-]{43}(?:\/[A-Za-z0-9_-]+)*\/?$/.test(url.pathname)) {
+          req.url = '/public.html';
+          return next();
+        }
+        if (url.pathname === '/api/replay/shares') {
+          // multi-user sharing needs the database-backed server; local mode has a single user
+          if (req.method === 'GET') return replyJson(res, 200, { items: [] });
+          return replyJson(res, 400, { error: 'Berbagi ke pengguna belum tersedia pada mode lokal.' });
+        }
         const handled = await authApi(req, res, url);
         if (handled !== null) return;
         if (url.pathname.startsWith('/api/auth/')) return replyJson(res, 404, { error: 'Endpoint tidak ditemukan.' });
@@ -423,6 +439,7 @@ export default defineConfig({
       input: {
         main: path.join(dir, 'index.html'),
         share: path.join(dir, 'share.html'),
+        public: path.join(dir, 'public.html'),
         login: path.join(dir, 'login.html'),
       },
     },
