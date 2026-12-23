@@ -105,8 +105,8 @@ def scenario(z):
         elif j.get('method')=='expect':
             m=re.match(r'Expect\s+"(.*)"$',j.get('title') or '')
             if m:
-                matcher=m.group(1); arg=matcher_arg(_source_line(j.get('stack')),matcher)
-                items.append(('e',scrub(localize_expect(matcher,params,arg)),when))
+                matcher=m.group(1); src=_source_line(j.get('stack')); arg=matcher_arg(src,matcher)
+                items.append(('e',scrub(localize_expect(matcher,params,arg,src)),when))
     actions=[{'langkah':t.replace('**',''),'waktu':w,'perkiraan':True} for k,t,w in items if k=='a']
     return {
         'steps': titles or actions,
