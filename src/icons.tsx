@@ -58,7 +58,8 @@ export type IconName =
   | 'list-checks'
   | 'clapperboard'
   | 'user'
-  | 'calendar';
+  | 'calendar'
+  | 'history';
 
 /**
  * Icons live in public/icons/<name>.svg (single source). Rendered as a CSS mask so they

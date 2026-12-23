@@ -18,6 +18,7 @@ import {
   removeUserShare,
   renameProject,
   reportData,
+  runHistory,
   runJsonKey,
   storageStats,
   videoObjectKey,
@@ -220,6 +221,19 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
       });
     } catch (e) {
       return jsonResponse({ error: e instanceof Error ? e.message : 'Laporan tidak dapat dibuat.' }, errStatus(e) || 400);
+    }
+  }
+
+  if (pathname === '/api/replay/history') {
+    if (request.method !== 'GET') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
+    const auth = await requireAuth(request, env.DB, 'read');
+    if ('response' in auth) return auth.response;
+    try {
+      return jsonResponse(
+        await runHistory(env.DB, url.searchParams.get('projectId') || '', url.searchParams.get('runId') || '', actorOf(auth.cred.user)),
+      );
+    } catch (e) {
+      return jsonResponse({ error: e instanceof Error ? e.message : 'Riwayat tidak dapat dimuat.' }, errStatus(e) || 400);
     }
   }
 

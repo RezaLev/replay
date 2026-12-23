@@ -100,6 +100,7 @@ CREATE TABLE IF NOT EXISTS runs (
 );
 CREATE INDEX IF NOT EXISTS idx_runs_started ON runs(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_runs_status ON runs(status);
+CREATE INDEX IF NOT EXISTS idx_runs_history ON runs(project_id, title, started_at);
 
 -- Readable scenario steps (Langkah / Ekspektasi / Bukti), one row per run.
 CREATE TABLE IF NOT EXISTS scenarios (

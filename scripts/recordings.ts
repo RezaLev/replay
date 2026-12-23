@@ -8,6 +8,7 @@ import { buildReport, cleanSkema } from '../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../shared/report/types.ts';
 import { cleanGuide, decodeGuideImages, validGuideNote, withGuideNote, type GuideUpload } from '../shared/guide.ts';
 import { normalizeRunStatus } from '../shared/status.ts';
+import { buildRunHistory, type RunHistory } from '../shared/history.ts';
 import { errCode, httpError, type ProjectMeta, type ProjectWithRuns, type RunRecord, type RunSummary } from './types.ts';
 
 export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'recordings');
@@ -778,4 +779,13 @@ export async function reportData(projectId: string): Promise<ReportData> {
     });
   }
   return buildReport(projectId, project.name, inputs);
+}
+
+/** Dev-mode twin of runHistory() in workers/lib/storage.ts (single user: the whole folder is readable). */
+export async function runHistory(projectId: string, runId: string): Promise<RunHistory> {
+  if (!validIds(projectId, runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
+  const project = (await library()).find((p) => p.id === projectId);
+  const current = project?.runs.find((r) => r.id === runId) || project?.trash.find((r) => r.id === runId);
+  if (!project || !current) throw httpError(404, 'Rekaman atau folder tidak ditemukan.');
+  return buildRunHistory(projectId, runId, current.title, project.runs.filter((r) => r.title === current.title));
 }

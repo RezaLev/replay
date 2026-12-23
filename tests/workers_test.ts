@@ -932,3 +932,94 @@ test('Resend mailer posts to the Resend API and surfaces failures', async () => 
   assert.ok(withMailerFromEnv(env).MAILER);
   assert.equal(withMailerFromEnv({ ...env, RESEND_API_KEY: undefined }).MAILER, undefined);
 });
+
+test('run history (Riwayat pengujian): same title in one folder, newest first, access-checked', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const now = new Date().toISOString();
+    const session = (userId: string, email: string, role = 'user') => {
+      sqlite
+        .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', ?, 'active', ?)")
+        .run(userId, email, role, now);
+      const token = `tok-${userId}`;
+      sqlite
+        .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+        .run(createHash('sha256').update(token).digest('hex'), userId, Date.now() + 3600_000);
+      return `replay_session=${token}`;
+    };
+    const owner = session('u-owner', 'owner@example.com');
+    const folderGuest = session('u-folder', 'folder@example.com');
+    const recGuest = session('u-rec', 'rec@example.com');
+    const stranger = session('u-none', 'none@example.com');
+    const admin = session('u-admin', 'admin@example.com', 'admin');
+
+    const P1 = 'a'.repeat(16);
+    const P2 = 'b'.repeat(16);
+    for (const p of [P1, P2]) {
+      sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, ?, '', 'u-owner', ?)").run(p, `Folder ${p[0]}`, now);
+    }
+    const rid = (n: number) => String(n).padStart(20, '0');
+    const addRun = (p: string, id: string, title: string, status: string, startedAt: string | null, deleted = false) =>
+      sqlite
+        .prepare('INSERT INTO runs (project_id, id, title, status, started_at, duration, deleted_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
+        .run(p, id, title, status, startedAt, 4200, deleted ? now : null, startedAt || now);
+    const T = 'login.spec.ts › Login berhasil';
+    addRun(P1, rid(1), T, 'passed', '2026-12-20T01:00:00.000Z');
+    addRun(P1, rid(2), T, 'failed', '2026-12-21T01:00:00.000Z');
+    addRun(P1, rid(3), T, 'passed', '2026-12-22T01:00:00.000Z');
+    addRun(P1, rid(4), T, 'passed', '2026-12-23T01:00:00.000Z', true); // deleted
+    addRun(P1, rid(5), 'Skenario lain', 'failed', '2026-12-23T02:00:00.000Z');
+    addRun(P2, rid(6), T, 'failed', '2026-12-23T03:00:00.000Z'); // same title, other folder
+    sqlite
+      .prepare("INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES ('s1', 'folder', ?, '', 'u-folder', 'u-owner', ?)")
+      .run(P1, now);
+    sqlite
+      .prepare("INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES ('s2', 'recording', ?, ?, 'u-rec', 'u-owner', ?)")
+      .run(P1, rid(2), now);
+
+    const history = async (cookie: string, projectId: string, runId: string) => {
+      const res = await appWorker.fetch(
+        new Request(`https://app.example.workers.dev/api/replay/history?projectId=${projectId}&runId=${runId}`, { headers: { Cookie: cookie } }),
+        env,
+      );
+      return { status: res.status, body: (await res.json()) as Record<string, unknown> & { attempts?: { runId: string; current: boolean }[] } };
+    };
+
+    const full = await history(owner, P1, rid(2));
+    assert.equal(full.status, 200);
+    assert.deepEqual(
+      { title: full.body.title, total: full.body.total, passed: full.body.passed, failed: full.body.failed },
+      { title: T, total: 3, passed: 2, failed: 1 },
+    );
+    assert.deepEqual(full.body.attempts, [
+      { runId: rid(3), status: 'passed', startedAt: '2026-12-22T01:00:00.000Z', duration: 4200, current: false },
+      { runId: rid(2), status: 'failed', startedAt: '2026-12-21T01:00:00.000Z', duration: 4200, current: true },
+      { runId: rid(1), status: 'passed', startedAt: '2026-12-20T01:00:00.000Z', duration: 4200, current: false },
+    ]);
+
+    // Other folder: only its own attempt.
+    const other = await history(owner, P2, rid(6));
+    assert.equal(other.body.total, 1);
+    assert.deepEqual(other.body.attempts?.map((a) => a.runId), [rid(6)]);
+
+    // Folder share and admin see the whole folder history.
+    assert.equal((await history(folderGuest, P1, rid(1))).body.total, 3);
+    assert.equal((await history(admin, P1, rid(1))).body.total, 3);
+
+    // A recording-only share sees just the attempts shared with them; other runs stay hidden.
+    const rec = await history(recGuest, P1, rid(2));
+    assert.equal(rec.status, 200);
+    assert.equal(rec.body.total, 1);
+    assert.deepEqual(rec.body.attempts?.map((a) => a.runId), [rid(2)]);
+    assert.equal((await history(recGuest, P1, rid(3))).status, 403);
+
+    // No access at all, deleted current run for non-owners, bad ids, no login.
+    assert.equal((await history(stranger, P1, rid(2))).status, 403);
+    assert.equal((await history(folderGuest, P1, rid(4))).status, 404);
+    assert.equal((await history(owner, P1, 'nope')).status, 400);
+    const anon = await appWorker.fetch(new Request(`https://app.example.workers.dev/api/replay/history?projectId=${P1}&runId=${rid(2)}`), env);
+    assert.equal(anon.status, 401);
+  } finally {
+    sqlite.close();
+  }
+});

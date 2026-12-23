@@ -4,6 +4,7 @@ import { buildReport, cleanSkema } from '../../shared/report/build.ts';
 import type { ReportData, SkemaInput } from '../../shared/report/types.ts';
 import { cleanGuide, decodeGuideImages, guideImageType, validGuideNote, withGuideNote, type GuideData, type GuideUpload } from '../../shared/guide.ts';
 import { normalizeRunStatus } from '../../shared/status.ts';
+import { HISTORY_LIMIT, toAttempt, type RunHistory } from '../../shared/history.ts';
 import {
   httpError,
   randomHex,
@@ -1339,6 +1340,63 @@ export async function reportData(db: D1Database, projectId: string, actor: Acces
     };
   });
   return buildReport(project.id, project.name, inputs);
+}
+
+/**
+ * Every attempt of the run's scenario (same title, same folder), newest first; deleted runs excluded.
+ * Access: the caller must be able to read the run itself. Owners, admins and folder shares see all
+ * attempts in the folder; a user who only has recording shares sees only the attempts that were
+ * shared with them individually (never the existence of the others).
+ */
+export async function runHistory(db: D1Database, projectId: string, runId: string, actor: AccessActor): Promise<RunHistory> {
+  const { access } = await assertRunReadAccess(db, projectId, runId, actor);
+  const row = await db
+    .prepare('SELECT title, deleted_at FROM runs WHERE project_id = ? AND id = ?')
+    .bind(projectId, runId)
+    .first<{ title: string; deleted_at: string | null }>();
+  if (!row || (row.deleted_at && access !== 'owner')) throw httpError(404, 'Rekaman atau folder tidak ditemukan.');
+
+  const fullRead =
+    access !== 'shared' ||
+    Boolean(
+      await db
+        .prepare("SELECT id FROM user_shares WHERE resource_type = 'folder' AND project_id = ? AND shared_with_user_id = ?")
+        .bind(projectId, actor.userId)
+        .first<{ id: string }>(),
+    );
+  const where = `r.project_id = ? AND r.title = ? AND r.deleted_at IS NULL
+    AND (? = 1 OR EXISTS (
+      SELECT 1 FROM user_shares us
+      WHERE us.resource_type = 'recording' AND us.project_id = r.project_id AND us.run_scope = r.id AND us.shared_with_user_id = ?))`;
+  const params = [projectId, row.title, fullRead ? 1 : 0, actor.userId];
+  const [counts, list] = await Promise.all([
+    db
+      .prepare(
+        `SELECT COUNT(*) AS total,
+                SUM(CASE WHEN r.status = 'passed' THEN 1 ELSE 0 END) AS passed,
+                SUM(CASE WHEN r.status = 'failed' THEN 1 ELSE 0 END) AS failed
+         FROM runs r WHERE ${where}`,
+      )
+      .bind(...params)
+      .first<{ total: number | string; passed: number | string | null; failed: number | string | null }>(),
+    db
+      .prepare(
+        `SELECT r.id, r.status, r.started_at, r.duration FROM runs r WHERE ${where}
+         ORDER BY CASE WHEN r.started_at IS NULL THEN 1 ELSE 0 END, r.started_at DESC, r.created_at DESC
+         LIMIT ${HISTORY_LIMIT}`,
+      )
+      .bind(...params)
+      .all<{ id: string; status: string; started_at: string | null; duration: number | null }>(),
+  ]);
+  return {
+    projectId,
+    runId,
+    title: row.title,
+    total: Number(counts?.total || 0),
+    passed: Number(counts?.passed || 0),
+    failed: Number(counts?.failed || 0),
+    attempts: list.results.map((r) => toAttempt({ id: r.id, status: r.status, startedAt: r.started_at, duration: r.duration }, runId)),
+  };
 }
 
 export async function listResourceShares(

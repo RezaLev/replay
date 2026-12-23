@@ -14,7 +14,7 @@ import { PageTitle } from './TopBar.tsx';
 import { pref } from './pref.ts';
 import UiDialog from './UiDialog.tsx';
 import { LIBRARY_SEARCH_ID } from './librarySearch.ts';
-import { formatTime, playerHeading, splitTitle } from './utils.tsx';
+import { formatTime, playerHeading, splitTitle, StatusBadge } from './utils.tsx';
 import type { LibraryTab } from './routes.ts';
 import type { Project, RunSummary } from './types';
 
@@ -45,13 +45,6 @@ const relDate = (value?: string) => {
   if (days < 7) return `${days} hari lalu`;
   return date(value);
 };
-
-function StatusBadge({ status }: { status: string }) {
-  if (status === 'passed') return <span className="ui-badge ui-badge-ok">Lulus</span>;
-  if (status === 'failed') return <span className="ui-badge ui-badge-bad">Gagal</span>;
-  if (status === 'skipped') return <span className="ui-badge ui-badge-muted">Dilewati</span>;
-  return <span className="ui-badge ui-badge-muted">Tidak diketahui</span>;
-}
 
 interface RecordingRowProps {
   run: RunSummary;

@@ -17,6 +17,7 @@ import {
   writeUploadedVideo,
   commitUpload,
   reportData,
+  runHistory,
   type ManageRunInput,
   type InitUploadInput,
 } from './scripts/recordings.ts';
@@ -307,6 +308,16 @@ function replayApi() {
             res.end(Buffer.from(file.body));
           } catch (e) {
             replyJson(res, errStatus(e) || 400, { error: e instanceof Error ? e.message : 'Laporan tidak dapat dibuat.' });
+          }
+          return;
+        }
+        if (url.pathname === '/api/replay/history') {
+          const cred = await requireAuth(req, res, 'read');
+          if (!cred) return;
+          try {
+            replyJson(res, 200, await runHistory(url.searchParams.get('projectId') || '', url.searchParams.get('runId') || ''));
+          } catch (e) {
+            replyJson(res, errStatus(e) || 400, { error: e instanceof Error ? e.message : 'Riwayat tidak dapat dimuat.' });
           }
           return;
         }
