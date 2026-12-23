@@ -231,6 +231,9 @@ select.ui-input { appearance: auto; }
 .lib-card-play { position: relative; display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: var(--background); color: var(--foreground); box-shadow: var(--shadow-sm); opacity: .9; }
 .lib-card-thumb video + .lib-card-play { opacity: 0; transition: opacity var(--t); }
 .lib-card:hover .lib-card-thumb video + .lib-card-play { opacity: 1; }
+.lib-card-thumb.is-previewing .lib-card-play { opacity: 0 !important; }
+.lib-card-progress { position: absolute; left: 0; right: 0; bottom: 0; height: 3px; background: rgb(255 255 255 / .35); pointer-events: none; }
+.lib-card-progress i { position: absolute; inset: 0; background: var(--primary); transform-origin: left; }
 .lib-card.is-deleted .lib-card-play { display: none; }
 .lib-card-dur { position: absolute; right: 10px; bottom: 10px; padding: 3px 8px; border-radius: 999px; background: rgb(24 16 48 / .72); color: #fff; font: 500 12px var(--mono); font-variant-numeric: tabular-nums; backdrop-filter: blur(4px); }
 .lib-card-menu { position: absolute; top: 10px; right: 10px; z-index: 2; opacity: 0; transition: opacity var(--t); }

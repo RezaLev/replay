@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import './styles/library.css';
 import { Icon, type IconName } from './icons.tsx';
 import { pref } from './pref.ts';
@@ -93,20 +93,73 @@ function RecordingRow({ run, project, showOwner, onOpen, menuOpen, menu }: Recor
   );
 }
 
+const HOVER_DELAY_MS = 600;
+const canHoverPreview = () =>
+  typeof matchMedia === 'function' && matchMedia('(hover: hover) and (pointer: fine)').matches && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+/**
+ * Card thumbnail that plays the recording muted after the pointer rests on the card for a moment (like YouTube):
+ * progress bar at the bottom, remaining time in the duration badge; leaving the card stops it and shows the still again.
+ * Off for touch screens and reduced motion.
+ */
+function CardThumb({ run, hovered }: { run: RunSummary; hovered: boolean }) {
+  const ref = useRef<HTMLVideoElement>(null);
+  const timer = useRef<number | undefined>(undefined);
+  const [playing, setPlaying] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [left, setLeft] = useState<number | null>(null);
+  const hasVideo = Boolean(run.video && !run.deleted);
+
+  const stop = () => {
+    window.clearTimeout(timer.current);
+    const el = ref.current;
+    if (el) { el.pause(); try { el.currentTime = 0.5; } catch { /* not seekable yet */ } }
+    setPlaying(false); setProgress(0); setLeft(null);
+  };
+  const start = () => {
+    if (!hasVideo || !canHoverPreview()) return;
+    window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => {
+      const el = ref.current;
+      if (!el) return;
+      el.muted = true;
+      try { el.currentTime = 0; } catch { /* not seekable yet */ }
+      el.play()?.then(() => setPlaying(true), () => setPlaying(false));
+    }, HOVER_DELAY_MS);
+  };
+  useEffect(() => { if (hovered) start(); else stop(); }, [hovered]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  const onTime = () => {
+    const el = ref.current;
+    if (!el || !playing || !Number.isFinite(el.duration) || el.duration <= 0) return;
+    setProgress(Math.min(1, el.currentTime / el.duration));
+    setLeft(Math.max(0, Math.ceil(el.duration - el.currentTime)));
+  };
+
+  return (
+    <div className={`lib-card-thumb${playing ? ' is-previewing' : ''}`} data-testid="card-thumb">
+      {hasVideo
+        ? <video ref={ref} src={`${run.video}#t=0.5`} muted loop preload="metadata" playsInline aria-hidden="true" onTimeUpdate={onTime} />
+        : null}
+      <span className="lib-card-play" aria-hidden="true"><Icon name="play" size={18} /></span>
+      {hasDuration(run.duration) && (
+        <span className="lib-card-dur" title={longLength(run.duration)}>{playing && left !== null ? formatTime(left) : shortLength(run.duration)}</span>
+      )}
+      {playing && <span className="lib-card-progress" aria-hidden="true"><i style={{ transform: `scaleX(${progress})` }} /></span>}
+    </div>
+  );
+}
+
 function RecordingCard({ run, project, onOpen, menuOpen, menu }: RecordingRowProps) {
   const heading = playerHeading(run.title, project.name);
   const { name, context } = splitTitle(heading.title);
   const suite = context.join(' › ');
   const owner = run.ownerEmail || '';
+  const [hovered, setHovered] = useState(false);
   return (
-    <article className={`lib-card${menuOpen ? ' menu-open' : ''}${run.deleted ? ' is-deleted' : ''}`}>
-      <div className="lib-card-thumb">
-        {run.video && !run.deleted
-          ? <video src={`${run.video}#t=0.5`} muted preload="metadata" playsInline aria-hidden="true" />
-          : null}
-        <span className="lib-card-play" aria-hidden="true"><Icon name="play" size={18} /></span>
-        {hasDuration(run.duration) && <span className="lib-card-dur" title={longLength(run.duration)}>{shortLength(run.duration)}</span>}
-      </div>
+    <article className={`lib-card${menuOpen ? ' menu-open' : ''}${run.deleted ? ' is-deleted' : ''}`} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
+      <CardThumb run={run} hovered={hovered && !menuOpen} />
       {menu && <div className="lib-card-menu">{menu}</div>}
       <div className="lib-card-body">
         <button type="button" className="lib-open lib-card-open" disabled={run.deleted} tabIndex={run.deleted ? -1 : undefined} aria-label={`Buka rekaman ${run.title}`} onClick={() => { if (!run.deleted) onOpen(project, run); }}>
