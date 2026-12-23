@@ -25,6 +25,7 @@ import {
   httpError,
   randomHex,
   randomToken,
+  redactForShare,
   scrubUploaded,
   sha256Hex,
   type ProjectMeta,
@@ -338,7 +339,47 @@ export async function assertRunReadAccess(
   throw httpError(403, 'Anda tidak memiliki akses ke rekaman ini.');
 }
 
-export async function library(db: D1Database, actor: AccessActor): Promise<ProjectWithRuns[]> {
+/** Adds publicVisibility / sharedWithCount to the folders the actor owns (never exposes tokens). */
+async function withShareStatus(db: D1Database, projects: ProjectWithRuns[], shareBase = ''): Promise<ProjectWithRuns[]> {
+  const owned = projects.filter((p) => p.access === 'owner');
+  if (!owned.length) return projects;
+  const ownerId = owned[0].ownerUserId; // every 'owner' project belongs to the actor; joining on owner avoids long IN lists (D1 caps bound variables)
+  const [links, counts] = await Promise.all([
+    db
+      .prepare(
+        `SELECT l.project_id, l.expires_at, l.token FROM project_public_links l
+         JOIN projects p ON p.id = l.project_id WHERE p.owner_user_id = ?`,
+      )
+      .bind(ownerId ?? null)
+      .all<{ project_id: string; expires_at: string | null; token: string }>(),
+    db
+      .prepare(
+        `SELECT us.project_id, COUNT(DISTINCT us.shared_with_user_id) AS n FROM user_shares us
+         JOIN projects p ON p.id = us.project_id WHERE p.owner_user_id = ? GROUP BY us.project_id`,
+      )
+      .bind(ownerId ?? null)
+      .all<{ project_id: string; n: number }>(),
+  ]);
+  const link = new Map(links.results.map((r) => [r.project_id, r.expires_at]));
+  const tokens = new Map(links.results.map((r) => [r.project_id, r.token]));
+  const base = shareBase.trim().replace(/\/+$/, '');
+  const count = new Map(counts.results.map((r) => [r.project_id, Number(r.n)]));
+  for (const p of owned) {
+    const exp = link.get(p.id);
+    const live = link.has(p.id) && (!exp || Date.parse(exp) > Date.now());
+    p.publicVisibility = live ? 'public' : 'private';
+    p.publicExpiresAt = live ? exp ?? null : null;
+    if (live && /^https?:\/\/.+/.test(base)) p.publicLink = `${base}/p/${tokens.get(p.id)}`;
+    p.sharedWithCount = count.get(p.id) || 0;
+  }
+  return projects;
+}
+
+export async function library(db: D1Database, actor: AccessActor, shareBase = ''): Promise<ProjectWithRuns[]> {
+  return withShareStatus(db, await libraryRaw(db, actor), shareBase);
+}
+
+async function libraryRaw(db: D1Database, actor: AccessActor): Promise<ProjectWithRuns[]> {
   if (actor.role === 'admin') {
     const [projectsRes, runsRes] = await Promise.all([
       db
@@ -697,9 +738,42 @@ export async function deleteProject(
   await db.batch([
     db.prepare('DELETE FROM user_shares WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM shares WHERE project_id = ?').bind(projectId),
+    db.prepare('DELETE FROM project_public_links WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM runs WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM projects WHERE id = ?').bind(projectId),
   ]);
+  return { ok: true };
+}
+
+/** Folder-level public link: at most one per folder (project_id is the primary key). Returns the raw URL once. */
+export async function shareProjectPublic(
+  env: WorkerEnv,
+  projectId: unknown,
+  expiresIn: unknown,
+  actor: AccessActor,
+): Promise<{ ok: true; link: string; expiresAt: string | null }> {
+  if (typeof projectId !== 'string') throw httpError(400, 'Identitas folder tidak valid.');
+  await assertProjectWriteAccess(env.DB, projectId, actor);
+  const periodKey = typeof expiresIn === 'string' && expiresIn ? expiresIn : '7d';
+  if (!Object.hasOwn(PERIODS, periodKey)) throw httpError(400, 'Masa berlaku tidak valid.');
+  const base = (env.SHARE_PUBLIC_URL || '').trim().replace(/\/+$/, '');
+  if (!/^https?:\/\/.+/.test(base)) throw httpError(503, 'SHARE_PUBLIC_URL belum dikonfigurasi pada Worker.');
+  const rawToken = randomToken(32);
+  const ttl = PERIODS[periodKey];
+  const expiresAt = ttl === null ? null : new Date(Date.now() + ttl).toISOString();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM project_public_links WHERE project_id = ?').bind(projectId),
+    env.DB
+      .prepare('INSERT INTO project_public_links (project_id, token_hash, token, expires_at, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)')
+      .bind(projectId, await sha256Hex(rawToken), rawToken, expiresAt, actor.userId, new Date().toISOString()),
+  ]);
+  return { ok: true, link: `${base}/p/${rawToken}`, expiresAt };
+}
+
+export async function shareProjectPrivate(db: D1Database, projectId: unknown, actor: AccessActor): Promise<{ ok: true }> {
+  if (typeof projectId !== 'string') throw httpError(400, 'Identitas folder tidak valid.');
+  await assertProjectWriteAccess(db, projectId, actor);
+  await db.prepare('DELETE FROM project_public_links WHERE project_id = ?').bind(projectId).run();
   return { ok: true };
 }
 
@@ -1637,7 +1711,103 @@ export async function lookupPublicShare(
   };
 }
 
-export async function reportData(db: D1Database, projectId: string, actor: AccessActor): Promise<ReportData> {
+type PublicRun = { projectId: string; runId: string; projectName: string; record: RunRecord; videoKey: string | null };
+
+/** Folder public link -> project, or null when the token is unknown / expired. */
+export async function lookupPublicProject(db: D1Database, token: string): Promise<{ projectId: string; projectName: string } | null> {
+  if (!TOKEN_RE.test(token)) return null;
+  const row = await db
+    .prepare(
+      `SELECT l.project_id, l.expires_at, p.name AS project_name
+       FROM project_public_links l JOIN projects p ON p.id = l.project_id
+       WHERE l.token_hash = ?`,
+    )
+    .bind(await sha256Hex(token))
+    .first<{ project_id: string; expires_at: string | null; project_name: string }>();
+  if (!row) return null;
+  if (row.expires_at) {
+    const exp = Date.parse(row.expires_at);
+    if (!Number.isFinite(exp) || exp <= Date.now()) return null;
+  }
+  return { projectId: row.project_id, projectName: row.project_name || '' };
+}
+
+/** Read-only run list of a publicly shared folder (no owner info, no archived/deleted runs). */
+export async function publicProjectInfo(db: D1Database, projectId: string, projectName: string) {
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM runs WHERE project_id = ? AND deleted_at IS NULL AND archived_at IS NULL
+       ORDER BY started_at DESC, created_at DESC`,
+    )
+    .bind(projectId)
+    .all<RunRow>();
+  return {
+    name: projectName,
+    runs: results.map((r) => ({
+      id: r.id,
+      title: r.title,
+      status: r.status,
+      startedAt: r.started_at || null,
+      duration: r.duration === null || r.duration === undefined ? null : Number(r.duration),
+      hasVideo: Boolean(r.video_ext),
+      eventCount: Number(r.event_count || 0),
+      ...(r.batch_id ? { batchId: r.batch_id } : {}),
+      ...(r.batch_label ? { batchLabel: r.batch_label } : {}),
+    })),
+  };
+}
+
+/** Cheap D1-only check that a run is publicly visible (video / guide requests do not need run.json). */
+export async function publicRunMeta(
+  db: D1Database,
+  projectId: string,
+  runId: string,
+): Promise<{ videoKey: string | null; videoExt: 'webm' | 'mp4' | null } | null> {
+  if (!RUN_RE.test(runId)) return null;
+  const row = await db
+    .prepare('SELECT video_key, video_ext FROM runs WHERE project_id = ? AND id = ? AND deleted_at IS NULL AND archived_at IS NULL')
+    .bind(projectId, runId)
+    .first<{ video_key: string | null; video_ext: string | null }>();
+  if (!row) return null;
+  return { videoKey: row.video_key, videoExt: row.video_ext === 'mp4' || row.video_ext === 'webm' ? row.video_ext : null };
+}
+
+export async function lookupPublicRun(
+  db: D1Database,
+  bucket: R2Bucket,
+  projectId: string,
+  projectName: string,
+  runId: string,
+): Promise<PublicRun | null> {
+  const row = await publicRunMeta(db, projectId, runId);
+  if (!row) return null;
+  const obj = await bucket.get(runJsonKey(projectId, runId));
+  if (!obj) return null;
+  return { projectId, runId, projectName, record: (await obj.json<RunRecord>()) as RunRecord, videoKey: row.videoKey };
+}
+
+/** Redacted JSON body shown to anonymous viewers of a single run (shared by /api/shared and /api/public). */
+export async function publicRunBody(bucket: R2Bucket, found: PublicRun) {
+  const { record, projectName } = found;
+  const guide = await readGuide(bucket, found.projectId, found.runId);
+  return {
+    title: record.title,
+    projectName,
+    reportTitle: record.reportTitle,
+    status: record.status,
+    startedAt: record.startedAt,
+    events: redactForShare(record.events || []),
+    annotations: redactForShare(record.annotations || {}),
+    guideNotes: redactForShare(record.guideNotes || {}),
+    hasVideo: !!record.video,
+    videoStart: record.videoStart || null,
+    approximate: record.approximate,
+    guide: guide ? redactForShare(guide) : null,
+  };
+}
+
+/** `actor === null` = anonymous read of a publicly shared folder (caller already verified the public link). */
+export async function reportData(db: D1Database, projectId: string, actor: AccessActor | null): Promise<ReportData> {
   if (!/^[a-f0-9]{16}$/.test(projectId)) throw httpError(400, 'Proyek tidak valid.');
   const project = await db
     .prepare('SELECT id, name, owner_user_id FROM projects WHERE id = ?')
@@ -1646,6 +1816,7 @@ export async function reportData(db: D1Database, projectId: string, actor: Acces
   if (!project) throw httpError(404, 'Proyek tidak ditemukan.');
 
   const isFullRead =
+    actor === null ||
     project.owner_user_id === actor.userId ||
     actor.role === 'admin' ||
     Boolean(
@@ -1685,7 +1856,7 @@ export async function reportData(db: D1Database, projectId: string, actor: Acces
          WHERE us.resource_type = 'recording' AND us.project_id = ? AND us.shared_with_user_id = ?
            AND r.deleted_at IS NULL AND r.archived_at IS NULL`,
       )
-      .bind(projectId, actor.userId)
+      .bind(projectId, actor?.userId ?? '')
       .all());
     if (results.length === 0) {
       throw httpError(403, 'Anda tidak memiliki akses ke proyek ini.');

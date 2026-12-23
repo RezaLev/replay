@@ -36,13 +36,17 @@ export function invalidateLibrary(): void {
   libraryCache.at = 0;
 }
 
+/** Folder-level public link kept in project.json (local mode). token is stored so the owner can copy the link again. */
+export interface PublicShare { token: string; tokenHash: string; expiresAt: string | null; link: string }
+
 export async function library(): Promise<ProjectWithRuns[]> {
   if (libraryCache.data && Date.now() - libraryCache.at < 1500) return libraryCache.data;
   const projects: ProjectWithRuns[] = [];
   for (const id of await readdir(root).catch(() => [] as string[])) {
     if (!ID.test(id)) continue;
     try {
-      const project = JSON.parse(await readFile(path.join(root, id, 'project.json'), 'utf8')) as ProjectMeta;
+      const { publicShare, ...project } = JSON.parse(await readFile(path.join(root, id, 'project.json'), 'utf8')) as ProjectMeta & { publicShare?: PublicShare };
+      const live = publicShare && (!publicShare.expiresAt || Date.parse(publicShare.expiresAt) > Date.now());
       const runs: RunSummary[] = [];
       for (const run of await readdir(path.join(root, id))) {
         if (!RUN.test(run)) continue;
@@ -66,7 +70,15 @@ export async function library(): Promise<ProjectWithRuns[]> {
           trash.push({ ...summary, deleted: true });
         } catch {}
       }
-      projects.push({ ...project, runs, trash });
+      projects.push({
+        ...project,
+        publicVisibility: live ? 'public' : 'private',
+        publicExpiresAt: live ? publicShare.expiresAt : null,
+        ...(live ? { publicLink: publicShare.link } : {}),
+        sharedWithCount: 0,
+        runs,
+        trash,
+      });
     } catch {}
   }
   const sorted = projects.sort((a, b) => a.name.localeCompare(b.name));

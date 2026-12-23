@@ -39,6 +39,11 @@ export interface Project {
   ownerUserId?: string;
   ownerEmail?: string;
   access?: ResourceAccess;
+  /** Owner-only: folder-level public link status (the link itself is never returned). */
+  publicVisibility?: 'public' | 'private';
+  publicExpiresAt?: string | null;
+  publicLink?: string;
+  sharedWithCount?: number;
   runs: RunSummary[];
   trash?: RunSummary[];
 }

@@ -402,7 +402,7 @@ function App() {
   const startedLabel = startedAt && Number.isFinite(Date.parse(startedAt))
     ? <span title="Waktu mulai pengujian">Mulai {formatDateTimeWib(startedAt)}</span>
     : null;
-  const statusBadge = recording?.status === 'passed' ? <span className="ui-badge ui-badge-ok">Lulus</span>
+  const statusBadge = recording?.status === 'passed' ? <span className="ui-badge ui-badge-ok">Berhasil</span>
     : recording?.status === 'failed' ? <span className="ui-badge ui-badge-bad">Gagal</span>
     : recording?.status === 'skipped' ? <span className="ui-badge ui-badge-muted">Dilewati</span> : null;
 
@@ -420,6 +420,7 @@ function App() {
             onDemo={showDemo}
             onGuide={() => navigate({ view: 'guide' })}
             onAddFolder={() => setFolderModal({ action: 'create' })}
+            onShare={(p) => setFolderModal({ action: 'share', project: p })}
             onNotify={showToast}
             tab={route.tab}
             folderId={route.folderId}
@@ -466,7 +467,7 @@ function App() {
         )}
       </div>
     </div>
-    {folderModal && <FolderDialog key={`${folderModal.action}-${folderModal.project?.id || 'new'}`} target={folderModal} projects={projects} onClose={() => setFolderModal(null)} onDone={onFolderDone} onNotify={showToast} />}
+    {folderModal && <FolderDialog key={`${folderModal.action}-${folderModal.project?.id || 'new'}`} target={folderModal} projects={projects} onClose={() => setFolderModal(null)} onDone={onFolderDone} onNotify={showToast} onChanged={refreshProjects} />}
     {playerManage && (
       <ManageDialog
         key={`${playerManage.project.id}-${playerManage.run.id}-${playerManage.action}`}

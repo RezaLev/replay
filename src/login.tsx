@@ -479,11 +479,11 @@ function Login() {
               </div>
             </div>
           </div>
-          <div className="auth-runs-head"><strong>Run terbaru</strong><span>3 test · 2 lulus</span></div>
+          <div className="auth-runs-head"><strong>Run terbaru</strong><span>3 test · 2 berhasil</span></div>
           <ul className="auth-preview">
-            <li><span className="auth-preview-top"><span className="ui-badge ui-badge-ok">Lulus</span><span className="auth-preview-time">0:03</span></span><span className="auth-preview-title">Alur lengkap admin kelola user</span></li>
+            <li><span className="auth-preview-top"><span className="ui-badge ui-badge-ok">Berhasil</span><span className="auth-preview-time">0:03</span></span><span className="auth-preview-title">Alur lengkap admin kelola user</span></li>
             <li className="bad"><span className="auth-preview-top"><span className="ui-badge ui-badge-bad">Gagal</span><span className="auth-preview-time">0:11</span></span><span className="auth-preview-title">Registrasi di luar allowlist</span></li>
-            <li><span className="auth-preview-top"><span className="ui-badge ui-badge-ok">Lulus</span><span className="auth-preview-time">1:24</span></span><span className="auth-preview-title">Tap kartu RFID dan sinkron saldo</span></li>
+            <li><span className="auth-preview-top"><span className="ui-badge ui-badge-ok">Berhasil</span><span className="auth-preview-time">1:24</span></span><span className="auth-preview-title">Tap kartu RFID dan sinkron saldo</span></li>
           </ul>
         </div>
       </aside>

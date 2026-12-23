@@ -18,6 +18,8 @@ import {
   manageRunAction,
   removeUserShare,
   renameProject,
+  shareProjectPrivate,
+  shareProjectPublic,
   reportData,
   runHistory,
   runJsonKey,
@@ -43,6 +45,7 @@ interface ProjectActionBody {
   path?: string;
   projectId?: string;
   destinationId?: string;
+  expiresIn?: string;
 }
 
 const requestBaseUrl = (request: Request) => new URL(request.url).origin;
@@ -141,7 +144,7 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
   if (pathname === '/api/replay/projects/action') {
     if (request.method !== 'POST') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
     if (!originOk(request)) return jsonResponse({ error: 'Asal permintaan tidak diizinkan.' }, 403);
-    const auth = await requireAuth(request, env.DB, 'write');
+    const auth = await requireAuth(request, env.DB);
     if ('response' in auth) return auth.response;
     if (!request.headers.get('content-type')?.startsWith('application/json')) {
       return jsonResponse({ error: 'Format permintaan tidak didukung.' }, 415);
@@ -154,8 +157,14 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
     } catch {
       return jsonResponse({ error: 'Permintaan tidak valid.' }, 400);
     }
+    if (auth.cred.via === 'key') {
+      const need: ApiScope = body.action === 'share-public' || body.action === 'share-private' ? 'share' : 'write';
+      if (!auth.cred.scopes.includes(need)) return jsonResponse({ error: 'API key tidak memiliki scope yang diperlukan.' }, 403);
+    }
     try {
       const actor = actorOf(auth.cred.user);
+      if (body.action === 'share-public') return jsonResponse(await shareProjectPublic(env, body.projectId, body.expiresIn, actor));
+      if (body.action === 'share-private') return jsonResponse(await shareProjectPrivate(env.DB, body.projectId, actor));
       if (body.action === 'create') return jsonResponse({ ok: true, project: await createProject(env.DB, body.name, body.path, actor) });
       if (body.action === 'rename') return jsonResponse({ ok: true, project: await renameProject(env.DB, body.projectId, body.name, actor) });
       if (body.action === 'delete') return jsonResponse(await deleteProject(env.DB, env.BUCKET, body.projectId, body.destinationId, actor));
@@ -238,7 +247,7 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
     if (request.method !== 'GET') return jsonResponse({ error: 'Metode tidak didukung.' }, 405);
     const auth = await requireAuth(request, env.DB, 'read');
     if ('response' in auth) return auth.response;
-    return jsonResponse(await library(env.DB, actorOf(auth.cred.user)));
+    return jsonResponse(await library(env.DB, actorOf(auth.cred.user), env.SHARE_PUBLIC_URL || ''));
   }
 
   if (pathname === '/api/replay/report' || pathname === '/api/replay/export') {

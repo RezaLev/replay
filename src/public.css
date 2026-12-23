@@ -1,0 +1,14 @@
+.pub-shell { min-height: 100vh; background: var(--canvas); }
+.pub-top { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; gap: 14px; padding: 12px 28px; border-bottom: 1px solid var(--border); background: var(--background); }
+.pub-logo { display: inline-flex; align-items: center; gap: 10px; font-weight: 650; color: var(--foreground); text-decoration: none; }
+.pub-logo-mark { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 8px; background: var(--primary); color: #fff; font-size: 13px; }
+.pub-folder { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted-foreground); }
+.pub-user { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px 4px 4px; border: 1px solid var(--border); border-radius: 999px; font-size: 13px; }
+.pub-user-avatar { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--primary-soft); color: var(--primary); font-weight: 600; font-size: 12px; }
+.pub-main { max-width: 1200px; margin: 0 auto; padding: 32px 28px 48px; display: flex; flex-direction: column; gap: 20px; }
+.pub-main .page-head { margin-bottom: 0; }
+.pub-player .rp-page { min-height: calc(100vh - 57px); }
+@media (max-width: 700px) {
+  .pub-top { padding: 10px 16px; }
+  .pub-main { padding: 20px 16px 32px; }
+}

@@ -293,7 +293,7 @@ export default function Player({
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  const statusBadge = status === 'passed' ? <span className="ui-badge ui-badge-ok">Lulus</span> : status === 'failed' ? <span className="ui-badge ui-badge-bad">Gagal</span> : status === 'skipped' ? <span className="ui-badge ui-badge-muted">Dilewati</span> : null;
+  const statusBadge = status === 'passed' ? <span className="ui-badge ui-badge-ok">Berhasil</span> : status === 'failed' ? <span className="ui-badge ui-badge-bad">Gagal</span> : status === 'skipped' ? <span className="ui-badge ui-badge-muted">Dilewati</span> : null;
   const consoleErrors = consoleEntries.filter(isErrorEvent).length;
   const poster = (item: ReplayEvent) => { let path = item.url || item.message || item.pesan || 'Pesan console'; try { const u = new URL(path); path = u.pathname + u.search; } catch { } return path; };
 
