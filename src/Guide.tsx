@@ -442,7 +442,7 @@ jobs:
         <h3>Halaman rekaman</h3>
         <p>Di atas pemutar ada dua tampilan: <strong>Video</strong> dan <strong>Panduan</strong>.</p>
         <DocTable label="Bagian halaman rekaman" head={['Bagian', 'Isi']} rows={[
-          ['Video', <>Pemutar dengan timeline bertanda <em>Langkah</em>, <em>Request</em>, dan <em>Error</em>, tombol langkah sebelumnya/berikutnya, maju/mundur per frame, dan kecepatan putar.</>],
+          ['Video', <>Pemutar dengan satu timeline: klik atau geser untuk pindah waktu, arahkan kursor untuk melihat nama langkah, request, atau error di titik itu. Klik <em>Langkah</em>, <em>Request</em>, atau <em>Error</em> di atas timeline untuk menyembunyikan penandanya. Di bawahnya ada putar/jeda, langkah sebelumnya/berikutnya, maju/mundur per frame, kecepatan, <strong>Sorotan</strong> (kotak di elemen yang sedang diklik; tampil bila rekaman punya Panduan bergambar), dan <strong>Layar penuh</strong> (sorotan dan timeline tetap tampil).</>],
           ['Langkah', <>Daftar langkah tes dengan waktu dan penanda <em>Error</em>. Klik untuk melompat ke momen itu di video. Pemilik bisa menambah <strong>catatan</strong> per langkah (ikon pensil).</>],
           ['Network', <>Request XHR/fetch dengan metode, path, dan status (4xx/5xx ditandai merah). Ikon mata membuka detail <em>Request payload</em> dan <em>Response body</em>.</>],
           ['Console', <>Log console browser; angka di tab menjadi merah bila ada error. Tombol <strong>Error</strong> menyaring hanya yang bermasalah, dan kolom cari tersedia di kedua tab.</>],
@@ -450,7 +450,7 @@ jobs:
           ['Riwayat', <>Tombol di kanan atas: berapa kali skenario ini dites, hasil tiap percobaan, dan kapan.</>],
           ['Daftar putar', <>Muncul di atas Network/Console (di ponsel: di bawah video, tertutup) bila rekaman dibuka dari tab <strong>Batch</strong> (semua rekaman batch itu, urut waktu jalan) atau <strong>Skema</strong> (skenario folder sesuai urutan tabel Skema; yang <em>Belum dijalankan</em> abu-abu dan dilewati). Dari tab Rekaman, Riwayat, atau tautan lain tidak ada daftar. <strong>Putar otomatis</strong> (bawaan aktif) membuka rekaman berikutnya saat video selesai; <strong>Ulangi</strong> kembali ke awal setelah yang terakhir; <strong>Hanya gagal</strong> menyaring dan memutar yang gagal saja.</>],
         ]} />
-        <p>Pintasan keyboard di video: <kbd>Spasi</kbd> putar/jeda, <kbd>←</kbd> <kbd>→</kbd> 5 detik, <kbd>[</kbd> <kbd>]</kbd> langkah, <kbd>,</kbd> <kbd>.</kbd> frame, <kbd>&lt;</kbd> <kbd>&gt;</kbd> kecepatan.</p>
+        <p>Pintasan keyboard di video: <kbd>Spasi</kbd> putar/jeda, <kbd>←</kbd> <kbd>→</kbd> 5 detik, <kbd>[</kbd> <kbd>]</kbd> langkah, <kbd>,</kbd> <kbd>.</kbd> frame, <kbd>&lt;</kbd> <kbd>&gt;</kbd> kecepatan, <kbd>F</kbd> layar penuh, <kbd>H</kbd> sorotan.</p>
         <h3>Tab folder: Rekaman | Skema | Batch</h3>
         <ul className="doc-list">
           <li><strong>Skema</strong> (terbuka pertama): kartu <em>Tingkat keberhasilan</em>, <em>Total pengecekan</em>, <em>Berhasil</em>, <em>Gagal</em>, dan <em>Belum dijalankan</em>. Klik kartu status untuk menyaring tabel, klik lagi untuk melepas. Kolom <em>Cari skenario</em> mencari ID, nama, atau file. Buka baris untuk melihat <em>Langkah</em>, <em>Ekspektasi</em>, <em>Bukti</em> kegagalan, dan pratinjau video. Tombol <strong>Log</strong> membuka Riwayat; <strong>Buka replay</strong> membuka rekamannya.</li>

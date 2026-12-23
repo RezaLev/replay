@@ -83,39 +83,6 @@
 .rp-video video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; max-height: max(360px, calc(100vh - 290px)); object-fit: contain; background: #000; outline: 0; }
 .rp-video-empty { min-height: 240px; justify-content: center; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 40px; background: var(--card); color: var(--muted-foreground); text-align: center; }
 .rp-video-empty strong { color: var(--text); font-size: 16px; font-weight: 600; }
-.rp-timeline { flex: none; padding: 16px 18px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); box-shadow: var(--shadow-sm); color: var(--text-2); }
-.rp-tl-time { display: flex; align-items: baseline; gap: 6px; margin-bottom: 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
-.rp-tl-time .rp-tabular:first-child { color: var(--text); font-weight: 600; }
-.rp-tl-ctl { margin-left: auto; display: flex; align-items: center; gap: 6px; align-self: center; }
-.rp-frame-btn { width: 28px; height: 28px; }
-select.rp-rate { width: auto; height: 28px; min-height: 0; padding: 0 6px; font-size: 12.5px; appearance: auto; }
-.rp-tl-sep, .rp-tl-total { color: var(--muted-foreground); }
-.rp-track { position: relative; height: 24px; cursor: pointer; }
-.rp-track::before { content: ""; position: absolute; inset: 9px 0; border-radius: 999px; background: var(--muted); pointer-events: none; transition: background-color var(--t); }
-.rp-track:hover::before { background: var(--fill-hover); }
-.rp-track:focus-visible { outline: 0; border-radius: var(--radius-md); box-shadow: var(--focus); }
-.rp-track-fill { position: absolute; inset: 9px auto 9px 0; background: var(--primary); border-radius: 999px; pointer-events: none; }
-.rp-tick { position: absolute; top: 6px; bottom: 6px; width: 1px; background: var(--muted-foreground); opacity: .5; pointer-events: auto; }
-.rp-mark { position: absolute; width: 2px; margin-left: -1px; border-radius: 2px; }
-.rp-mark-net { top: 6px; height: 12px; background: var(--warning); opacity: .9; pointer-events: none; }
-.rp-mark-err { top: 4px; height: 16px; width: 3px; background: var(--destructive); z-index: 1; }
-.rp-playhead { position: absolute; top: 4px; bottom: 4px; width: 4px; margin-left: -2px; background: var(--primary); border-radius: 999px; box-shadow: 0 0 0 2px var(--background), 0 2px 6px rgb(124 58 237 / .4); pointer-events: none; z-index: 2; }
-.rp-legend { display: flex; gap: 16px; margin-top: 10px; font-size: 12px; color: var(--muted-foreground); }
-.rp-legend span { display: inline-flex; align-items: center; gap: 6px; }
-.rp-lg { display: inline-block; }
-.rp-lg-step { width: 1px; height: 10px; background: var(--muted-foreground); }
-.rp-lg-net { width: 2px; height: 10px; background: var(--warning); border-radius: 1px; }
-.rp-lg-err { width: 4px; height: 10px; background: var(--destructive); border-radius: 1px; }
-
-/* ---- current-step caption ---- */
-.rp-caption { display: flex; align-items: center; gap: 12px; padding: 0 2px; min-height: 36px; font-size: 14px; color: var(--text-2); }
-.rp-caption-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rp-caption-text strong { font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }
-.rp-caption-nav { display: inline-flex; gap: 6px; flex: none; }
-.rp-caption-btn { width: 32px; height: 32px; display: grid; place-items: center; border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--background); box-shadow: var(--shadow-xs); color: var(--foreground); cursor: pointer; transition: background-color var(--t), box-shadow var(--t); }
-.rp-caption-btn:hover:not(:disabled) { background: var(--accent); }
-.rp-caption-btn:disabled { opacity: .4; cursor: default; }
-.rp-caption-btn:focus-visible { outline: 0; box-shadow: var(--focus); }
 
 /* ---- inspector ---- */
 .rp-tabs { flex: none; display: flex; margin: 12px 16px 0; }
@@ -175,10 +142,6 @@ select.rp-rate { width: auto; height: 28px; min-height: 0; padding: 0 6px; font-
 @media (max-width: 900px) {
   .rp-stage { padding: 12px 12px 8px; }
   .rp-inspector { margin: 0 12px 12px; }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .rp-caption-btn:active:not(:disabled) { transform: translateY(1px); }
 }
 
 /* ======== Panduan langkah (Tango-style guide) ======== */
@@ -290,13 +253,6 @@ dialog.gd-lightbox::backdrop { background: rgb(24 16 48 / .6); }
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
 .vh-chip b { flex: none; min-width: 18px; padding: 0 4px; border-radius: 999px; background: var(--primary); text-align: center; font-weight: 600; }
-.vh-toggle {
-  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 10px; border: 0; border-radius: var(--radius-lg, 8px);
-  background: transparent; color: var(--muted-foreground); font: inherit; font-size: 13px; cursor: pointer;
-}
-.vh-toggle:hover { background: var(--muted); }
-.vh-toggle.on { color: var(--primary); }
-.vh-toggle .icon { width: 16px; height: 16px; }
 @media (prefers-reduced-motion: reduce) { .vh-layer { transition: none; } }
 
 /* ---------- Panduan export dialog ---------- */
@@ -371,29 +327,12 @@ dialog.ui-dialog.gd-export { width: min(640px, calc(100vw - 32px)); }
 .rp-viewtabs > button.on .icon { color: var(--primary); }
 .rp-viewtabs > button:focus-visible { outline: 0; box-shadow: var(--focus); border-radius: var(--radius-sm); }
 .rp-viewtabs em { padding: 1px 7px; border-radius: 999px; background: var(--muted); color: var(--muted-foreground); font: normal 600 11px var(--mono); }
-.vh-toggle { font-weight: 600; }
-.vh-toggle.on { color: var(--primary-strong); }
 /* stage, timeline, steps */
 .rp-stage { padding: 24px 32px; }
 .rp-stage-inner { gap: 16px; }
 .rp-video { border: 0; border-radius: var(--radius-xl); background: #1E1830; box-shadow: none; }
 .rp-video video { background: #1E1830; }
-.rp-timeline, .rp-steps, .rp-inspector { box-shadow: none; }
-.rp-timeline { padding: 16px 20px; }
-.rp-tl-time { margin-bottom: 12px; }
-.rp-tl-time .rp-tabular:first-child { font-weight: 700; }
-.rp-frame-btn, select.rp-rate { height: 32px; border-radius: 9px; }
-.rp-frame-btn { width: 32px; }
-.rp-track { height: 28px; border-radius: 8px; background: color-mix(in oklch, var(--canvas) 70%, white); }
-.rp-track::before { inset: 12px 10px; }
-.rp-track-fill { inset: 12px auto 12px 0; }
-.rp-tick { top: 6px; bottom: 6px; width: 3px; margin-left: -1px; border-radius: 1px; background: var(--primary); opacity: 1; }
-.rp-mark-net { top: 10px; height: 8px; background: #E8B04B; }
-.rp-mark-err { top: 7px; height: 14px; }
-.rp-lg { width: 8px !important; height: 8px !important; border-radius: 2px !important; }
-.rp-lg-step { background: var(--primary); }
-.rp-lg-net { background: #E8B04B; }
-.rp-caption { padding: 0 4px; }
+.rp-steps, .rp-inspector { box-shadow: none; }
 .rp-pane-head { height: 52px; padding: 0 20px; border-bottom: 1px solid var(--border); margin-bottom: 8px; }
 .rp-pane-head h2 { font-size: 15px; font-weight: 700; }
 .rp-count { font-family: var(--mono); font-size: 12px; }

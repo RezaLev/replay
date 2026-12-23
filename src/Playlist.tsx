@@ -130,6 +130,9 @@ export function takeAutoplay(id: string): { muted: boolean } | null {
   return { muted: p.muted };
 }
 
+/** True while the next recording of the list is being opened (the Player then keeps fullscreen across the change). */
+export const autoplayPending = () => !!pendingPlay && Date.now() - pendingPlay.at < 60_000;
+
 /**
  * "Putar semua" (Batch tab): the whole list from the first row — autoplay on, "Hanya gagal" off, and the opened
  * Player starts playing (the click is the user gesture, so sound stays on).

@@ -6,7 +6,8 @@ import { PageTitle } from './TopBar.tsx';
 import { Icon } from './icons.tsx';
 import { pref } from './pref.ts';
 import GuideView, { type GuideImageUrl } from './GuideView.tsx';
-import VideoHighlight, { hasGuideMarks } from './VideoHighlight.tsx';
+import { hasGuideMarks } from './VideoHighlight.tsx';
+import VideoPlayer, { type TimelineMark, type VideoPlayerHandle } from './VideoPlayer.tsx';
 import type { GuideData, GuideStep } from '../shared/guide.ts';
 import { PlaylistPanel, takeAutoplay, useMediaQuery, usePlaylist, type PlaylistData } from './Playlist.tsx';
 
@@ -53,7 +54,9 @@ const initialView = (): View => {
 };
 const HL_KEY = 'replay.videoHighlights';
 const storedHl = (): boolean => pref.get(HL_KEY) !== '0';
-const rateLabel = (r: number) => `${r}×`;
+
+/** Short label of a network/console entry: path of the URL, or the message. */
+const poster = (item: ReplayEvent) => { let path = item.url || item.message || item.pesan || 'Pesan console'; try { const u = new URL(path); path = u.pathname + u.search; } catch { } return path; };
 
 export default function Player({
   title,
@@ -96,7 +99,9 @@ export default function Player({
   const [noteError, setNoteError] = useState('');
   const [hl, setHl] = useState<boolean>(storedHl);
   const toggleHl = () => setHl(v => { pref.set(HL_KEY, v ? '0' : '1'); return !v; });
+  const hasMarks = hasGuideMarks(guide);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const playerRef = useRef<VideoPlayerHandle>(null);
   const mobile = useMediaQuery('(max-width: 900px)');
   const pl = usePlaylist(playlist, mobile);
   const stepRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -127,7 +132,7 @@ export default function Player({
     const item = steps[i]; if (!item) return;
     const el = videoRef.current;
     let at = offset(item);
-    if (el) { if (Number.isFinite(el.duration)) at = Math.min(at, Math.max(0, el.duration - .1)); el.currentTime = at; el.focus(); }
+    if (el) { if (Number.isFinite(el.duration)) at = Math.min(at, Math.max(0, el.duration - .1)); el.currentTime = at; playerRef.current?.focus(); }
     setNow(at); setPinned({ i, at });
     history.replaceState(null, '', `#step=${i + 1}`);
   };
@@ -157,7 +162,7 @@ export default function Player({
     if (el) el.currentTime = at;
     setNow(at); setPinned(null);
     history.replaceState(null, '', `#t=${Math.round(at)}`);
-    requestAnimationFrame(() => { el?.scrollIntoView({ block: 'nearest' }); el?.focus(); });
+    requestAnimationFrame(() => { el?.scrollIntoView({ block: 'nearest' }); playerRef.current?.focus(); });
   };
 
   const applyHash = () => {
@@ -182,7 +187,7 @@ export default function Player({
 
   const seek = (e: ReplayEvent) => {
     const el = videoRef.current; if (!el) return;
-    el.currentTime = Number.isFinite(el.duration) ? Math.min(offset(e), Math.max(0, el.duration - .1)) : offset(e); el.focus();
+    el.currentTime = Number.isFinite(el.duration) ? Math.min(offset(e), Math.max(0, el.duration - .1)) : offset(e); playerRef.current?.focus();
     setNow(el.currentTime); setPinned(null);
     history.replaceState(null, '', `#t=${Math.round(el.currentTime)}`);
   };
@@ -224,19 +229,18 @@ export default function Player({
 
   const lastOffset = events.length ? offset(events[events.length - 1]) : 0;
   const total = duration && Number.isFinite(duration) && duration > 0 ? duration : Math.max(lastOffset, 1);
-  const pct = (sec: number) => `${Math.max(0, Math.min(100, (sec / total) * 100))}%`;
   const errorMarks = useMemo(() => [...network, ...consoleEntries].filter(isErrorEvent), [network, consoleEntries]);
+  const marks = useMemo<TimelineMark[]>(() => [
+    ...network.filter(e => !isErrorEvent(e)).map(e => ({ kind: 'net' as const, at: offset(e), label: `${e.metode} ${poster(e)}` })),
+    ...steps.map((e, i) => ({ kind: 'step' as const, at: offset(e), label: `${i + 1}. ${e.langkah}`, step: i })),
+    ...errorMarks.map(e => ({ kind: 'err' as const, at: offset(e), label: e.metode ? `${e.status} ${e.metode} ${poster(e)}` : poster(e) })),
+  ], [network, steps, errorMarks, origin]);
   const stepHasError = useMemo(() => steps.map((s, i) => {
     const from = stamp(s), to = i + 1 < steps.length ? stamp(steps[i + 1]) : Infinity;
     return errorMarks.some(e => stamp(e) >= from && stamp(e) < to);
   }), [steps, errorMarks]);
   let nearest = -1;
   if (videoSrc) { let best = Infinity; visible.forEach((e, i) => { const d = Math.abs(offset(e) - now); if (d < best) { best = d; nearest = i; } }); }
-  const onTrack = (e: React.MouseEvent<HTMLDivElement>) => {
-    const r = e.currentTarget.getBoundingClientRect(); if (!r.width) return;
-    seekTime(((e.clientX - r.left) / r.width) * total);
-  };
-
   async function saveNote(i: number) {
     if (!onAnnotate || noteSaving) return;
     setNoteSaving(true); setNoteError('');
@@ -292,7 +296,9 @@ export default function Player({
   keyRef.current = (e: KeyboardEvent) => {
     if (e.metaKey || e.ctrlKey || e.altKey || selected || viewRef.current !== 'video') return;
     const t = e.target as HTMLElement | null;
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.tagName === 'VIDEO' || t.isContentEditable)) return;
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.tagName === 'SELECT' || t.isContentEditable)) return;
+    // Space on a focused button activates that button.
+    if (e.key === ' ' && t?.closest('button, summary')) return;
     const el = videoRef.current; if (!el || !el.duration) return;
     const clamp = (v: number) => Math.max(0, Math.min(v, el.duration - .1));
     if (e.key === ' ' || e.key === 'k' || e.key === 'K') { e.preventDefault(); el.paused ? el.play() : el.pause(); }
@@ -301,6 +307,8 @@ export default function Player({
     else if (e.key === '[' || e.key === ']') { e.preventDefault(); stepBy(e.key === ']' ? 1 : -1); }
     else if (e.key === ',' || e.key === '.') { e.preventDefault(); stepFrame(e.key === '.' ? 1 : -1); }
     else if (e.key === '<' || e.key === '>') { e.preventDefault(); stepRate(e.key === '>' ? 1 : -1); }
+    else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); playerRef.current?.toggleFull(); }
+    else if ((e.key === 'h' || e.key === 'H') && hasMarks) { e.preventDefault(); toggleHl(); }
   };
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => keyRef.current(e);
@@ -310,7 +318,6 @@ export default function Player({
 
   const statusBadge = status === 'passed' ? <span className="ui-badge ui-badge-ok">Berhasil</span> : status === 'failed' ? <span className="ui-badge ui-badge-bad">Gagal</span> : status === 'skipped' ? <span className="ui-badge ui-badge-muted">Dilewati</span> : null;
   const consoleErrors = consoleEntries.filter(isErrorEvent).length;
-  const poster = (item: ReplayEvent) => { let path = item.url || item.message || item.pesan || 'Pesan console'; try { const u = new URL(path); path = u.pathname + u.search; } catch { } return path; };
 
   const inspector = <aside className="rp-inspector" aria-label="Inspektur">
         <div className="ui-tabs rp-tabs" role="tablist">{([['network', 'Network', network.length, errorMarks.length - consoleErrors], ['console', 'Console', consoleEntries.length, consoleErrors]] as const).map(([key, label, count, errs]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label} <span aria-hidden="true" className={`ui-count${key === 'console' && errs > 0 ? ' rp-count-bad' : ''}`}>{count}</span></button>)}</div>
@@ -324,6 +331,8 @@ export default function Player({
             <li><kbd>[ ]</kbd>langkah</li>
             <li><kbd>, .</kbd>frame</li>
             <li><kbd>&lt; &gt;</kbd>kecepatan</li>
+            <li><kbd>F</kbd>layar penuh</li>
+            {hasMarks && <li><kbd>H</kbd>sorotan</li>}
           </ul>
         </div>
       </aside>;
@@ -335,36 +344,37 @@ export default function Player({
       <div className="rp-viewtabs" role="radiogroup" aria-label="Tampilan rekaman">
         {([['video', 'Video', 'clapperboard'], ['guide', 'Panduan', 'list-checks']] as const).map(([key, label, icon]) => <button key={key} type="button" role="radio" aria-checked={view === key} className={view === key ? 'on' : ''} onClick={() => changeView(key)}><Icon name={icon} size={16} />{label}{key === 'guide' && <em>{guide.steps.length}</em>}</button>)}
       </div>
-      {view === 'video' && videoSrc && hasGuideMarks(guide) && <button type="button" className={`vh-toggle${hl ? ' on' : ''}`} aria-pressed={hl} title="Tampilkan sorotan langkah di atas video" onClick={toggleHl}><Icon name="eye" size={16} />Sorotan</button>}
     </div>}
     {guide && view === 'guide' && <GuideView guide={guide} imageUrl={guideImageUrl} onSeekVideo={seekGuideStep} notes={guideNotes} onNote={onGuideNote} exportMeta={{ title, project: projectPill || undefined, sourceUrl: `${location.origin}${location.pathname}#panduan` }} />}
     <div className={`rp${topbar ? ' rp-standalone' : ''}${view === 'guide' ? ' rp-off' : ''}`}>
       <section className="rp-stage" aria-label="Rekaman">
         <div className="rp-stage-inner">
-        <div className="rp-video">{videoSrc && guide && hl && view === 'video' && <VideoHighlight videoRef={videoRef} guide={guide} origin={origin} />}{videoSrc ? <video ref={videoRef} controls preload="metadata" playsInline src={videoSrc} onLoadedMetadata={e => { const el = e.currentTarget; setDuration(el.duration); el.defaultPlaybackRate = rate; el.playbackRate = rate; applyHash(); autoStart(el); }} onTimeUpdate={e => setNow(e.currentTarget.currentTime)} onEnded={e => pl?.onEnded(e.currentTarget.muted)} /> : <div className="rp-video-empty"><strong>Video tidak tersedia</strong><span>Video tidak tersedia untuk pengujian ini.</span></div>}</div>
-        {videoSrc && <div className="rp-timeline">
-          <div className="rp-tl-time"><span className="rp-tabular">{formatTimeMs(now)}</span><span className="rp-tl-sep">/</span><span className="rp-tabular rp-tl-total">{duration == null ? '--:--.---' : formatTimeMs(duration)}</span>
-            <span className="rp-tl-ctl">
-              <button type="button" className="rp-caption-btn rp-frame-btn" aria-label="Mundur 1 frame" title="Mundur 1 frame (,)" onClick={() => stepFrame(-1)}><Icon name="back" size={16} /></button>
-              <button type="button" className="rp-caption-btn rp-frame-btn" aria-label="Maju 1 frame" title="Maju 1 frame (.)" onClick={() => stepFrame(1)}><Icon name="chevron" size={16} /></button>
-              <select className="ui-input rp-rate" aria-label="Kecepatan putar" title="Kecepatan putar (< >)" value={rate} onChange={e => changeRate(Number(e.target.value))}>{(RATES.includes(rate) ? RATES : [...RATES, rate].sort((x, y) => x - y)).map(r => <option key={r} value={r}>{rateLabel(r)}</option>)}</select>
-            </span></div>
-          <div className="rp-track" role="slider" tabIndex={0} aria-label="Timeline rekaman" aria-valuemin={0} aria-valuemax={Math.round(total)} aria-valuenow={Math.round(now)} aria-valuetext={`${formatTimeMs(now)} dari ${formatTimeMs(total)}`} onClick={onTrack}>
-            <div className="rp-track-fill" style={{ width: pct(now) }} />
-            {network.map((e, i) => (e.status ?? 0) >= 400 ? null : <span key={`n${i}`} className="rp-mark rp-mark-net" style={{ left: pct(offset(e)) }} />)}
-            {steps.map((e, i) => <span key={`s${i}`} className="rp-tick" style={{ left: pct(offset(e)) }} title={`${i + 1}. ${e.langkah}`} />)}
-            {errorMarks.map((e, i) => <span key={`e${i}`} className="rp-mark rp-mark-err" style={{ left: pct(offset(e)) }} title={`Error: ${poster(e)}`} />)}
-            <div className="rp-playhead" style={{ left: pct(now) }} />
-          </div>
-          <div className="rp-legend"><span><i className="rp-lg rp-lg-step" />Langkah</span><span><i className="rp-lg rp-lg-net" />Request</span><span><i className="rp-lg rp-lg-err" />Error</span></div>
-        </div>}
-        {videoSrc && steps.length > 0 && <div className="rp-caption">
-          <span className="rp-caption-text" aria-live="polite"><strong>Langkah {activeStep >= 0 ? activeStep + 1 : '–'} dari {steps.length}</strong>{activeStep >= 0 && <><span className="rp-caption-sep" aria-hidden="true"> · </span><span className="rp-caption-title">{steps[activeStep].langkah}</span></>}</span>
-          <span className="rp-caption-nav">
-            <button type="button" className="rp-caption-btn" aria-label="Langkah sebelumnya" title="Langkah sebelumnya ([)" disabled={activeStep <= 0} onClick={() => stepBy(-1)}><Icon name="back" size={16} /></button>
-            <button type="button" className="rp-caption-btn" aria-label="Langkah berikutnya" title="Langkah berikutnya (])" disabled={activeStep >= steps.length - 1} onClick={() => stepBy(1)}><Icon name="chevron" size={16} /></button>
-          </span>
-        </div>}
+        {videoSrc ? <VideoPlayer
+          ref={playerRef}
+          videoRef={videoRef}
+          src={videoSrc}
+          active={view === 'video'}
+          guide={hasMarks ? guide : null}
+          origin={origin}
+          highlight={hl}
+          onToggleHighlight={toggleHl}
+          now={now}
+          duration={duration}
+          total={total}
+          marks={marks}
+          steps={steps}
+          activeStep={activeStep}
+          onStep={seekStep}
+          onStepBy={stepBy}
+          onStepFrame={stepFrame}
+          onSeek={seekTime}
+          rate={rate}
+          rates={RATES}
+          onRate={changeRate}
+          onLoadedMetadata={el => { setDuration(el.duration); el.defaultPlaybackRate = rate; el.playbackRate = rate; applyHash(); autoStart(el); }}
+          onTime={setNow}
+          onEnded={el => pl?.onEnded(el.muted)}
+        /> : <div className="rp-video"><div className="rp-video-empty"><strong>Video tidak tersedia</strong><span>Video tidak tersedia untuk pengujian ini.</span></div></div>}
       {pl && mobile && <PlaylistPanel ctl={pl} className="pl-inline" />}
       <section className="rp-steps" aria-label="Langkah">
         <div className="rp-pane-head"><h2>Langkah</h2><span className="rp-count">{steps.length}</span></div>

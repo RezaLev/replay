@@ -61,7 +61,14 @@ export type IconName =
   | 'calendar'
   | 'history'
   | 'repeat'
-  | 'list-video';
+  | 'list-video'
+  | 'pause'
+  | 'step-back'
+  | 'step-forward'
+  | 'maximize'
+  | 'minimize'
+  | 'volume'
+  | 'volume-off';
 
 /**
  * Icons live in public/icons/<name>.svg (single source). Rendered as a CSS mask so they
