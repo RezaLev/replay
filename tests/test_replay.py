@@ -220,6 +220,16 @@ class LocalizeTest(unittest.TestCase):
         self.assertNotIn('hunter2', text)
         self.assertIn(localize.MASK, text)
 
+    def test_typed_text_is_its_own_sentence_and_masked_in_secret_fields(self):
+        # pressSequentially/type show up as 'Type "x"' — not as "Tekan tombol ''"
+        self.assertEqual(localize.localize_action('Type "sandi"', {'locator': "getByRole('searchbox', { name: 'Cari' })", 'text': 'sandi'}),
+                         "Ketik 'sandi' di searchbox **Cari**")
+        self.assertEqual(localize.localize_action('Press sequentially "abc"', {'locator': "getByRole('textbox', { name: 'Kode' })"}),
+                         "Ketik 'abc' di kolom isian **Kode**")
+        text = localize.localize_action('Type "hunter2"', {'locator': "locator('input[name=\"password\"]')", 'text': 'hunter2'})
+        self.assertNotIn('hunter2', text)
+        self.assertIn(localize.MASK, text)
+
     def test_expect(self):
         self.assertEqual(localize.localize_expect('toHaveURL', {}, '/dashboard/'), 'Alamat halaman sesuai /dashboard/')
         self.assertEqual(localize.localize_expect('toBeVisible', {'locator': "getByRole('heading', { name: /x/i })"}),
