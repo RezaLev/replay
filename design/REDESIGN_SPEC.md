@@ -26,7 +26,7 @@ Professional developer tool. Linear-style look: neutral zinc greys, one restrain
 --font: Inter,"SF Pro Text",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif
 --mono: "JetBrains Mono","SF Mono",ui-monospace,Menlo,monospace
 ```
-Type: 13px body, 12px secondary, 11.5px labels and table headers, 20px page title (650), 24px login title. Controls 30px high (login inputs 38px). Focus ring `0 0 0 3px rgb(91 91 214 / .18)` + accent border, always visible on keyboard focus. Status is text + colour, never colour alone: passed → "Lulus" ok, failed → "Gagal" bad, skipped → "Dilewati" muted, unknown → muted.
+Type: 13px body, 12px secondary, 11.5px labels and table headers, 20px page title (650), 24px login title. Controls 30px high (login inputs 38px). Focus ring `0 0 0 3px rgb(91 91 214 / .18)` + accent border, always visible on keyboard focus. Status is text + colour, never colour alone: passed → "Berhasil" ok, failed → "Gagal" bad, skipped → "Dilewati" muted, unknown → muted.
 
 ---
 
@@ -46,8 +46,8 @@ Each agent switches its components' CSS import to its own `src/styles/<area>.css
 ### 2A Library: owns `Library.tsx`, `Report.tsx`, `FolderDialog.tsx`, `RecordingManage.tsx`, `src/styles/library.css`
 - Header via `TopBar`: crumb + "Semua rekaman" / folder name / "Arsip rekaman" / "Tempat sampah". Actions: Arsip and Sampah toggles (existing), "Kosongkan sampah" when in trash, Ekspor menu (`ExportMenu`) in folder Skema view.
 - Folder view keeps its **Rekaman / Skema** tabs (use `ui-tabs`); Skema renders `Report` restyled as a `ui-table`.
-- Stats strip (4 cells, derived from runs in the current view, hidden when empty): Rekaman, Tingkat lulus (+ mini bar of the last 10 runs), Gagal, Rata-rata durasi.
-- Toolbar: client-side status segmented filter **Semua / Lulus / Gagal** (counts), search input (keeps current matching on title + project name + path; give it the id Phase 1 uses for ⌘K), client-side sort Terbaru / Terlama / Durasi.
+- Stats strip (4 cells, derived from runs in the current view, hidden when empty): Rekaman, Tingkat keberhasilan (+ mini bar of the last 10 runs), Gagal, Rata-rata durasi.
+- Toolbar: client-side status segmented filter **Semua / Berhasil / Gagal** (counts), search input (keeps current matching on title + project name + path; give it the id Phase 1 uses for ⌘K), client-side sort Terbaru / Terlama / Durasi.
 - Table: poster thumbnail 56×34 (existing poster/video logic), Skenario (title + project path mono), Status badge (incl. Dilewati), Folder (+ "Dibagikan" badge for `access==='shared'`, + "Publik" badge with expiry tooltip as today), Event, Catatan (blank when 0), Durasi, Pemilik (avatar, only when `access!=='owner'`), Waktu (relative, absolute in title), ⋯ existing menu (hidden for read-only). Row click opens player; ⋯ does not. Rows keyboard focusable, Enter opens.
 - Empty, loading skeleton and error-with-retry states. Restyle all dialogs (folder create/rename/delete/share, manage recording, empty trash) with `ui-dialog`. `RecordingDropdown` keeps its props.
 

@@ -196,7 +196,7 @@ export default function RecordingsPanel({ entries, loading, error, onRefresh, on
 
   const showOwner = recordings.some(x => x.run.access && x.run.access !== 'owner');
   const filtered = Boolean(q) || statusFilter !== 'all';
-  const filters: [StatusFilter, string][] = [['all', 'Semua'], ['passed', 'Lulus'], ['failed', 'Gagal']];
+  const filters: [StatusFilter, string][] = [['all', 'Semua'], ['passed', 'Berhasil'], ['failed', 'Gagal']];
   const rowProps = ({ project, run }: Entry) => {
     const key = `${project.id}:${run.id}`;
     const ctl: MenuControl = { open: menuKey === key, toggle: () => setMenuKey(menuKey === key ? null : key), close: () => setMenuKey(k => k === key ? null : k) };
@@ -214,7 +214,7 @@ export default function RecordingsPanel({ entries, loading, error, onRefresh, on
           <div>
             <span className="lib-strip-icon tone-ok" aria-hidden="true"><Icon name="circle-check" size={19} /></span>
             <span className="lib-strip-text">
-              <span>Tingkat lulus</span>
+              <span>Tingkat keberhasilan</span>
               <span className="lib-strip-value">
                 <strong>{stats.rate === null ? '—' : `${stats.rate.toFixed(1).replace('.', ',')}%`}</strong>
                 <span className="lib-spark" aria-hidden="true">{stats.last10.map((st, i) => <i key={i} className={st === 'passed' ? 'ok' : st === 'failed' ? 'bad' : ''} />)}</span>

@@ -1,7 +1,7 @@
 /**
  * Map a Playwright test status to the statuses Replay stores.
  * Playwright reports 'timedOut' and 'interrupted' for runs that did not pass; those must never
- * show as "Lulus". Missing or unrecognised values become 'unknown' (never 'passed').
+ * show as "Berhasil". Missing or unrecognised values become 'unknown' (never 'passed').
  */
 export type RunStatus = 'passed' | 'failed' | 'skipped' | 'unknown';
 

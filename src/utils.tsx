@@ -26,7 +26,7 @@ export const clock = (e: ReplayEvent): string =>
     .format(new Date(stamp(e)))
     .replaceAll('.', ':');
 export function StatusBadge({ status }: { status: string }) {
-  if (status === 'passed') return <span className="ui-badge ui-badge-ok">Lulus</span>;
+  if (status === 'passed') return <span className="ui-badge ui-badge-ok">Berhasil</span>;
   if (status === 'failed') return <span className="ui-badge ui-badge-bad">Gagal</span>;
   if (status === 'skipped') return <span className="ui-badge ui-badge-muted">Dilewati</span>;
   return <span className="ui-badge ui-badge-muted">Tidak diketahui</span>;

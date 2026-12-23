@@ -30,7 +30,7 @@ export default function Batches({ project, batches, onOpen }: { project: Project
             <th>Batch</th>
             <th>Mulai</th>
             <th>Hasil</th>
-            <th className="batch-col-rate">Tingkat lulus</th>
+            <th className="batch-col-rate">Tingkat keberhasilan</th>
           </tr>
         </thead>
         <tbody>
@@ -55,7 +55,7 @@ export default function Batches({ project, batches, onOpen }: { project: Project
                   <td className="batch-time">{b.batchId ? formatDateTimeWib(b.startedAt) : '—'}</td>
                   <td>
                     <span className="batch-chips" data-testid="batch-counts">
-                      <span className="ui-badge ui-badge-ok">Lulus {b.passed}</span>
+                      <span className="ui-badge ui-badge-ok">Berhasil {b.passed}</span>
                       <span className={`ui-badge ${b.failed ? 'ui-badge-bad' : 'ui-badge-muted'}`}>Gagal {b.failed}</span>
                       {b.skipped > 0 && <span className="ui-badge ui-badge-muted">Dilewati {b.skipped}</span>}
                       <span className="batch-total">Total {b.total}</span>

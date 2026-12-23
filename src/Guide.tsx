@@ -153,7 +153,7 @@ node <skill-dir>/scripts/run_playwright_replay.mjs \\
   --title "Uji checkout" \\
   --project-root "$PWD" \\
   -- tests/checkout.spec.ts --project=chromium`} />
-        <p>Agar video &amp; trace terekam juga saat tes <strong>lulus</strong>, atur <code>playwright.config.*</code> proyek Anda:</p>
+        <p>Agar video &amp; trace terekam juga saat tes <strong>berhasil</strong>, atur <code>playwright.config.*</code> proyek Anda:</p>
         <CodeBlock label="playwright.config.ts" onNotify={onNotify} code={`expect: { timeout: 10_000 },
 use: {
   actionTimeout: 10_000,      // klik/isi gagal setelah 10 detik
