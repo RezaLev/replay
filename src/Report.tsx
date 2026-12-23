@@ -6,8 +6,11 @@ type Hasil = 'passed' | 'failed' | 'flaky' | 'skipped';
 interface Row { id: string; runId: string; name: string; file: string; hasil: Hasil; langkah: string[]; ekspektasi: string[]; bukti: string | null; hasSkema: boolean }
 interface ReportData { summary: { total: number; passed: number; failed: number; flaky: number; skipped: number; rate: number }; scenarios: Row[] }
 
-const LABEL: Record<Hasil, string> = { passed: 'Berhasil', failed: 'Gagal', flaky: 'Tidak stabil', skipped: 'Dilewati' };
-const BADGE: Record<Hasil, string> = { passed: 'ok', failed: 'bad', flaky: 'warn', skipped: 'muted' };
+// UI shows 3 statuses; flaky counts as failed.
+type Status = 'passed' | 'failed' | 'skipped';
+const toStatus = (h: Hasil): Status => (h === 'flaky' ? 'failed' : h);
+const LABEL: Record<Status, string> = { passed: 'Berhasil', failed: 'Gagal', skipped: 'Tidak dijalankan' };
+const BADGE: Record<Status, string> = { passed: 'ok', failed: 'bad', skipped: 'muted' };
 const FORMATS = [['pdf', 'PDF'], ['xlsx', 'Excel'], ['csv', 'CSV'], ['md', 'Markdown']] as const;
 
 // "**x**" -> <strong>x</strong>
@@ -45,10 +48,12 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
   const [data, setData] = useState<ReportData | null>(null);
   const [error, setError] = useState('');
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
+  const [filter, setFilter] = useState<Status | null>(null);
+  const [query, setQuery] = useState('');
 
   useEffect(() => {
     let live = true;
-    setData(null); setError(''); setOpenIds(new Set());
+    setData(null); setError(''); setOpenIds(new Set()); setFilter(null); setQuery('');
     fetch(`/api/replay/report?projectId=${project.id}`)
       .then(async r => { const d = await r.json(); if (!r.ok) throw Error(d.error || 'Laporan belum dapat dimuat.'); return d as ReportData; })
       .then(d => live && setData(d))
@@ -62,15 +67,24 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
 
   const m = data.summary;
   const toggle = (id: string) => setOpenIds(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const failed = m.failed + m.flaky;
+  const q = query.trim().toLowerCase();
+  const rows = data.scenarios.filter(s => (!filter || toStatus(s.hasil) === filter) && (!q || `${s.id} ${s.name} ${s.file}`.toLowerCase().includes(q)));
+  const pick = (f: Status) => setFilter(cur => (cur === f ? null : f));
   return (
     <section className="report" aria-label="Skema pengujian">
       <div className="lib-stats report-summary">
-        <div><span>Tingkat keberhasilan</span><strong>{m.rate.toFixed(1)}%</strong></div>
-        <div><span>Total pengecekan</span><strong>{m.total}</strong></div>
-        <div><span>Berhasil</span><strong className="ok">{m.passed}</strong></div>
-        <div><span>Gagal</span><strong className={m.failed ? 'bad' : ''}>{m.failed}</strong></div>
-        <div><span>Tidak stabil</span><strong>{m.flaky}</strong></div>
-        <div><span>Dilewati</span><strong>{m.skipped}</strong></div>
+        <button type="button" onClick={() => setFilter(null)}><span>Tingkat keberhasilan</span><strong>{m.rate.toFixed(1)}%</strong></button>
+        <button type="button" onClick={() => setFilter(null)}><span>Total pengecekan</span><strong>{m.total}</strong></button>
+        <button type="button" aria-pressed={filter === 'passed'} onClick={() => pick('passed')}><span>Berhasil</span><strong className="ok">{m.passed}</strong></button>
+        <button type="button" aria-pressed={filter === 'failed'} onClick={() => pick('failed')}><span>Gagal</span><strong className={failed ? 'bad' : ''}>{failed}</strong></button>
+        <button type="button" aria-pressed={filter === 'skipped'} onClick={() => pick('skipped')}><span>Tidak dijalankan</span><strong>{m.skipped}</strong></button>
+      </div>
+      <div className="report-tools">
+        <label className="lib-search">
+          <Icon name="search" size={15} />
+          <input className="ui-input" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Cari skenario" aria-label="Cari skenario" />
+        </label>
       </div>
       <table className="ui-table lib-table report-table">
         <thead>
@@ -83,7 +97,8 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
           </tr>
         </thead>
         <tbody>
-          {data.scenarios.map(s => {
+          {!rows.length && <tr><td colSpan={5} className="hint">Tidak ada skenario yang cocok.</td></tr>}
+          {rows.map(s => {
             const run = project.runs.find(r => r.id === s.runId);
             const expanded = openIds.has(s.id);
             return (
@@ -101,7 +116,7 @@ export default function Report({ project, onOpen }: { project: Project; onOpen: 
                       <span className="lib-sub">{s.file}</span>
                     </button>
                   </td>
-                  <td><span className={`ui-badge ui-badge-${BADGE[s.hasil]}`}>{LABEL[s.hasil]}</span></td>
+                  <td><span className={`ui-badge ui-badge-${BADGE[toStatus(s.hasil)]}`}>{LABEL[toStatus(s.hasil)]}</span></td>
                   <td className="lib-col-actions">
                     {run && <button type="button" className="ui-btn report-replay" onClick={() => onOpen(project, run)}><Icon name="play" size={14} /> Buka replay</button>}
                   </td>

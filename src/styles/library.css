@@ -14,8 +14,8 @@
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 16px;
 }
-.lib-stats.report-summary { grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 4px; }
-.lib-stats > div { display: flex; flex-direction: column; gap: 4px; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); color: var(--card-foreground); box-shadow: var(--shadow-sm); min-width: 0; }
+.lib-stats.report-summary { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.lib-stats > div, .lib-stats > button { display: flex; flex-direction: column; gap: 4px; padding: 18px 20px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); color: var(--card-foreground); box-shadow: var(--shadow-sm); min-width: 0; }
 .lib-stats span:first-child { display: flex; align-items: center; gap: 10px; color: var(--muted-foreground); font-size: 14px; font-weight: 400; }
 /* decorative stat icon tile (no TSX hook needed) */
 .lib-stats span:first-child::before { content: ""; flex: none; width: 24px; height: 24px; border-radius: 8px; background: radial-gradient(circle at center, var(--primary) 0 3px, transparent 4px), var(--primary-soft); }
@@ -300,5 +300,13 @@ select.ui-input { appearance: auto; }
 }
 /* folder view: tabs hug their content; Skema summary tiles match the flat look */
 .lib-tabs { align-self: flex-start; }
-.lib-stats > div { box-shadow: none; background: color-mix(in oklch, var(--canvas) 50%, white); }
+.lib-stats > div, .lib-stats > button { box-shadow: none; background: color-mix(in oklch, var(--canvas) 50%, white); }
+/* clickable report cards (filter by status) */
+.lib-stats > button { font: inherit; text-align: left; cursor: pointer; transition: border-color var(--t), box-shadow var(--t); }
+.lib-stats > button:hover { border-color: var(--primary); }
+.lib-stats > button:focus-visible { outline: 0; box-shadow: var(--focus); }
+.lib-stats > button[aria-pressed="true"] { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary-soft); }
+.report-tools { display: flex; margin-top: 20px; }
+.report-tools .lib-search { flex: 0 1 360px; }
+.report-table { margin-top: 16px; }
 .lib-stats strong { font-weight: 700; }
