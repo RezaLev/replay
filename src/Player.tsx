@@ -9,7 +9,7 @@ import GuideView, { type GuideImageUrl } from './GuideView.tsx';
 import { hasGuideMarks } from './VideoHighlight.tsx';
 import VideoPlayer, { type TimelineMark, type VideoPlayerHandle } from './VideoPlayer.tsx';
 import type { GuideData, GuideStep } from '../shared/guide.ts';
-import { PlaylistPanel, takeAutoplay, useMediaQuery, usePlaylist, type PlaylistData } from './Playlist.tsx';
+import { PlaylistNav, PlaylistPanel, takeAutoplay, useMediaQuery, usePlaylist, type PlaylistData } from './Playlist.tsx';
 
 export interface PlayerProps {
   title: string;
@@ -341,6 +341,8 @@ export default function Player({
       <div className="rp-viewtabs" role="radiogroup" aria-label="Tampilan rekaman">
         {([['video', 'Video', 'clapperboard'], ['guide', 'Panduan', 'list-checks']] as const).map(([key, label, icon]) => <button key={key} type="button" role="radio" aria-checked={view === key} className={view === key ? 'on' : ''} onClick={() => changeView(key)}><Icon name={icon} size={16} />{label}{key === 'guide' && <em>{guide.steps.length}</em>}</button>)}
       </div>
+      {/* The next recording opens in Panduan too (also when this one was opened by a #panduan link). */}
+      {pl && view === 'guide' && <PlaylistNav ctl={pl} onPick={item => { pref.set(VIEW_KEY, 'guide'); pl.data.onOpen(item.runId!); }} />}
     </div>}
     {guide && view === 'guide' && <GuideView guide={guide} imageUrl={guideImageUrl} onSeekVideo={seekGuideStep} notes={guideNotes} onNote={onGuideNote} exportMeta={{ title, project: projectPill || undefined, sourceUrl: `${location.origin}${location.pathname}#panduan` }} />}
     <div className={`rp${topbar ? ' rp-standalone' : ''}${view === 'guide' ? ' rp-off' : ''}`}>

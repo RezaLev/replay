@@ -276,6 +276,56 @@ test('pemutar video: layar penuh menampilkan sorotan dan timeline, berlanjut ke 
   });
 });
 
+test('Panduan: tombol rekaman sebelumnya/berikutnya dan daftar putar, tetap di Panduan', async ({ page }) => {
+  const suffix = Date.now().toString(36);
+  const batch = { batchId: `pn-${suffix}`, batchLabel: `Batch halaman publik ${suffix}` };
+  const a = await upload(suffix, 'g.spec.ts › Awal', batch);
+  const b = await upload(suffix, 'h.spec.ts › Akhir', { ...batch, startedAt: new Date(T0 + 60_000).toISOString() });
+  await login(page);
+  const nav = page.getByRole('group', { name: 'Pindah rekaman' });
+  const at = async (r: { projectId: string; runId: string }) => {
+    await expect(page).toHaveURL(new RegExp(`/recordings/${r.projectId}/${r.runId}\\?daftar=batch`));
+    await expect(page.getByRole('radio', { name: /Panduan/ })).toBeChecked();
+  };
+  await page.goto(`/recordings/${a.projectId}/${a.runId}?daftar=batch#panduan`);
+  await at(a);
+  await expect(nav.getByRole('button', { name: 'Rekaman sebelumnya' })).toBeDisabled();
+  await nav.getByRole('button', { name: 'Rekaman berikutnya' }).click();
+  await at(b);
+  await expect(nav.getByRole('button', { name: 'Rekaman berikutnya' })).toBeDisabled();
+  const list = nav.getByTestId('playlist');
+  const toggle = nav.getByRole('button', { name: /^Daftar putar/ });
+  await toggle.click();
+  await expect(list).toBeVisible();
+  await shot(page, 'guide-nav-1280');
+  await page.keyboard.press('Escape');
+  await expect(list).toHaveCount(0);
+  await toggle.click();
+  await list.getByRole('link').first().click();
+  await at(a);
+  await expect(list).toHaveCount(0);
+
+  await test.step('Ponsel: tombol dan daftar muat di layar', async () => {
+    await page.setViewportSize({ width: 390, height: 780 });
+    await toggle.click();
+    await shot(page, 'guide-nav-390');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    for (const el of [nav, list]) {
+      const r = (await el.boundingBox())!;
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.width).toBeLessThanOrEqual(390);
+    }
+  });
+
+  await test.step('Tampilan Video dan rekaman tanpa daftar: tombol tidak tampil', async () => {
+    await page.getByRole('radio', { name: 'Video' }).click();
+    await expect(nav).toHaveCount(0);
+    await page.goto(`/recordings/${a.projectId}/${a.runId}#panduan`);
+    await expect(page.getByRole('radio', { name: /Panduan/ })).toBeChecked();
+    await expect(nav).toHaveCount(0);
+  });
+});
+
 test('pemutar video: video gagal dimuat bisa dicoba lagi', async ({ page }) => {
   const rec = await upload(Date.now().toString(36), 'c.spec.ts › Gagal muat');
   await login(page);

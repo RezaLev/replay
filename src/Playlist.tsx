@@ -375,3 +375,33 @@ export function PlaylistPanel({ ctl, className = '', onPick }: {
     </section>
   );
 }
+
+/** Compact list control of the Panduan view, where the playlist panel is not shown: previous, list, next. */
+export function PlaylistNav({ ctl, onPick }: { ctl: PlaylistController; onPick: (item: PlaylistItem) => void }) {
+  const { data, prev, next } = ctl;
+  const [open, setOpen] = useState(false);
+  const ref = useRef<HTMLDivElement>(null);
+  const btnRef = useRef<HTMLButtonElement>(null);
+  const position = data.items.findIndex(i => i.runId === data.currentId) + 1;
+  const pick = (item: PlaylistItem) => { setOpen(false); if (item.runId !== data.currentId) onPick(item); };
+
+  useEffect(() => {
+    if (!open) return;
+    const onDown = (e: PointerEvent) => { if (!ref.current?.contains(e.target as Node)) setOpen(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') { setOpen(false); btnRef.current?.focus(); } };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => { document.removeEventListener('pointerdown', onDown); document.removeEventListener('keydown', onKey); };
+  }, [open]);
+
+  return (
+    <div ref={ref} className="pl-nav" role="group" aria-label="Pindah rekaman">
+      <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon" aria-label="Rekaman sebelumnya" title={prev ? `Rekaman sebelumnya: ${prev.name}` : 'Tidak ada rekaman sebelumnya'} disabled={!prev} onClick={() => prev && pick(prev)}><Icon name="step-back" size={16} /></button>
+      <button ref={btnRef} type="button" className="ui-btn pl-nav-list" aria-label={`Daftar putar: ${data.title}, ${position} dari ${data.items.length}`} aria-expanded={open} title={data.title} onClick={() => setOpen(v => !v)}>
+        <Icon name={data.kind === 'skema' ? 'list-checks' : 'list-video'} size={16} /><span className="pl-nav-title">{data.title}</span><span className="pl-pos">{position} / {data.items.length}</span>
+      </button>
+      <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon" aria-label="Rekaman berikutnya" title={next ? `Rekaman berikutnya: ${next.name}` : 'Tidak ada rekaman berikutnya'} disabled={!next} onClick={() => next && pick(next)}><Icon name="step-forward" size={16} /></button>
+      {open && <PlaylistPanel className="pl-pop" ctl={{ ...ctl, collapsed: false, setCollapsed: () => setOpen(false) }} onPick={pick} />}
+    </div>
+  );
+}

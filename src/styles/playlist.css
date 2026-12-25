@@ -71,3 +71,18 @@
 .pl-inline .pl-list { max-height: 50vh; }
 .pl-row.disabled { cursor: default; opacity: .5; }
 .pl-row.disabled:hover { background: none; }
+
+/* Panduan view: previous / list / next at the right end of the Video | Panduan tabs */
+.pl-nav { position: relative; display: flex; align-items: center; gap: 4px; min-width: 0; }
+.pl-nav > .ui-btn { flex: none; height: 34px; }
+.pl-nav > .pl-nav-list { flex: 0 1 auto; min-width: 0; }
+.pl-nav-title { max-width: 220px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pl-nav .pl-pos { flex: none; }
+.pl-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 20; width: min(380px, calc(100vw - 28px)); box-shadow: 0 12px 40px rgb(24 16 48 / .18); }
+.pl-pop .pl-list { max-height: min(420px, 50vh); }
+@media (max-width: 700px) {
+  .pl-nav { gap: 0; }
+  .pl-nav-title, .pl-nav-list > .icon { display: none; }
+  .pl-nav > .pl-nav-list { padding: 0 8px; }
+  .pl-nav > .ui-btn-icon { width: 34px; }
+}

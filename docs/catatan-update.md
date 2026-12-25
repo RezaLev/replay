@@ -6,6 +6,7 @@
 - **Tombol ← →** di keyboard pindah ke langkah sebelumnya/berikutnya (dulu mundur/maju 5 detik).
 - Tombol maju/mundur 1 frame dihapus dari pemutar; pintasan `,` dan `.` tetap ada.
 - Di layar penuh ada tombol **Daftar putar** untuk memilih video lain tanpa keluar dari layar penuh, dan judul rekaman tampil di kiri atas.
+- Tampilan **Panduan** punya tombol rekaman sebelumnya/berikutnya dan daftar putar; rekaman yang dipilih langsung terbuka di Panduan.
 
 ## 25 Desember 2026: outline digambar Playwright (kit `2af99aa5584f`)
 
