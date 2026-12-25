@@ -5,7 +5,9 @@ from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, quote
 from pathlib import Path
 from localize import localize_action, localize_expect, matcher_arg, describe_locator, short_url, MASK, SECRET_EL
 
-SECRET = re.compile(r'password|authorization|token|cookie|secret|api[_-]?key|session',re.I)
+# names of request/response fields and URL parameters; card data by name too (expiry is too short to be masked by value)
+SECRET = re.compile(r'password|authorization|token|cookie|secret|api[_-]?key|session'
+    r'|card[_-]?(?:number|num$|no$|exp|cvv|cvc)|(?:^|[_-])(?:cvv|cvc|csc)2?$|exp(?:iry|iration)?[_-]?(?:month|year)',re.I)
 TEXT_SECRET = re.compile(r'(?i)(bearer\s+|(?:password|token|secret|api[_-]?key|authorization)\s*[=:]\s*)([^\s,;]+)')
 ACTION_PREFIXES = (
     'page.goto', 'page.reload', 'page.goBack', 'page.goForward', 'page.waitForURL',

@@ -9,6 +9,7 @@
 - `--pause 0` mematikan outline sekaligus jedanya.
 - Rekaman lama tetap memakai sorotan dari pemutar.
 - Kit `6709d4ab1bfc` memperbaiki logo/gambar yang tampil rusak di foto Panduan bila belum selesai dimuat saat aksi terjadi.
+- Kit `43e73dd5869d`: data kartu di tab Request (nomor, CVV, bulan dan tahun masa berlaku) disamarkan berdasarkan nama kolomnya, di kit dan di server. Digit awal/akhir kartu dari respons penyedia pembayaran (`masked_card`) tetap terlihat.
 - Popup Midtrans asli sudah direkam ulang: nomor kartu dan masa berlaku blur, outline pas, popup tampil di Panduan.
 
 ## 25 Desember 2026: kit `27311303cf09` (commit `29a5915`)

@@ -140,8 +140,9 @@ export function timingSafeEqualHex(a: string, b: string): boolean {
   return diff === 0;
 }
 
-export const SECRET_KEY_RE = /password|authorization|token|cookie|secret|api[_-]?key|session/i;
-export const PUBLIC_SECRET_RE = /password|authorization|token|cookie|secret|api[_-]?key/i;
+// Same names as SECRET in scripts/trace_capture.py (a test compares them); share links keep session names visible.
+export const SECRET_KEY_RE = /password|authorization|token|cookie|secret|api[_-]?key|session|card[_-]?(?:number|num$|no$|exp|cvv|cvc)|(?:^|[_-])(?:cvv|cvc|csc)2?$|exp(?:iry|iration)?[_-]?(?:month|year)/i;
+export const PUBLIC_SECRET_RE = /password|authorization|token|cookie|secret|api[_-]?key|card[_-]?(?:number|num$|no$|exp|cvv|cvc)|(?:^|[_-])(?:cvv|cvc|csc)2?$|exp(?:iry|iration)?[_-]?(?:month|year)/i;
 
 export function scrubUploaded(value: unknown): unknown {
   if (Array.isArray(value)) return value.slice(0, 2000).map(scrubUploaded);

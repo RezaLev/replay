@@ -767,6 +767,18 @@ class GuideQualityTest(unittest.TestCase):
             with zipfile.ZipFile(trace, 'w') as z: z.writestr('0-trace.trace', '\n'.join(json.dumps(x) for x in lines))
             with zipfile.ZipFile(trace) as z: return trace_capture.secret_values(z, {})
 
+    def test_card_fields_of_requests_are_hidden_by_name(self):
+        hidden = '[disembunyikan]'
+        for key in ('card_exp_month', 'card_exp_year', 'cardNumber', 'card_number', 'card_cvv', 'cvv', 'cvc2', 'expMonth', 'expiry_year', 'expiration-month'):
+            self.assertEqual(trace_capture.scrub({key: '12'}), {key: hidden}, key)
+        self.assertNotIn('2030', trace_capture.scrub('https://api.test/v2/token?card_exp_year=2030&x=1'))
+        for key in ('expiry_time', 'expiry', 'expires_in', 'masked_card', 'card_type', 'save_card', 'credit_card', 'card_note', 'export_year'):
+            self.assertEqual(trace_capture.scrub({key: '12'}), {key: '12'}, key)
+
+    def test_server_hides_the_same_field_names(self):
+        ts = (Path(trace_capture.__file__).parents[1] / 'workers/lib/types.ts').read_text(encoding='utf-8')
+        self.assertIn(f'SECRET_KEY_RE = /{trace_capture.SECRET.pattern}/i;', ts)
+
     def test_card_number_and_expiry_are_secret(self):
         for name in ('input[autocomplete="cc-number"]', '#card-expiry', 'internal:label="Card number"i', "getByLabel('Nomor kartu')", '#cardNumber'):
             self.assertTrue(localize.SECRET_EL.search(name), name)
