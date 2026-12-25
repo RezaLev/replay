@@ -86,8 +86,8 @@ export function renderSnapshotHtml(snapshots, index, frameUrl = () => null) {
     out.push('<', tag);
     const isFrame = upper === 'IFRAME' || upper === 'FRAME';
     const isImg = upper === 'IMG';
-    const hasCurSrc = isImg && entries.some((e) => e[0] === CUR_SRC);
-    const inPicture = upper === 'SOURCE' && parentTag === 'PICTURE' && parentAttrs?.some((e) => e[0] === CUR_SRC);
+    const hasCurSrc = isImg && entries.some((e) => e[0] === CUR_SRC && e[1]); // '' = still loading: its src is the right one
+    const inPicture = upper === 'SOURCE' && parentTag === 'PICTURE' && parentAttrs?.some((e) => e[0] === CUR_SRC && e[1]);
     const badMeta = upper === 'META' && entries.some((e) => e[0].toLowerCase() === 'http-equiv' && !SAFE_META.has(String(e[1]).trim().toLowerCase()));
     for (const [k, v] of entries) {
       const lk = k.toLowerCase();
@@ -99,7 +99,7 @@ export function renderSnapshotHtml(snapshots, index, frameUrl = () => null) {
       if (isFrame && (lk === 'srcdoc' || lk === 'sandbox')) attr = `__playwright_${lk}__`;
       if (upper === 'OBJECT' && lk === 'data') attr = '__playwright_data__';
       if (upper === 'EMBED' && lk === 'src') attr = '__playwright_src__';
-      if (isImg && k === CUR_SRC) attr = 'src';
+      if (isImg && k === CUR_SRC && hasCurSrc) attr = 'src';
       if ((lk === 'src' || lk === 'srcset') && (hasCurSrc || inPicture)) attr = '_' + attr;
       if (badMeta && (lk === 'http-equiv' || lk === 'content')) attr = '_' + k;
       out.push(' ', attr, '="', escAttr(v), '"');
@@ -206,14 +206,15 @@ function pageScript() {
 // ---------- resource lookup (port of SnapshotRenderer.resourceByUrl) ----------
 function stripHash(u) { try { const x = new URL(u); x.hash = ''; return x.toString(); } catch { return u; } }
 
-function findResource(resources, snapshots, index, url, method) {
+export function findResource(resources, snapshots, index, url, method) {
   const snap = snapshots[index];
   let same, other;
   for (const r of resources) {
     if (typeof r.mono === 'number' && r.mono >= snap.timestamp) break;
     if (r.status !== 304 && r.url === url && r.method === method) { if (r.frameref === snap.frameId) same = r; else other = r; }
   }
-  let res = same ?? other;
+  // still loading when the snapshot was taken: a picture with the logo that came a moment later beats a broken image
+  let res = same ?? other ?? resources.find((r) => r.url === url && r.method === method && r.status === 200);
   if (res && /^(video|audio)\//.test(res.mime || '')) {
     // media is fetched with Range requests; keep the biggest recorded chunk (normally the whole file)
     for (const r of resources) {

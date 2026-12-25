@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { renderSnapshotHtml, renderContextOptions, PRINT_W, PRINT_H } from '../scripts/guide_boxes.mjs';
+import { findResource, renderSnapshotHtml, renderContextOptions, PRINT_W, PRINT_H } from '../scripts/guide_boxes.mjs';
 
 // snapshot 0 is full; snapshot 1 re-uses its <ul> (node 7) and its <head> (node 2) via back-references.
 const s0 = { snapshotName: 'before@c1', html: ['HTML', {}, ['HEAD', {}, ['STYLE', {}, 'p>a{}']], ['BODY', {}, ['UL', { class: 'l' }, ['LI', {}, 'a<b'], ['LI', {}, 'two']], ['SCRIPT', {}, 'evil()']]] };
@@ -130,4 +130,19 @@ test('output larger than a pipe buffer (64 KB) arrives whole', { timeout: 90000 
   const res = runJob({ f: [snap(html)] }, targets);
   assert.equal(Object.keys(res.images).length, 24);
   assert.ok(JSON.stringify(res).length > 65536, `${JSON.stringify(res).length}`);
+});
+
+test('an image that finished loading after the snapshot is still drawn; an earlier one wins', () => {
+  const r = (mono, sha1, status = 200) => ({ url: 'http://x/logo.svg', method: 'GET', status, mono, frameref: 'f', sha1 });
+  const at = (list) => findResource(list, [{ frameId: 'f', timestamp: 100 }], 0, 'http://x/logo.svg', 'GET')?.sha1;
+  assert.equal(at([r(120, 'later')]), 'later');
+  assert.equal(at([r(90, 'before'), r(120, 'later')]), 'before');
+  assert.equal(at([r(120, 'failed', 404)]), undefined);
+});
+
+test('an image still loading at the snapshot (empty current src) keeps its own src', () => {
+  const img = (cur) => renderSnapshotHtml([{ html: ['IMG', { __playwright_current_src__: cur, src: 'logo.svg' }] }], 0);
+  assert.match(img(''), / src="logo\.svg"/);
+  assert.doesNotMatch(img(''), / src=""/);
+  assert.match(img('http://x/big.svg'), / src="http:\/\/x\/big\.svg"/);
 });

@@ -8,6 +8,8 @@
 - Memperbaiki kit `27311303cf09`: di Playwright 1.59 sampai 1.63, judul aksi bawaan Playwright bisa muncul di video dan memuat nilai yang diketik.
 - `--pause 0` mematikan outline sekaligus jedanya.
 - Rekaman lama tetap memakai sorotan dari pemutar.
+- Kit `6709d4ab1bfc` memperbaiki logo/gambar yang tampil rusak di foto Panduan bila belum selesai dimuat saat aksi terjadi.
+- Popup Midtrans asli sudah direkam ulang: nomor kartu dan masa berlaku blur, outline pas, popup tampil di Panduan.
 
 ## 25 Desember 2026: kit `27311303cf09` (commit `29a5915`)
 
@@ -38,4 +40,3 @@ Yang sudah diuji: macOS 15, Python 3.9 (pengolahan rekaman) dan 3.14, Playwright
 - Jeda ikut dihitung dalam `timeout` tes di `playwright.config` proyek (bawaan Playwright 30 detik per tes): 40 aksi menambah sekitar 16 detik.
 - Rahasia yang tampil sebagai teks biasa di luar kolom isian perlu diberi atribut `data-replay-mask`.
 - Di Firefox blur mungkin tidak berfungsi sepenuhnya; rekam alur berisi data kartu di Chromium.
-- Popup Midtrans asli belum direkam ulang dengan versi ini.
