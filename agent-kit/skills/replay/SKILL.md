@@ -21,6 +21,8 @@ Opsi tambahan sebelum pemisah `--`:
 - `--project-root /abs/path/ke/repo`: tentukan folder root proyek (wajib jika perintah dijalankan dari subdirektori/direktori sementara agar folder di Replay tidak tercecer).
 - `--runner "pnpm exec playwright"`: ganti command Playwright bila memakai `pnpm`, `yarn`, atau path binary tertentu.
 - `--no-import`: lewati import katalog skenario (lihat 1b).
+- `--no-mask`: jangan blur kolom rahasia di video.
+- `--pause <ms>`: jeda sebelum tiap aksi (bawaan 400) supaya sorotan elemen sempat terlihat di video; `0` = tanpa jeda. Butuh Playwright dengan opsi video `showActions`; versi lama mengabaikannya. Jeda ikut dihitung dalam timeout tes, jadi kecilkan bila tes dengan banyak aksi mendekati batasnya.
 
 Wrapper ini menyetel `REPLAY_RECORD=1` dan `--trace=on`, sehingga disarankan `playwright.config.*` proyek mengaktifkan perekaman saat `REPLAY_RECORD` diset:
 
@@ -39,6 +41,14 @@ use: {
 ```
 
 Tanpa `actionTimeout`, klik/isi ke elemen yang tidak muncul menunggu sampai seluruh `timeout` tes habis, sehingga tes gagal baru tercatat setelah beberapa menit dan videonya berisi layar diam. Dengan batas per aksi, tes langsung gagal di langkah yang bermasalah.
+
+### Kolom rahasia di video dan gambar (otomatis)
+Runner memuat `record_hook.cjs` ke Playwright, sehingga kolom rahasia (kata sandi, nomor kartu, masa berlaku, CVV, OTP, PIN, token; dikenali dari `id`, `name`, label, `placeholder`, atau `autocomplete`) tampil blur di video dan gambar, di semua halaman, iframe, dan context. Nilai aslinya tetap terkirim dan proyek tidak perlu diubah.
+
+- Rahasia yang tampil sebagai teks biasa di luar kolom (mis. API key yang baru dibuat) tidak dikenali: beri atribut `data-replay-mask` pada elemennya.
+- Tanpa runner, muat sendiri: `REPLAY_RECORD=1 NODE_OPTIONS="--require <skill-dir>/scripts/record_hook.cjs" npx playwright test`.
+- `--no-mask` mematikannya (mis. bila tes membandingkan screenshot berisi kolom itu).
+- `collect.py` mencetak `PERINGATAN` bila video masih menampilkan isi kolom rahasia. Jangan bagikan video itu; rekam ulang lewat runner.
 
 ### Wajib untuk Timeline skenario
 - Bungkus setiap tahap alur pada tes Playwright dengan **`await test.step('Nama langkah', async () => { ... })`** (atau lampirkan attachment JSON `Replay timeline` berisi array `{ langkah, waktu }`).

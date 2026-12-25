@@ -10,6 +10,8 @@ function parseArgs(argv) {
   let projectRoot = process.cwd();
   let runner = 'npx playwright';
   let importCatalog = true;
+  let mask = true;
+  let pause = 400;
   const sep = argv.indexOf('--');
   const head = sep >= 0 ? argv.slice(0, sep) : argv;
   const pwArgs = sep >= 0 ? argv.slice(sep + 1) : [];
@@ -20,16 +22,20 @@ function parseArgs(argv) {
     else if (a === '--project-root' && head[i + 1]) projectRoot = path.resolve(head[++i]);
     else if (a === '--runner' && head[i + 1]) runner = head[++i];
     else if (a === '--no-import') importCatalog = false;
+    else if (a === '--no-mask') mask = false;
+    else if (a === '--pause' && head[i + 1]) pause = Math.max(0, Number(head[++i]) || 0);
     else if (a === '-h' || a === '--help') {
       console.log(
-        'Pemakaian: node run_playwright_replay.mjs [--title "Judul"] [--project-root /path/repo] [--runner "npx playwright"] [--no-import] -- [argumen playwright...]\n' +
+        'Pemakaian: node run_playwright_replay.mjs [--title "Judul"] [--project-root /path/repo] [--runner "npx playwright"] [--no-import] [--no-mask] [--pause 400] -- [argumen playwright...]\n' +
           'Sebelum tes dijalankan, daftar SEMUA tes (playwright test --list) diimpor ke folder Replay lewat import_scenarios.py\n' +
-          'agar tab Skema juga menampilkan skenario yang belum dijalankan. --no-import melewati langkah ini.',
+          'agar tab Skema juga menampilkan skenario yang belum dijalankan. --no-import melewati langkah ini.\n' +
+          'Kolom rahasia (nomor kartu, CVV, OTP, kata sandi, token) diblur di video dan gambar; --no-mask mematikannya.\n' +
+          '--pause: jeda (ms) sebelum tiap aksi supaya sorotan elemen terlihat di video; 0 = tanpa jeda.',
       );
       process.exit(0);
     }
   }
-  return { title, projectRoot, runner, pwArgs, importCatalog };
+  return { title, projectRoot, runner, pwArgs, importCatalog, mask, pause };
 }
 
 /** Playwright args that choose the config / projects (kept for --list); test filters (files, --grep, ...) are dropped. */
@@ -74,13 +80,27 @@ function importCatalogList(cmd, runnerArgs, pwArgs, tmpDir) {
   if (imp.status !== 0) console.error('Replay: import skenario gagal; tes tetap dijalankan.');
 }
 
-const { title, projectRoot, runner, pwArgs, importCatalog } = parseArgs(process.argv.slice(2));
+const { title, projectRoot, runner, pwArgs, importCatalog, mask, pause } = parseArgs(process.argv.slice(2));
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const collectPy = path.join(scriptDir, 'collect.py');
 if (!existsSync(collectPy)) {
   console.error(`collect.py tidak ditemukan di ${collectPy}`);
   process.exit(1);
 }
+
+/** Env that preloads record_hook.cjs into Playwright and its workers (existing NODE_OPTIONS are kept). */
+function hookEnv() {
+  const env = { REPLAY_MASK: mask ? '1' : '0', REPLAY_ACTION_PAUSE: String(pause) };
+  const hook = path.join(scriptDir, 'record_hook.cjs');
+  if (!mask && !pause) return env;
+  if (!existsSync(hook)) {
+    console.error('Replay: record_hook.cjs tidak ditemukan; kolom rahasia akan terlihat di video.');
+    return { ...env, REPLAY_ACTION_PAUSE: '0' };
+  }
+  const quoted = `"${hook.replace(/[\\"]/g, '\\$&')}"`;
+  return { ...env, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${quoted}`.trim() };
+}
+const recordEnv = { ...process.env, ...hookEnv() };
 
 const tmpDir = mkdtempSync(path.join(os.tmpdir(), 'replay-pw-'));
 const reportPath = path.join(tmpDir, 'report.json');
@@ -113,7 +133,7 @@ try {
     cwd: process.cwd(),
     stdio: 'inherit',
     env: {
-      ...process.env,
+      ...recordEnv,
       REPLAY_RECORD: '1',
       PLAYWRIGHT_JSON_OUTPUT_NAME: reportPath,
       PW_TEST_HTML_REPORT_OPEN: 'never',
@@ -125,7 +145,7 @@ try {
     const colRes = spawnSync('python3', [collectPy, reportPath, projectRoot, title], {
       cwd: process.cwd(),
       stdio: 'inherit',
-      env: process.env,
+      env: { ...process.env, REPLAY_ACTION_PAUSE: recordEnv.REPLAY_ACTION_PAUSE },
     });
     if (colRes.status && exitCode === 0) exitCode = colRes.status;
   } else {

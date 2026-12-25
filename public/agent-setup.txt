@@ -24,7 +24,7 @@ rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/repl
 Isi zip:
 - `README.md`
 - `skills/replay/SKILL.md`, `skills/replay/VERSION` (versi kit)
-- `skills/replay/scripts/run_playwright_replay.mjs`, `collect.py`, `import_scenarios.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`
+- `skills/replay/scripts/run_playwright_replay.mjs`, `collect.py`, `import_scenarios.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`, `record_hook.cjs`, `mask_secrets.js`
 - `mcp/mcp-config.example.json`
 - `ci/github-actions-replay.yml`
 - `rules/AGENTS-replay-snippet.md`

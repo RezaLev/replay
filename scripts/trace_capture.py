@@ -254,7 +254,7 @@ def _snapshot_target(snaps, index):
     if not found: return None,None
     tag,attrs=found[0]
     typ=(attrs.get('type') or '').lower() if tag=='INPUT' else tag.lower()
-    label=attrs.get('aria-label') or labels.get(attrs.get('id') or '\0') or attrs.get('placeholder') or None
+    label=attrs.get('aria-label') or labels.get(attrs.get('id') or '\0') or (attrs.get('placeholder') if re.search(r'[^\W\d_]{2}',str(attrs.get('placeholder') or '')) else None)  # "1234 1234" names nothing
     return typ,(label.strip()[:80] if isinstance(label,str) and label.strip() else None)
 
 def _snapshot_elements(snaps, index):
@@ -343,19 +343,40 @@ def _redact(value, secrets):
             if q!=sv and q in value: value=value.replace(q,MASK)
     return value
 
+def _secret_field(a):
+    """True for the attributes of a secret field: a password, a secret-looking name, or hidden by mask_secrets.js while
+    recording (which also sees wrapping labels), so texts and pictures hide exactly what the video hides."""
+    return (str(a.get('type') or '').lower()=='password' or 'text-security' in str(a.get('style') or '')
+            or any(SECRET_EL.search(str(a[k])) for k in ('id','name','aria-label','placeholder','autocomplete') if a.get(k)))
+
 def _typed_into_secret(snaps, index, text):
     """True when a secret field (type=password, or its name/label looks secret) holds `text` in snaps[index]."""
     for tag,a,_ in _snapshot_elements(snaps,index):
         if tag.upper() in ('INPUT','TEXTAREA') and text in str(a.get('__playwright_value_') or a.get('value') or ''):
-            if str(a.get('type') or '').lower()=='password': return True
-            if any(SECRET_EL.search(str(a[k])) for k in ('id','name','aria-label','placeholder','autocomplete') if a.get(k)): return True
+            if _secret_field(a): return True
     return False
 
-def secret_values(z, nodes=None):
+def _mask_frames(frames, secrets):
+    """Copy of the DOM snapshots (frameId -> list) with secret values masked in field values and visible text, so the
+    guide pictures rendered from them do not show them. The node structure stays the same (back-references use it)."""
+    def value(a,v):
+        return MASK if v and _secret_field(a) else _redact(v,secrets)
+    def walk(n,tag=''):
+        if isinstance(n,str): return n if tag in ('STYLE','SCRIPT') else _redact(n,secrets)
+        if not (isinstance(n,list) and n and isinstance(n[0],str)): return n
+        tag=n[0].upper(); a=n[1] if len(n)>1 and isinstance(n[1],dict) else None
+        if a and tag in ('INPUT','TEXTAREA') and str(a.get('type') or '').lower() not in ('checkbox','radio','submit','button','hidden'):
+            n=[n[0],{k:(value(a,v) if k in ('value','__playwright_value_') and isinstance(v,str) else v) for k,v in a.items()},*n[2:]]
+        return [n[0],*n[1:2],*(walk(c,tag) for c in n[2:])]
+    return {fid:[{**{k:v for k,v in sn.items() if k!='_nodes'},'html':walk(sn.get('html'))} for sn in fl] for fid,fl in frames.items()}
+
+def secret_values(z, nodes=None, shown=None):
     """Values typed into secret fields anywhere in the trace (locator/label/placeholder looks secret, or the target
     input is type=password in the DOM snapshot). page.keyboard.type() names no element: its text is secret when a secret
     field holds it afterwards, or when the last element acted on was secret.
-    Used to mask the same value wherever else it shows up."""
+    Used to mask the same value wherever else it shows up.
+    `shown` (list, optional) receives the wall-clock ms at which a secret was typed in plain sight: into a field that is
+    neither type=password nor covered by mask_secrets.js, so the video and the screencast frames show it from then on."""
     nodes=_call_tree(z) if nodes is None else nodes
     out=set(); _NODE_CACHE.clear()
     for n in nodes.values():
@@ -363,12 +384,13 @@ def secret_values(z, nodes=None):
         if n['method']=='pw:api' and isinstance(v,str) and (n['title'] or '').lower().startswith(('fill','type','press sequentially')) and describe_locator(n['params'].get('locator',''))[1]:
             out.add(v)
     for name in (x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
-        fills={}; keyboard={}; per_frame={}; last=None; secret_calls=set(); _NODE_CACHE.clear()
+        fills={}; keyboard={}; per_frame={}; last=None; secret_calls=set(); base=0; at={}; plain={}; _NODE_CACHE.clear()
         for line in z.read(name).splitlines():
             try:j=json.loads(line)
             except ValueError:continue
+            if j.get('type')=='context-options': base=j.get('wallTime',0)-j.get('monotonicTime',0)
             if j.get('type')=='before':
-                prm=j.get('params') or {}; cid=j.get('callId')
+                prm=j.get('params') or {}; cid=j.get('callId'); at[cid]=base+j.get('startTime',0)
                 if j.get('method') in ('keyboardType','keyboardInsertText') or (j.get('class')=='Keyboard' and j.get('method') in ('type','insertText')):
                     if isinstance(prm.get('text'),str) and prm['text']:
                         keyboard[cid]=prm['text']
@@ -386,10 +408,16 @@ def secret_values(z, nodes=None):
                 cid=sn.get('callId')
                 if cid==last and cid not in secret_calls or (cid in fills and fills[cid] not in out):
                     typ,label=_snapshot_target(fl,len(fl)-1)
-                    if typ=='password' or (label and SECRET_EL.search(label)):
+                    if typ=='password' or (label and SECRET_EL.search(label)) or any('__playwright_target__' in a and _secret_field(a) for _,a,_ in _snapshot_elements(fl,len(fl)-1)):
                         secret_calls.add(cid)
                         if cid in fills: out.add(fills[cid])
+                if shown is not None and (cid in fills or cid in keyboard):
+                    for tag,a,_ in _snapshot_elements(fl,len(fl)-1):
+                        held=str(a.get('__playwright_value_') or '')
+                        if tag.upper() in ('INPUT','TEXTAREA') and ('__playwright_target__' in a if cid in fills else keyboard[cid] in held):
+                            plain[cid]=str(a.get('type') or '').lower()!='password' and 'text-security' not in str(a.get('style') or '')
                 if cid in keyboard and keyboard[cid] not in out and _typed_into_secret(fl,len(fl)-1,keyboard[cid]): out.add(keyboard[cid])
+        if shown is not None: shown.extend(at.get(c,0) for c,p in plain.items() if p and fills.get(c,keyboard.get(c)) in out)
     _NODE_CACHE.clear()
     return sorted((v for v in out if len(v)>=3),key=len,reverse=True)
 
@@ -464,11 +492,13 @@ def _network_resources(z):
                         'frameref':s.get('_frameref'),'sha1':sha,'mime':mime,'size':content.get('size') or 0})
     return out
 
-def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEOUT, prints=None):
+def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEOUT, prints=None, places=None):
     """Render DOM snapshots in headless Chromium (scripts/guide_boxes.mjs): measure each target box and
     screenshot the render (2x WebP, <= GUIDE_MAX_IMAGE).
     frames: frameId -> [raw frame-snapshot dicts]; targets: [{'id','callId','frameId','index'}].
     Returns ({id: {'x','y','w','h'}}, {id: webp bytes}) — only for rendered targets. Any failure -> ({},{}) (never raises).
+    `places` (dict, optional) receives {'raw': {id: box}, 'after': {id: box}}: where the target was in the recorded page
+    at / after the action (= in the video).
     `prints` (dict, optional) receives {id: 64x36 grayscale thumbnail bytes} of the rendered images (see _same_picture)."""
     node=shutil.which('node'); script=Path(__file__).with_name('guide_boxes.mjs')
     if not targets or not node or not script.is_file() or not _boxes_enabled(): return {},{}
@@ -476,7 +506,9 @@ def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEO
         with tempfile.TemporaryDirectory(prefix='replay-boxes-') as tmp:
             tmp=Path(tmp); rdir=tmp/'res'; rdir.mkdir()
             need={}
-            for t in targets: need[t['frameId']]=max(need.get(t['frameId'],-1),t['index'])
+            for t in targets:
+                for fid,i in [(t['frameId'],t['index']),*t.get('frames',{}).items(),*([(t['frameId'],t['after']['index']),*t['after'].get('frames',{}).items()] if t.get('after') else [])]:
+                    need[fid]=max(need.get(fid,-1),i)
             fr={fid:frames[fid][:i+1] for fid,i in need.items()}
             resources=[r for r in _network_resources(z) if r['url']]
             names=set(z.namelist())
@@ -501,10 +533,12 @@ def compute_boxes(z, frames, targets, project_root=None, timeout=GUIDE_BOX_TIMEO
             res=subprocess.run(cmd,capture_output=True,timeout=timeout,text=True,encoding='utf-8',errors='replace')
             if os.environ.get('REPLAY_GUIDE_BOXES_DEBUG') and res.stderr: print(res.stderr,file=__import__('sys').stderr)
             parsed=json.loads(res.stdout or '{}')
-            out={}
-            for k,b in (parsed.get('boxes') or {}).items():
-                if isinstance(b,dict) and all(isinstance(b.get(c),(int,float)) for c in ('x','y','w','h')) and b['w']>=0 and b['h']>=0:
-                    out[k]={c:b[c] for c in ('x','y','w','h')}
+            def clean(m):
+                return {k:{c:b[c] for c in ('x','y','w','h')} for k,b in (m or {}).items()
+                        if isinstance(b,dict) and all(isinstance(b.get(c),(int,float)) for c in ('x','y','w','h')) and b['w']>=0 and b['h']>=0}
+            out=clean(parsed.get('boxes'))
+            if places is not None:
+                for k in ('raw','after'): places[k]=clean(parsed.get(k))
             imgs={}
             for k,fp in (parsed.get('images') or {}).items():
                 try:
@@ -611,6 +645,37 @@ def _next_frame(fl, base, wall):
         if w>=wall: return w if w<=wall+GUIDE_FRAME_WAIT else None
     return None
 
+def _iframes(snaps, index):
+    """frameId -> bounding rect of the iframes in a snapshot whose content was recorded too."""
+    out={}
+    for tag,a,_ in _snapshot_elements(snaps,index):
+        src=str(a.get('src') or '')
+        if tag.upper() in ('IFRAME','FRAME') and src.startswith('/snapshot/'):
+            try: out[src.rsplit('/',1)[-1]]=json.loads(a.get('__playwright_bounding_rect__') or 'null')
+            except ValueError: out[src.rsplit('/',1)[-1]]=None
+    return out
+
+def _sub_snapshots(raw_frames, sub_frames, frame_id, index):
+    """iframe id -> index of the content it had in snapshot `index` of `frame_id` (nested iframes included)."""
+    out={}; main=raw_frames[frame_id][index]; todo=[(raw_frames[frame_id],index)]
+    while todo and sub_frames:
+        for fid in _iframes(*todo.pop()):
+            fl=sub_frames.get(fid)
+            if not fl or fid in out: continue
+            same=[i for i,sn in enumerate(fl) if sn.get('callId')==main.get('callId') and sn.get('phase')==main.get('phase')]
+            older=[i for i,sn in enumerate(fl) if (sn.get('timestamp') or 0)<=(main.get('timestamp') or 0)]
+            if same or older: out[fid]=(same or older)[-1]; todo.append((fl,out[fid]))
+    return out
+
+def _video_box(s, vp):
+    """(box, late): where the video shows a step's target; late = only after the action (fill() scrolls the page while it
+    focuses the field). (None, False) when the video never shows it."""
+    def seen(b): return bool(b) and b['w']>0 and b['h']>0 and 0<b['x']+b['w']/2<vp['w'] and 0<b['y']+b['h']/2<vp['h']
+    if seen(s['_rec']): return s['_rec'],False
+    if seen(s.get('_raw')): return s['_raw'],False
+    if seen(s.get('_after')): return s['_after'],True
+    return None,False
+
 def _highlight_timing(z, s, raw_frames, snap_at):
     """Video highlight fields of a step (GuideStep.frame / boxFrom / boxUntil), see shared/guide.ts."""
     out={}
@@ -649,9 +714,11 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
     Failed retry attempts / caught failures are left out, a hover that only leads to the next click is merged into it,
     navigations get a picture of the loaded page (never a blank frame), and every step carries the test.step it
     belongs to (`group`) and whether it happened in the page the video shows (`inVideo`)."""
-    nodes=_call_tree(z); tcalls=_test_calls(z,nodes); dropped,final=_dropped_calls(nodes); _NODE_CACHE.clear()
+    nodes=_call_tree(z); shown=[]; secrets=secret_values(z,nodes,shown); tcalls=_test_calls(z,nodes); dropped,final=_dropped_calls(nodes); _NODE_CACHE.clear()
     if vpage is None: vpage=video_page(z)[0]
-    steps=[]; raw_frames={}; snap_at={}; frame_ctx={}
+    try: pause=max(0,float(os.environ.get('REPLAY_ACTION_PAUSE') or 0))  # wait before each action, see record_hook.cjs
+    except ValueError: pause=0
+    steps=[]; raw_frames={}; snap_at={}; frame_ctx={}; sub_frames={}; sub_target={}
     for name in sorted(x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
         base=None; opts_vp=None; ctx_opts={}; calls={}; logs={}; inputs={}; snaps={}; frames={}; order=[]; ends={}; targets_dom={}; psnaps={}
         for line in z.read(name).splitlines():
@@ -684,6 +751,10 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
                     if sid in calls and sid not in targets_dom:
                         tg=_snapshot_target(fl,len(fl)-1)
                         if tg[0] or tg[1]: targets_dom[sid]=tg
+                elif sn.get('frameId') and isinstance(sn.get('html'),list):
+                    fl=sub_frames.setdefault(sn['frameId'],[]); fl.append(sn)
+                    if sid in calls and sid not in sub_target and _target_identity(fl,len(fl)-1):
+                        sub_target[sid]=sn['frameId']; targets_dom[sid]=_snapshot_target(fl,len(fl)-1)
                 if sid in calls and sn.get('isMainFrame',True):
                     key=(sid,sn.get('phase'))
                     if key not in snaps:
@@ -714,6 +785,8 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
             perform=[tm for tm,m in lg if _PERFORM.match(m)]; attempt=[tm for tm,m in lg if _ATTEMPT.match(m)]
             if action=='goto': marker=start
             else: marker=(perform[-1] if perform else inp.get('at') if inp.get('at') is not None else attempt[0] if attempt else start)
+            if action!='goto' and not perform and inp.get('at') is not None and pause:
+                marker=max(marker,min(marker+pause,end if isinstance(end,(int,float)) else marker))  # typed after the pause
             sb=snaps.get((cid,'before')) or {}; sa=snaps.get((cid,'after')) or {}
             page=sb.get('pageId') or sa.get('pageId') or default_page
             fl=frames.get(page) or []
@@ -767,9 +840,22 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
             continue
         loc=snap_at.get(s['_snap']) or snap_at.get(('action',s['_cid'])) or snap_at.get(f"input@{s['_cid']}")
         if loc: targets.append({'id':str(s['_cid']),'callId':s['_cid'],'frameId':loc[0],'index':loc[1],**_ctx_field(frame_ctx,loc[0]),**({'hover':True,**({'point':s['point']} if s['point'] else {})} if s['action'] in _POINTER_ACTIONS else {})})
-    prints={}
+    prints={}; places={}
+    for t in targets:
+        t['frames']=_sub_snapshots(raw_frames,sub_frames,t['frameId'],t['index'])
+        if t['callId'] in sub_target: t['targetFrame']=sub_target[t['callId']]
+        aft=snap_at.get(('after',t['callId']))
+        if aft and aft[0]==t['frameId'] and not t.get('hover'): t['after']={'index':aft[1],'frames':_sub_snapshots(raw_frames,sub_frames,*aft)}
+    for s in steps:
+        # recorded boxes of a target in an iframe are relative to that iframe: move them to where it is in the page
+        loc=snap_at.get(('action',s['_cid'])) or snap_at.get(('before',s['_cid']))
+        rect=_iframes(raw_frames[loc[0]],loc[1]).get(sub_target[s['_cid']]) if s['_cid'] in sub_target and loc else None
+        for k in ('box','point'):
+            if s[k] and s['_cid'] in sub_target: s[k]={**s[k],'x':s[k]['x']+rect['left'],'y':s[k]['y']+rect['top']} if rect else None
+        s['_rec']=s['box']
     if targets:
-        measured,rendered=compute_boxes(z,raw_frames,targets,project_root,prints=prints)
+        all_frames={**raw_frames,**sub_frames}
+        measured,rendered=compute_boxes(z,_mask_frames(all_frames,secrets) if secrets else all_frames,targets,project_root,prints=prints,places=places)
         # Box/image consistency rule: when the step image is the rendered snapshot, the box MUST come from that same
         # render (the recorded box may be from another scroll position/moment than the render); the recorded box and
         # point are kept only when the image is a screencast frame, or when the render found no target element.
@@ -783,6 +869,7 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
                 if not (isinstance(vp,dict) and vp.get('width') and vp.get('height')): vp=(t.get('context') or {}).get('viewport')
                 s['viewport']={'w':vp['width'],'h':vp['height']} if isinstance(vp,dict) and vp.get('width') and vp.get('height') else {'w':1280,'h':720}
             if s['action']=='goto': continue
+            s['_raw']=places.get('raw',{}).get(cid); s['_after']=places.get('after',{}).get(cid)
             b=measured.get(cid)
             if b and (s['box'] is None or cid in rendered):
                 s['box']=b
@@ -795,7 +882,7 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
         if s.get('_noimg'): pass
         elif s.get('_webp'):
             name=f'{n:03d}.webp'; images[name]=s['_webp']
-        elif s['ref']:
+        elif s['ref'] and not (shown and s['_t']>=min(shown)):  # a screencast frame cannot be masked
             try:
                 info=z.getinfo(s['ref'])
                 if info.file_size<=GUIDE_MAX_IMAGE:
@@ -804,6 +891,12 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
         step={'n':n,'text':s['text'],'action':s['action'],'waktu':s['waktu'],'url':s['url'],'pageTitle':s['pageTitle'],
               'image':name,'viewport':s['viewport'] if name or s['viewport'] else None,'box':s['box'],'point':s['point']}
         step.update(_highlight_timing(z,s,raw_frames,snap_at))
+        if s['action']!='goto' and s['box'] and s['viewport']:
+            vb,late=_video_box(s,s['viewport'])
+            if vb is None or any(abs(vb[k]-s['box'][k])>2 for k in vb): step['videoBox']=vb
+            if late:
+                end=s['_base']+max(s['_end'],s['_mono']); w=_next_frame(s['_fl'],s['_base'],end)
+                step['boxFrom']=iso(w if w is not None else end)
         if s['_group']: step['group']=str(scrub(s['_group']))[:200]
         if vpage and s['_page']!=vpage: step['inVideo']=False
         if s['_failed']: step['failed']=True
@@ -864,8 +957,8 @@ def capture(file, project_root=None):
         try: g,gi=guide(z,project_root,vpage=page_id)
         except (ValueError,KeyError,TypeError,OSError,zipfile.BadZipFile) as err:
             g,gi={'v':1,'steps':[]},{}; warn_unreadable('panduan tidak dibuat dari trace',err)
-        secrets=secret_values(z)
+        shown=[]; secrets=secret_values(z,shown=shown)
     # a value typed into a secret field is masked everywhere else it shows up (other fills, titles, logs, bodies)
     events=_redact(events,secrets); skema=_redact({'langkah':sc['langkah'],'ekspektasi':sc['ekspektasi']},secrets)
     if g['steps']: g=_redact(g,secrets)
-    return {'guide':g if g['steps'] else None,'guideImages':gi,'events':events,'videoStart':iso(video_start) if video_start is not None else None,'hasExplicitSteps':explicit_steps>0,'skema':skema,'secretValues':secrets}
+    return {'guide':g if g['steps'] else None,'guideImages':gi,'events':events,'videoStart':iso(video_start) if video_start is not None else None,'hasExplicitSteps':explicit_steps>0,'skema':skema,'secretValues':secrets,'secretShown':bool(shown)}

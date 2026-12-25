@@ -70,3 +70,23 @@ test('cleanGuide keeps valid frame / boxFrom / boxUntil and drops bad ones', () 
   assert.deepEqual(g.steps[0].frame, { w: 640, h: 450 }); assert.equal(g.steps[0].boxFrom, at(1.02)); assert.equal(g.steps[0].boxUntil, at(1.2));
   for (const k of ['frame', 'boxFrom', 'boxUntil', 'extra']) assert.equal(k in g.steps[1], false, k);
 });
+
+test('videoBox: the video marks the target where the video shows it, the picture keeps its own box', () => {
+  const moved = step(1, 5, { videoBox: { x: 100, y: 500, w: 200, h: 80 } });
+  assert.equal(highlightFrame(moved, 1280, 720)!.y, 500);
+  near(chipPlacement(moved)!.y, 1 - 500 / 720);
+  assert.equal(moved.box!.y, 200);
+  assert.deepEqual(highlightWindows([step(1, 5, { videoBox: null })], T0), []); // the video never shows it
+  const kept = cleanGuide({ v: 1, steps: [moved, step(2, 6, { videoBox: null }), step(3, 7)] })!.steps;
+  assert.deepEqual(kept[0].videoBox, moved.videoBox);
+  assert.equal(kept[1].videoBox, null);
+  assert.ok(!('videoBox' in kept[2]));
+});
+
+test('a late target is only marked when the video had time to show it', () => {
+  const late = step(1, 5, { boxFrom: at(5.02) });
+  assert.deepEqual(highlightWindows([late, step(2, 5.03)], T0).map(w => w.index), [1]);
+  assert.deepEqual(highlightWindows([late, step(2, 5.5)], T0).map(w => w.index), [0, 1]);
+  // a plain step keeps its highlight however soon the next one comes
+  assert.deepEqual(highlightWindows([step(1, 5), step(2, 5.03)], T0).map(w => w.index), [0, 1]);
+});

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import type { GuideData, GuideStep } from '../shared/guide.ts';
-import { chipPlacement, highlightAt, highlightable, highlightWindows, viewportInVideo } from '../shared/highlight.ts';
+import { chipPlacement, highlightAt, highlightable, highlightWindows, videoStep, viewportInVideo } from '../shared/highlight.ts';
 import { Highlight } from './GuideView.tsx';
 
 export const hasGuideMarks = (g: GuideData | null | undefined) => !!g?.steps.some(highlightable);
@@ -78,7 +78,7 @@ export default function VideoHighlight({ videoRef, guide, origin }: { videoRef: 
   const share = viewportInVideo(cur, frame.vw, frame.vh);
   const rect: Rect = { left: frame.left, top: frame.top, width: frame.width * share.w, height: frame.height * share.h };
   return <div className={`vh-layer${on ? ' on' : ''}`} style={rect} aria-hidden="true" data-step={cur.n}>
-    <Highlight step={cur} />
+    <Highlight step={videoStep(cur)} />
     <span className="vh-chip" style={chipPos(cur)}><b>{cur.n}</b>{cur.text}</span>
   </div>;
 }

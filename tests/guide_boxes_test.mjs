@@ -103,3 +103,31 @@ test('a scroll the automation made is undone when the target is visible without 
   assert.deepEqual(res.boxes.visible, { x: 0, y: 300, w: 100, h: 40 }); // page shown unscrolled: button where a person sees it
   assert.deepEqual(res.boxes.needed, { x: 0, y: 100, w: 100, h: 40 });  // 2000 - 1900: the scroll was needed, kept
 });
+
+test('an iframe is drawn with its recorded content and its target is measured in page coordinates', { timeout: 90000 }, () => {
+  const main = ['HTML', {}, ['BODY', { style: 'margin:0' }, ['P', { style: 'margin:0;height:50px' }, 'Toko'],
+    ['IFRAME', { src: '/snapshot/frame@pay', style: 'display:block;border:5px solid #333;margin-left:20px;width:300px;height:150px' }]]];
+  const pay = { ...snap(['HTML', {}, ['BODY', { style: 'margin:0' }, ['INPUT', { __playwright_target__: '', style: 'position:absolute;left:10px;top:30px;width:100px;height:20px;box-sizing:border-box;background:#000' }]]]), frameId: 'frame@pay', frameUrl: 'http://pay.test/form' };
+  const t = { callId: 'c', frameId: 'f', index: 0, targetFrame: 'frame@pay' };
+  const res = runJob({ f: [snap(main)], 'frame@pay': [pay] }, [{ ...t, id: 'with', frames: { 'frame@pay': 0 } }, { ...t, id: 'without', frames: {} }]);
+  assert.deepEqual(res.boxes.with, { x: 35, y: 85, w: 100, h: 20 });
+  assert.equal(res.boxes.without, null);              // no recorded content: no box rather than a wrong one
+  assert.notEqual(res.prints.with, res.prints.without); // the field is in the picture
+});
+
+test('a target below the screen is scrolled into the picture; where the video had it is kept apart', { timeout: 90000 }, () => {
+  const page = (scroll) => ['HTML', { __playwright_scroll_top_: scroll }, ['BODY', { style: 'margin:0;height:2000px' }, 'Isi',
+    ['INPUT', { __playwright_target__: 'c', style: 'position:absolute;left:0;top:900px;width:100px;height:20px;box-sizing:border-box' }]]];
+  const res = runJob({ f: ['0', '800'].map((y) => ({ ...snap(page(y)), doctype: 'html' })) }, [{ id: 'c', callId: 'c', frameId: 'f', index: 0, after: { index: 1 } }]);
+  assert.equal(res.raw.c.y, 900);
+  assert.equal(res.after.c.y, 100);
+  assert.ok(res.boxes.c.y >= 0 && res.boxes.c.y + 20 <= 300, JSON.stringify(res.boxes.c));
+});
+
+test('output larger than a pipe buffer (64 KB) arrives whole', { timeout: 90000 }, () => {
+  const html = ['HTML', {}, ['BODY', {}, ['BUTTON', { __playwright_target__: '' }, 'OK']]];
+  const targets = Array.from({ length: 24 }, (_, i) => ({ id: `${i}-${'x'.repeat(180)}`, callId: 'c', frameId: 'f', index: 0 }));
+  const res = runJob({ f: [snap(html)] }, targets);
+  assert.equal(Object.keys(res.images).length, 24);
+  assert.ok(JSON.stringify(res).length > 65536, `${JSON.stringify(res).length}`);
+});

@@ -796,6 +796,64 @@ class GuideQualityTest(unittest.TestCase):
         self.assertEqual(red('kartu 4811 1111 1111 1114 / 4811111111111114', '4811111111111114'), f'kartu {m} / {m}')
         self.assertEqual(red('xRahasia-123y', 'Rahasia-123'), f'x{m}y')
 
+    def test_mask_script_uses_the_same_secret_pattern(self):
+        js = (Path(trace_capture.__file__).parent / 'mask_secrets.js').read_text(encoding='utf-8')
+        self.assertIn(f'const SECRET = /{localize.SECRET_EL.pattern}/i;', js)
+
+    def test_secret_typed_in_plain_sight_is_noticed(self):
+        def shown(**attrs):
+            out = []
+            with tempfile.TemporaryDirectory() as d:
+                trace = Path(d) / 'trace.zip'
+                lines = [{'type': 'context-options', 'wallTime': 5000, 'monotonicTime': 1000},
+                         {'type': 'before', 'callId': 'c1', 'class': 'Frame', 'method': 'type', 'startTime': 1200, 'params': {'selector': '#card-number', 'text': '4811111111111114'}},
+                         {'type': 'frame-snapshot', 'snapshot': {'callId': 'c1', 'phase': 'after', 'frameId': 'f', 'html': ['HTML', {}, ['BODY', {}, ['INPUT', {'__playwright_target__': '', **attrs}]]]}}]
+                with zipfile.ZipFile(trace, 'w') as z: z.writestr('0-trace.trace', '\n'.join(json.dumps(x) for x in lines))
+                with zipfile.ZipFile(trace) as z: trace_capture.secret_values(z, {}, out)
+            return out
+        self.assertEqual(shown(type='tel'), [5200])
+        self.assertEqual(shown(type='password'), [])
+        self.assertEqual(shown(type='tel', style='-webkit-text-security: disc !important;'), [])
+
+    def test_field_hidden_while_recording_is_secret_in_texts_too(self):
+        def values(**attrs):
+            with tempfile.TemporaryDirectory() as d:
+                trace = Path(d) / 'trace.zip'
+                lines = [{'type': 'before', 'callId': 'c1', 'class': 'Frame', 'method': 'type', 'startTime': 1, 'params': {'selector': '#n', 'text': '4811111111111114'}},
+                         {'type': 'frame-snapshot', 'snapshot': {'callId': 'c1', 'phase': 'after', 'frameId': 'f', 'html': ['HTML', {}, ['BODY', {}, ['INPUT', {'__playwright_target__': '', 'id': 'n', **attrs}]]]}}]
+                with zipfile.ZipFile(trace, 'w') as z: z.writestr('0-trace.trace', '\n'.join(json.dumps(x) for x in lines))
+                with zipfile.ZipFile(trace) as z: return trace_capture.secret_values(z, {})
+        self.assertEqual(values(), [])
+        self.assertEqual(values(autocomplete='cc-number'), ['4811111111111114'])
+        self.assertEqual(values(style='-webkit-text-security: disc !important;'), ['4811111111111114'])  # e.g. a wrapping <label>
+
+    def test_video_box_is_where_the_video_shows_the_target(self):
+        vp = {'w': 1280, 'h': 720}; box = lambda y: {'x': 10, 'y': y, 'w': 100, 'h': 20}
+        pick = lambda rec, raw=None, after=None: trace_capture._video_box({'_rec': rec, '_raw': raw, '_after': after}, vp)
+        self.assertEqual(pick(box(300), box(100)), (box(300), False))
+        self.assertEqual(pick(box(900), box(100)), (box(100), False))
+        self.assertEqual(pick(box(900), box(900), box(350)), (box(350), True))   # fill() scrolled while focusing
+        self.assertEqual(pick(box(900), box(900), box(900)), (None, False))
+        self.assertEqual(pick(None), (None, False))
+
+    def test_placeholder_example_is_not_a_field_name(self):
+        def label(**attrs):
+            html = ['HTML', {}, ['BODY', {}, ['INPUT', {'__playwright_target__': 'c', **attrs}]]]
+            trace_capture._NODE_CACHE.clear()
+            return trace_capture._snapshot_target([{'html': html}], 0)[1]
+        self.assertIsNone(label(placeholder='1234 1234 1234 1234'))
+        self.assertEqual(label(placeholder='Nomor kartu'), 'Nomor kartu')
+
+    def test_guide_pictures_are_rendered_from_masked_snapshots(self):
+        m = localize.MASK; ref = [[1, 3]]
+        html = ['HTML', {}, ['STYLE', {}, 'a{width:4811111111111114px}'], ['BODY', {}, ref,
+                ['INPUT', {'id': 'x', '__playwright_value_': '4811 1111 1111 1114'}], ['INPUT', {'autocomplete': 'cc-exp', '__playwright_value_': '12/30'}],
+                ['INPUT', {'id': 'nama', '__playwright_value_': 'Sari'}], ['P', {}, 'Kartu 4811111111111114']]]
+        got = trace_capture._mask_frames({'f': [{'html': html, 'viewport': 1}]}, ['4811111111111114'])['f'][0]
+        self.assertEqual(got, {'viewport': 1, 'html': ['HTML', {}, ['STYLE', {}, 'a{width:4811111111111114px}'], ['BODY', {}, ref,
+                ['INPUT', {'id': 'x', '__playwright_value_': m}], ['INPUT', {'autocomplete': 'cc-exp', '__playwright_value_': m}],
+                ['INPUT', {'id': 'nama', '__playwright_value_': 'Sari'}], ['P', {}, f'Kartu {m}']]]})
+
     def test_unreadable_trace_is_reported_without_its_content(self):
         with tempfile.TemporaryDirectory() as d:
             p = Path(d).resolve() / 'trace.zip'; make_trace(p); err = io.StringIO()

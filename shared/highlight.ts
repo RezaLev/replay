@@ -32,8 +32,18 @@ const sec = (iso: string | null | undefined, origin: number): number | null => {
   return Number.isFinite(t) ? (t - origin) / 1000 : null;
 };
 
+/** The step with its marks where the video shows them (the guide picture may be scrolled differently, see videoBox). */
+export function videoStep(s: GuideStep): GuideStep {
+  const b = s.videoBox;
+  if (b === undefined) return s;
+  return { ...s, box: b, point: b && s.point ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : null, videoBox: undefined };
+}
+
 /** Steps that can be highlighted in the video: in the video's page, with a viewport and a box or point. */
-export const highlightable = (s: GuideStep) => s.inVideo !== false && !!s.viewport && !!(s.box || s.point);
+export const highlightable = (step: GuideStep) => {
+  const s = videoStep(step);
+  return s.inVideo !== false && !!s.viewport && !!(s.box || s.point);
+};
 
 /**
  * When each step's highlight is on, in video seconds; windows never overlap (sorted by time) and empty
@@ -57,7 +67,12 @@ export function highlightWindows(steps: GuideStep[], origin: number): HighlightW
     return { index: x.index, show, acted: x.t, hide };
   });
   for (let i = 0; i + 1 < wins.length; i++) wins[i].hide = Math.min(wins[i].hide, wins[i + 1].show);
-  return wins.filter(w => w.hide > w.show);
+  // a target that came into place only at boxFrom needs a frame there: when the next step takes over sooner the video
+  // still shows the old scroll position, and the box would point at the wrong thing
+  return wins.filter(w => {
+    const from = sec(steps[w.index].boxFrom, origin);
+    return w.hide > w.show && (from === null || w.hide >= from + SLACK);
+  });
 }
 
 /** Index (into guide.steps) of the step whose highlight is on at video time c, or -1. */
@@ -81,7 +96,7 @@ export function viewportInVideo(step: GuideStep, videoW: number, videoH: number)
 
 /** Element box of a step in video pixels (frame videoW x videoH), or null. */
 export function highlightFrame(step: GuideStep, videoW: number, videoH: number): { x: number; y: number; w: number; h: number } | null {
-  const vp = step.viewport, b = step.box;
+  const vp = step.viewport, b = videoStep(step).box;
   if (!vp || !b) return null;
   const share = viewportInVideo(step, videoW, videoH);
   const kx = (videoW * share.w) / vp.w, ky = (videoH * share.h) / vp.h;
@@ -97,8 +112,8 @@ export const CHIP_RING_GAP = 32; // the ring (VideoHighlight .gd-ring) reaches ~
  * is room (top share > 0.14), else below it, else (target as tall as the frame) inside its top edge;
  * left-aligned with it, or right-aligned in the right half.
  */
-export function chipPlacement(step: GuideStep): { side: 'above' | 'below' | 'inside'; y: number; gap: number; align: 'left' | 'right'; x: number } | null {
-  const vp = step.viewport;
+export function chipPlacement(original: GuideStep): { side: 'above' | 'below' | 'inside'; y: number; gap: number; align: 'left' | 'right'; x: number } | null {
+  const step = videoStep(original), vp = step.viewport;
   const b = step.box ?? (step.point ? { x: step.point.x, y: step.point.y, w: 0, h: 0 } : null);
   if (!vp || !b) return null;
   const gap = step.box ? CHIP_GAP : CHIP_RING_GAP;

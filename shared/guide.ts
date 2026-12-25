@@ -34,6 +34,8 @@ export interface GuideStep {
   // Video highlight precision (kit >= this version; optional, older recordings lack them — see shared/highlight.ts):
   frame?: { w: number; h: number }; // px size of the screencast frames the viewport was recorded at (the video shows
                                     // them at its top-left, padded to the video size)
+  videoBox?: GuideBox | null; // where the video shows the target when that is not `box` (the picture may be scrolled
+                             // differently); null: the video never shows it (no highlight)
   boxFrom?: string;          // ISO: first video frame where the target is at `box` (it was scrolled into view / moving / appearing)
   boxUntil?: string;         // ISO: first video frame without the target (the action removed it or loaded another page)
 }
@@ -143,6 +145,7 @@ export function cleanGuide(input: unknown): GuideData | null {
       ...(s.inVideo === false ? { inVideo: false } : {}),
       ...(s.failed === true ? { failed: true } : {}),
       ...(frameSize(s.frame) ? { frame: frameSize(s.frame)! } : {}),
+      ...(s.videoBox === null || box(s.videoBox) ? { videoBox: box(s.videoBox) } : {}),
       ...(isoTime(s.boxFrom) ? { boxFrom: isoTime(s.boxFrom)! } : {}),
       ...(isoTime(s.boxUntil) ? { boxUntil: isoTime(s.boxUntil)! } : {}),
     });

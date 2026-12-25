@@ -12,9 +12,14 @@
 //       frames:{ frameId:[rawFrameSnapshot,...] },           // in trace order
 //       targets:[{ id, callId, frameId, index }] }                   // index into frames[frameId]
 //       target.hover: pointer action -> the mouse is moved onto the target before the screenshot (:hover styles)
+//       target.frames: { iframeId: index } -> snapshots drawn inside the page's iframes; target.targetFrame: the iframe
+//       that holds the target; target.after: index of the snapshot after the action (measured when the target was
+//       outside the viewport at the action, e.g. fill() scrolls the page only while it focuses the field)
 //     + optional imagesDir: when set, also writes a viewport screenshot of every rendered snapshot
 //       (deviceScaleFactor 2, WebP encoded inside Chromium) to <imagesDir>/<id>.webp; a near-uniform (blank) render is skipped
-//   stdout: {"boxes":{ id: {x,y,w,h} | null }, "images":{ id: "<imagesDir>/<id>.webp" }, "prints":{ id: "<base64>" }}
+//   raw / after: { id: box } where the target was in the recorded page (= in the video) at / after the action;
+//   "boxes" may differ, because the picture is scrolled to show the target the way a person would see it.
+//   stdout: {"boxes":{ id: {x,y,w,h} | null }, "raw", "after", "images":{ id: "<imagesDir>/<id>.webp" }, "prints":{ id: "<base64>" }}
 //   prints: 64x36 grayscale thumbnail (row-major bytes) of each written image, so the caller can spot two steps whose
 //   pictures are (nearly) the same (e.g. a navigation followed by an action on the unchanged page).
 //   The screenshot is the exact moment of the action, rendered in the same page as the box, so box and image are always aligned.
@@ -51,8 +56,12 @@ function nodesOf(snap) {
   return snap._nodes;
 }
 
-/** Render snapshots[index] to an HTML string (scripts dropped, iframes left empty, URLs untouched). */
-export function renderSnapshotHtml(snapshots, index) {
+/** Snapshot src of an iframe ("/snapshot/frame@id") -> the frame id its content was recorded under, else null. */
+const frameIdOf = (src) => /^\/snapshot\/([^/?#]+)$/.exec(String(src))?.[1] ?? null;
+
+/** Render snapshots[index] to an HTML string (scripts dropped, URLs untouched; iframes are left empty unless
+ *  frameUrl(frameId) gives the URL their recorded content is served at). */
+export function renderSnapshotHtml(snapshots, index, frameUrl = () => null) {
   const out = [];
   const visit = (node, r, parentTag, parentAttrs) => {
     if (typeof node === 'string') {
@@ -83,6 +92,8 @@ export function renderSnapshotHtml(snapshots, index) {
     for (const [k, v] of entries) {
       const lk = k.toLowerCase();
       if (lk.startsWith('on')) continue;
+      const inner = isFrame && lk === 'src' ? frameUrl(frameIdOf(v)) : null;
+      if (inner) { out.push(' src="', escAttr(inner), '"'); continue; }
       let attr = k;
       if (isFrame && lk === 'src') attr = '__playwright_src__';
       if (isFrame && (lk === 'srcdoc' || lk === 'sandbox')) attr = `__playwright_${lk}__`;
@@ -150,8 +161,15 @@ function pageScript() {
   const measure = (callId) => {
     const t = pick(callId);
     if (!t) return null;
-    const r = t.el.getBoundingClientRect();
+    let r = t.el.getBoundingClientRect();
+    // a file input is usually hidden behind a button or drop zone: that is what a person sees and uses
+    if (t.el.type === 'file') for (let e = t.el.parentElement, i = 0; e && i < 4 && !(r.width > 1 && r.height > 1); e = e.parentElement, i++) r = e.getBoundingClientRect();
     return { x: r.left, y: r.top, w: r.width, h: r.height };
+  };
+  const reveal = (callId) => {
+    let e = pick(callId)?.el;
+    while (e && !e.getClientRects().length) e = e.parentElement;
+    e?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'instant' });
   };
   // Playwright scrolls the target into view before acting, and when an element is "not stable" (e.g. a form still
   // running its entry animation) its retries force other scroll alignments, scrolling a page that a person would
@@ -182,7 +200,7 @@ function pageScript() {
     }
     return changed;
   };
-  return { measure, unscroll };
+  return { measure, unscroll, reveal };
 }
 
 // ---------- resource lookup (port of SnapshotRenderer.resourceByUrl) ----------
@@ -308,11 +326,26 @@ export function renderContextOptions(snap, target, screenshots) {
   return opts;
 }
 
+const round = (b) => b && Object.fromEntries(Object.entries(b).map(([k, n]) => [k, Math.round(n * 100) / 100]));
+const FREEZE = '*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}';
+const inView = (b, vp) => !!b && b.w > 0 && b.h > 0 && b.x + b.w / 2 > 0 && b.y + b.h / 2 > 0 && b.x + b.w / 2 < vp.width && b.y + b.h / 2 < vp.height;
+
 async function measure(browser, job, target, resources, encoder) {
   const snaps = job.frames[target.frameId];
   const snap = snaps?.[target.index];
   if (!snap) return null;
-  const html = renderSnapshotHtml(snaps, target.index);
+  // iframes are served at the URL they had, so relative resources resolve; same URL twice -> in document order
+  const subs = new Map(), waiting = new Map(), frameOf = new Map();
+  for (const [id, index] of Object.entries(target.frames || {})) if (job.frames[id]?.[index]) subs.set(id, { snaps: job.frames[id], index });
+  const frameUrl = (id) => {
+    const sub = id && subs.get(id);
+    if (!sub) return null;
+    let u = `http://replay.invalid/frame/${encodeURIComponent(id)}`;
+    if (/^https?:/.test(sub.snaps[sub.index].frameUrl || '')) u = stripHash(sub.snaps[sub.index].frameUrl);
+    waiting.set(u, [...(waiting.get(u) || []), id]);
+    return u;
+  };
+  const html = renderSnapshotHtml(snaps, target.index, frameUrl);
   let pageUrl = 'http://replay.invalid/';
   try { const u = new URL(snap.frameUrl); if (u.protocol === 'http:' || u.protocol === 'https:') { u.hash = ''; pageUrl = u.toString(); } } catch {}
   const context = await browser.newContext(renderContextOptions(snap, target, !!encoder));
@@ -326,9 +359,16 @@ async function measure(browser, job, target, resources, encoder) {
         served = true;
         return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: html });
       }
+      if (req.isNavigationRequest()) {
+        const id = waiting.get(url)?.shift(), sub = id && subs.get(id);
+        if (!sub) return route.abort();
+        frameOf.set(id, req.frame());
+        return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: renderSnapshotHtml(sub.snaps, sub.index, frameUrl) });
+      }
       if (req.resourceType() === 'script') return route.abort();
       if (url.startsWith('data:') || url.startsWith('blob:')) return route.continue();
-      const res = findResource(resources, snaps, target.index, url, req.method());
+      const own = subs.get([...frameOf].find(([, f]) => f === req.frame())?.[0]) || { snaps, index: target.index };
+      const res = findResource(resources, own.snaps, own.index, url, req.method());
       if (res?.sha1) {
         try {
           const body = fs.readFileSync(path.join(job.resourcesDir, res.sha1));
@@ -346,17 +386,37 @@ async function measure(browser, job, target, resources, encoder) {
     });
     await page.goto(pageUrl, { waitUntil: 'load', timeout: 15000 });
     // snapshots are frozen DOM: animations would restart from their first keyframe, so measure the natural end state
-    await page.addStyleTag({ content: '*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}' }).catch(() => {});
+    await page.addStyleTag({ content: FREEZE }).catch(() => {});
     await page.evaluate(() => document.fonts?.ready).catch(() => {});
     const api = await page.evaluateHandle(`(${pageScript.toString()})()`);
-    const measureNow = () => api.evaluate((a, id) => a.measure(id), target.callId ?? '');
+    let targetApi = api, targetFrame = null;
+    for (const [id, frame] of frameOf) {
+      try {
+        await frame.addStyleTag({ content: FREEZE });
+        const inner = await frame.evaluateHandle(`(${pageScript.toString()})()`);
+        if (id === target.targetFrame) { targetApi = inner; targetFrame = frame; }
+      } catch {}
+    }
+    // the target's box in the page's viewport (inside an iframe: moved by where the iframe's content starts)
+    const measureNow = async () => {
+      if (target.targetFrame && !targetFrame) return null;
+      const b = await targetApi.evaluate((a, id) => a.measure(id), target.callId ?? '');
+      if (!b || !targetFrame) return b;
+      const el = await targetFrame.frameElement();
+      const at = await el.boundingBox();
+      if (!at) return null;
+      const edge = await el.evaluate((e) => { const s = getComputedStyle(e); return { x: e.clientLeft + parseFloat(s.paddingLeft), y: e.clientTop + parseFloat(s.paddingTop) }; });
+      return { x: b.x + at.x + edge.x, y: b.y + at.y + edge.y, w: b.w, h: b.h };
+    };
+    const raw = await measureNow();
+    if (target.rawOnly) return { raw };
     // a scroll the automation made but a person would not need is undone (see unscroll in pageScript)
     const unscrolled = await api.evaluate((a, id) => a.unscroll(id), target.callId ?? '').catch(() => false);
     // pointer actions: put the mouse where it was (recorded point) / on the target so :hover-only controls
     // (row menus, toolbars; often display:none until hovered) show as they did, then measure the revealed target
     const hoverAt = (x, y) => page.mouse.move(x, y).catch(() => {});
     // (after an unscroll the recorded point no longer matches: the target is visible, so hover its centre below)
-    if (target.hover && !unscrolled && Number.isFinite(target.point?.x) && Number.isFinite(target.point?.y)) await hoverAt(target.point.x, target.point.y);
+    if (target.hover && !unscrolled && !targetFrame && Number.isFinite(target.point?.x) && Number.isFinite(target.point?.y)) await hoverAt(target.point.x, target.point.y);
     let box = await measureNow();
     if (target.hover && box && (box.w > 0 || box.h > 0)) {
       await hoverAt(box.x + box.w / 2, box.y + box.h / 2);
@@ -367,6 +427,11 @@ async function measure(browser, job, target, resources, encoder) {
         await hoverAt(box.x + box.w / 2, box.y + box.h / 2);
         box = (await measureNow()) || box;
       }
+    }
+    // the picture must show the target: scroll to it when the action did not (fill, select and upload do not need to)
+    if (box && box.w > 0 && box.h > 0 && !inView(box, page.viewportSize())) {
+      await targetApi.evaluate((a, id) => a.reveal(id), target.callId ?? '').catch(() => {});
+      box = (await measureNow()) || box;
     }
     const ok = box && (box.w > 0 || box.h > 0);
     const safeId = String(target.id).replace(/[^\w.-]/g, '_');
@@ -386,8 +451,7 @@ async function measure(browser, job, target, resources, encoder) {
         }
       }
     }
-    const r = (n) => Math.round(n * 100) / 100;
-    return { box: ok ? { x: r(box.x), y: r(box.y), w: r(box.w), h: r(box.h) } : null, image, print };
+    return { box: ok ? round(box) : null, image, print, raw, offscreen: !!raw && !inView(raw, page.viewportSize()) };
   } finally {
     await context.close().catch(() => {});
   }
@@ -401,7 +465,7 @@ async function main() {
   const deadline = Date.now() + Number(opt('--deadline-ms', '50000'));
   const job = JSON.parse(fs.readFileSync(jobPath, 'utf8'));
   const resources = (job.resources || []).slice().sort((a, b) => (a.mono || 0) - (b.mono || 0));
-  const boxes = {}, images = {}, prints = {};
+  const boxes = {}, images = {}, prints = {}, raw = {}, after = {};
   let browser, encoderCtx, encoder = null;
   try {
     browser = await loadChromium(root);
@@ -418,8 +482,13 @@ async function main() {
       try {
         const m = await measure(browser, job, t, resources, encoder);
         boxes[t.id] = m.box;
+        if (m.raw) raw[t.id] = round(m.raw);
         if (m.image) images[t.id] = m.image;
         if (m.image && m.print) prints[t.id] = m.print;
+        if (m.offscreen && t.after?.index !== undefined) {
+          const late = await measure(browser, job, { ...t, ...t.after, rawOnly: true }, resources, null);
+          if (late?.raw) after[t.id] = round(late.raw);
+        }
       }
       catch (e) { process.stderr.write(`guide_boxes: ${t.id}: ${String(e.message).split('\n')[0]}\n`); }
     }
@@ -428,7 +497,8 @@ async function main() {
   } finally {
     await browser?.close().catch(() => {});
   }
-  process.stdout.write(JSON.stringify({ boxes, images, prints }));
+  // wait until the pipe took everything: exiting earlier cuts the output at 64 KB (a guide of ~20 steps)
+  await new Promise((done) => process.stdout.write(JSON.stringify({ boxes, images, prints, raw, after }), done));
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

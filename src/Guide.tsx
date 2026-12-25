@@ -300,7 +300,7 @@ export default function Guide({ onNotify }: GuideProps) {
         <h3>Yang dipasang agent</h3>
         <ul className="doc-list">
           <li><strong>MCP server</strong> <code>replay</code> di <code>{origin}/mcp</code> dengan header <code>Authorization: Bearer rk_…</code>.</li>
-          <li><strong>Skill</strong> <code>skills/replay/</code>: <code>SKILL.md</code>, file <code>VERSION</code>, dan script <code>run_playwright_replay.mjs</code>, <code>collect.py</code>, <code>import_scenarios.py</code>, <code>trace_capture.py</code>, <code>guide_boxes.mjs</code>, <code>localize.py</code>.</li>
+          <li><strong>Skill</strong> <code>skills/replay/</code>: <code>SKILL.md</code>, file <code>VERSION</code>, dan script <code>run_playwright_replay.mjs</code>, <code>collect.py</code>, <code>import_scenarios.py</code>, <code>trace_capture.py</code>, <code>guide_boxes.mjs</code>, <code>localize.py</code>, <code>record_hook.cjs</code>, <code>mask_secrets.js</code>.</li>
           <li><strong>Config Playwright</strong>: video &amp; trace menyala saat <code>REPLAY_RECORD</code> aktif, plus <code>actionTimeout</code> (lihat bagian 4).</li>
           <li><strong>Opsional</strong>: snippet rule untuk <code>AGENTS.md</code>/<code>CLAUDE.md</code> (agent otomatis memakai <code>get_failure_summary</code> saat tes gagal) dan workflow GitHub Actions.</li>
         </ul>

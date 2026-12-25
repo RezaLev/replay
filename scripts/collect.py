@@ -240,6 +240,8 @@ def collect(report, project, title, root=None):
             p=Path(a['path']).resolve()
             if p.is_file() and p.is_relative_to(evidence) and p.suffix.lower() in ('.webm','.mp4'):
                 video='video'+p.suffix.lower(); shutil.copyfile(p,folder/video); break
+        if video and trace and trace.get('secretShown'):
+            print(f'Replay: PERINGATAN: video "{name}" menampilkan isi kolom rahasia (mis. nomor kartu atau OTP). Rekam ulang lewat run_playwright_replay.mjs, yang menutup kolom itu otomatis (lihat SKILL.md).',file=sys.stderr)
         # values typed into secret fields (trace_capture.secret_values) are masked in every other text too
         secrets=(trace or {}).get('secretValues') or []
         events=redact_values(events,secrets)
