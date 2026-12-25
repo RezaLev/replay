@@ -124,12 +124,18 @@ test('pemutar video: putar, timeline, langkah, filter penanda, kecepatan, sorota
     await expect(tip).toHaveCount(0);
   });
 
-  await test.step('Langkah sebelumnya / berikutnya', async () => {
-    await btn(page, 'Langkah sebelumnya').click();
+  await test.step('Panah keyboard: langkah sebelumnya / berikutnya, berhenti di langkah terakhir', async () => {
+    await page.keyboard.press('ArrowLeft');
     await expect.poll(() => time(page)).toBeCloseTo(4, 2);
-    await btn(page, 'Langkah berikutnya').click();
+    await page.keyboard.press('ArrowRight');
     await expect.poll(() => time(page)).toBeCloseTo(9, 2);
-    await expect(btn(page, 'Langkah berikutnya')).toBeDisabled();
+    await page.keyboard.press('ArrowRight');
+    await page.waitForTimeout(200);
+    expect(await time(page)).toBeCloseTo(9, 2);
+  });
+
+  await test.step('Tanpa daftar putar: tidak ada tombol video sebelumnya/berikutnya; tombol frame sudah tidak ada', async () => {
+    for (const name of ['Video sebelumnya', 'Video berikutnya', 'Daftar putar', 'Mundur 1 frame', 'Maju 1 frame']) await expect(btn(page, name)).toHaveCount(0);
   });
 
   await test.step('Filter penanda: sembunyikan Request, tetap tersembunyi setelah muat ulang', async () => {
@@ -165,12 +171,12 @@ test('pemutar video: putar, timeline, langkah, filter penanda, kecepatan, sorota
     await expect(layer).toBeVisible();
   });
 
-  await test.step('Keyboard di timeline: Home ke awal, panah 5 detik', async () => {
+  await test.step('Keyboard di timeline: Home ke awal, panah ke langkah pertama', async () => {
     await slider(page).focus();
     await page.keyboard.press('Home');
     await expect.poll(() => time(page)).toBeLessThan(0.1);
     await page.keyboard.press('ArrowRight');
-    await expect.poll(() => time(page)).toBeCloseTo(5, 1);
+    await expect.poll(() => time(page)).toBeCloseTo(1, 1);
   });
 });
 
@@ -193,6 +199,7 @@ test('pemutar video: layar penuh menampilkan sorotan dan timeline, berlanjut ke 
     expect(Math.round(box.height)).toBe(win.h);
     await expect(page.locator('.vh-layer.on')).toBeVisible();
     await expect(slider(page)).toBeVisible();
+    await expect(player(page).locator('.vp-title')).toHaveText('Pertama');
     // Tidak ada elemen halaman lain yang menutupi pemutar.
     expect(await page.evaluate(() => [[5, 5], [innerWidth - 5, 5], [innerWidth / 2, 5], [5, innerHeight / 2]].every(([x, y]) => !!document.elementFromPoint(x, y)?.closest('.vp')))).toBe(true);
     await shot(page, 'player-full');
@@ -204,6 +211,7 @@ test('pemutar video: layar penuh menampilkan sorotan dan timeline, berlanjut ke 
     await page.mouse.move(400, 200);
     await page.keyboard.press('Space');
     await expect(player(page)).toHaveClass(/is-idle/, { timeout: 6000 });
+    await expect(player(page).locator('.vp-title')).toHaveCSS('opacity', '0');
     await page.mouse.move(420, 220);
     await expect(player(page)).not.toHaveClass(/is-idle/);
   });
@@ -216,12 +224,46 @@ test('pemutar video: layar penuh menampilkan sorotan dan timeline, berlanjut ke 
     await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
   });
 
+  const openList = player(page).getByTestId('playlist');
+  const playing = (r: { projectId: string; runId: string }) => async () => {
+    await expect(page).toHaveURL(new RegExp(`/recordings/${r.projectId}/${r.runId}\\?daftar=batch`));
+    await expect(player(page)).toHaveClass(/is-full/);
+    expect(await isFull()).toBe(true);
+    await expect.poll(() => video(page).evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime > 0)).toBe(true);
+  };
+  await test.step('Tombol video sebelumnya: diputar, tetap layar penuh', async () => {
+    await page.mouse.move(600, 300);
+    await expect(btn(page, 'Video berikutnya')).toBeDisabled();
+    await btn(page, 'Video sebelumnya').click();
+    await playing(a)();
+    await expect(btn(page, 'Video sebelumnya')).toBeDisabled();
+  });
+
+  await test.step('Daftar putar di layar penuh: buka, tutup dengan klik video, pilih baris', async () => {
+    await page.mouse.move(610, 310);
+    await btn(page, 'Daftar putar').click();
+    await expect(openList).toBeVisible();
+    await expect(openList.getByRole('link')).toHaveCount(2);
+    await shot(page, 'player-full-list');
+    // Kontrol tetap tampil selama daftar terbuka, walau video diputar.
+    await page.waitForTimeout(3000);
+    await expect(player(page)).not.toHaveClass(/is-idle/);
+    await video(page).click({ position: { x: 100, y: 200 } });
+    await expect(openList).toHaveCount(0);
+    expect(await paused(page)).toBe(false);
+    await btn(page, 'Daftar putar').click();
+    await openList.getByRole('link').nth(1).click();
+    await playing(b)();
+    await expect(openList).toHaveCount(0);
+  });
+
   await test.step('Tombol keluar: kembali ke halaman biasa, tidak ada tombol Sorotan tanpa panduan', async () => {
     await expect(btn(page, 'Sorotan')).toHaveCount(0);
     await page.mouse.move(600, 300);
     await btn(page, 'Keluar dari layar penuh').click();
     await expect.poll(isFull).toBe(false);
     await expect(player(page)).not.toHaveClass(/is-full/);
+    await expect(player(page).locator('.vp-title')).toHaveCount(0);
     await expect(page.locator('html')).not.toHaveClass(/vp-lock/);
   });
 
@@ -278,6 +320,37 @@ test.describe('ponsel 390px tanpa Fullscreen API (seperti iPhone)', () => {
     const box = (await player(page).boundingBox())!;
     expect([Math.round(box.x), Math.round(box.y), Math.round(box.width), Math.round(box.height)]).toEqual([0, 0, 390, 780]);
     await shot(page, 'player-390-full');
+    await page.keyboard.press('Escape');
+    await expect(player(page)).not.toHaveClass(/is-full/);
+  });
+
+  test('daftar putar di layar penuh: semua tombol muat, Esc menutup daftar dulu', async ({ page }) => {
+    const suffix = Date.now().toString(36);
+    const batch = { batchId: `vpm-${suffix}`, batchLabel: `Batch ${suffix}` };
+    const a = await upload(suffix, 'e.spec.ts › Satu', batch);
+    await upload(suffix, 'f.spec.ts › Dua', { ...batch, startedAt: new Date(T0 + 60_000).toISOString() });
+    await page.addInitScript(() => { delete (Element.prototype as { requestFullscreen?: unknown }).requestFullscreen; });
+    await login(page);
+    await open(page, `/recordings/${a.projectId}/${a.runId}?daftar=batch`);
+    await shot(page, 'player-390-batch');
+    await btn(page, 'Layar penuh').tap();
+    await btn(page, 'Daftar putar').tap();
+    const list = player(page).getByTestId('playlist');
+    await expect(list).toBeVisible();
+    await shot(page, 'player-390-list');
+    const box = (await list.boundingBox())!;
+    const bar = (await slider(page).boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(bar.y);
+    const play = (await btn(page, 'Putar').boundingBox())!;
+    for (const name of ['Video sebelumnya', 'Video berikutnya', 'Sorotan', 'Daftar putar', 'Keluar dari layar penuh']) {
+      const r = (await btn(page, name).boundingBox())!;
+      expect(Math.abs(r.y - play.y), name).toBeLessThan(2);
+      expect(r.x + r.width, name).toBeLessThanOrEqual(390);
+    }
+    await page.keyboard.press('Escape');
+    await expect(list).toHaveCount(0);
+    await expect(player(page)).toHaveClass(/is-full/);
     await page.keyboard.press('Escape');
     await expect(player(page)).not.toHaveClass(/is-full/);
   });

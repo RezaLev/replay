@@ -67,7 +67,7 @@
 }
 /* Phones: the essentials only; step names are in the list below the video. */
 @container (max-width: 560px) {
-  .vp-frame-btn, .vp-total, .vp-legend { display: none; }
+  .vp-total, .vp-legend { display: none; }
   .vp-caption { visibility: hidden; margin: 0; }
   .vp-time { margin-left: 6px; }
   .vp-rate { width: 44px; }
@@ -85,4 +85,15 @@ html.vp-lock .app-main > * { animation: none; }
 .vp.is-full .vp-frame { width: 100%; height: 100%; border-radius: 0; background: #000; }
 .vp.is-full .vp-frame video { width: 100%; height: 100%; max-height: none; aspect-ratio: auto; background: #000; }
 .vp.is-full .vp-bar { padding: 56px max(20px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left)); border-radius: 0; }
-@media (prefers-reduced-motion: reduce) { .vp-bar { transition: none; } .vp-spinner { animation-duration: 2s, 0s; } }
+/* Recording name, top left; comes and goes with the controls. */
+.vp-title { position: absolute; top: 0; left: 0; right: 0; z-index: 3; display: flex; padding: max(16px, env(safe-area-inset-top)) max(24px, env(safe-area-inset-right)) 48px max(24px, env(safe-area-inset-left)); background: linear-gradient(rgb(10 6 22 / .75), transparent); color: #fff; font-size: 18px; font-weight: 600; line-height: 1.35; pointer-events: none; transition: opacity .2s; }
+.vp-title span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vp.is-idle:not(:has(.vp-bar :focus-visible)) .vp-title { opacity: 0; }
+@media (min-width: 701px) { .vp:has(.vp-list) .vp-title { padding-right: 420px; } }
+@media (max-width: 700px) { .vp-title { font-size: 15px; } }
+/* Playlist over the right side of the fullscreen video, above the controls. */
+.vp-list { position: absolute; top: max(16px, env(safe-area-inset-top)); right: max(16px, env(safe-area-inset-right)); bottom: calc(112px + env(safe-area-inset-bottom)); z-index: 4; width: min(380px, calc(100% - 32px)); height: fit-content; max-height: calc(100% - 128px - env(safe-area-inset-bottom)); box-shadow: 0 12px 40px rgb(0 0 0 / .45); }
+.vp-list .pl-list { max-height: none; min-height: 0; }
+.vp-list .pl-head { flex: none; }
+.vp-list-btn[aria-expanded="true"] { background: var(--vp-hover); }
+@media (prefers-reduced-motion: reduce) { .vp-bar, .vp-title { transition: none; } .vp-spinner { animation-duration: 2s, 0s; } }

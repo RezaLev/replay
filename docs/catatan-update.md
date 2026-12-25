@@ -1,5 +1,12 @@
 # Catatan update
 
+## 25 Desember 2026: kontrol pemutar video (tanpa kit baru)
+
+- Tombol panah di samping putar/jeda sekarang membuka **video sebelumnya/berikutnya** di daftar putar. Tombol ini hanya tampil bila rekaman dibuka dari tab Batch atau Skema.
+- **Tombol ← →** di keyboard pindah ke langkah sebelumnya/berikutnya (dulu mundur/maju 5 detik).
+- Tombol maju/mundur 1 frame dihapus dari pemutar; pintasan `,` dan `.` tetap ada.
+- Di layar penuh ada tombol **Daftar putar** untuk memilih video lain tanpa keluar dari layar penuh, dan judul rekaman tampil di kiri atas.
+
 ## 25 Desember 2026: outline digambar Playwright (kit `2af99aa5584f`)
 
 - **Outline elemen sekarang ada di dalam videonya**, digambar Playwright saat merekam selama 0,4 detik sebelum tiap aksi. Karena itu outline ikut di video yang diunduh dan tidak bisa dimatikan penonton. Tombol **Sorotan** di pemutar hanya mengatur label langkahnya.

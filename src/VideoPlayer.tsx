@@ -2,7 +2,7 @@ import React, { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffe
 import './styles/video-player.css';
 import { Icon } from './icons.tsx';
 import { pref } from './pref.ts';
-import { autoplayPending } from './Playlist.tsx';
+import { PlaylistPanel, autoplayPending, type PlaylistController, type PlaylistItem } from './Playlist.tsx';
 import VideoHighlight from './VideoHighlight.tsx';
 import { formatTimeMs } from './utils.tsx';
 import type { ReplayEvent } from './types';
@@ -19,6 +19,8 @@ interface VideoPlayerProps {
   ref?: React.Ref<VideoPlayerHandle>;
   videoRef: RefObject<HTMLVideoElement | null>;
   src: string;
+  /** Shown top left in fullscreen, together with the controls. */
+  title: string;
   /** False while the Panduan view is shown (the player stays mounted but hidden). */
   active: boolean;
   /** Guide with drawable boxes, or null: no Sorotan button. */
@@ -34,15 +36,14 @@ interface VideoPlayerProps {
   steps: ReplayEvent[];
   activeStep: number;
   onStep: (i: number) => void;
-  onStepBy: (dir: 1 | -1) => void;
-  onStepFrame: (dir: 1 | -1) => void;
   onSeek: (sec: number) => void;
   rate: number;
   rates: number[];
   onRate: (r: number) => void;
   onLoadedMetadata: (el: HTMLVideoElement) => void;
   onTime: (sec: number) => void;
-  onEnded: (el: HTMLVideoElement) => void;
+  /** The list this recording was opened from; null = no previous/next video and no list button. */
+  playlist: PlaylistController | null;
 }
 
 const KINDS: { kind: MarkKind; label: string }[] = [
@@ -69,10 +70,11 @@ function hasAudio(el: HTMLVideoElement): boolean {
 }
 
 export default function VideoPlayer(p: VideoPlayerProps) {
-  const { videoRef, src, total, marks, onSeek, onStep } = p;
+  const { videoRef, src, total, marks, onSeek, onStep, playlist: pl } = p;
   const shellRef = useRef<HTMLDivElement>(null);
   const trackRef = useRef<HTMLDivElement>(null);
   const barRef = useRef<HTMLDivElement>(null);
+  const titleRef = useRef<HTMLSpanElement>(null);
   const [playing, setPlaying] = useState(false);
   const [started, setStarted] = useState(false);
   const [waiting, setWaiting] = useState(false);
@@ -83,6 +85,8 @@ export default function VideoPlayer(p: VideoPlayerProps) {
   const [hidden, setHidden] = useState(readHidden);
   const [full, setFull] = useState(() => carryFull);
   const [idle, setIdle] = useState(false);
+  const [listOpen, setListOpen] = useState(false);
+  const showList = full && listOpen && !!pl;
   const [covering, setCovering] = useState(false);
   const [hover, setHover] = useState<{ x: number; width: number } | null>(null);
   const [scrub, setScrub] = useState<number | null>(null);
@@ -106,6 +110,13 @@ export default function VideoPlayer(p: VideoPlayerProps) {
   const togglePlay = () => {
     const el = videoRef.current; if (!el) return;
     if (el.paused || el.ended) el.play()?.catch(() => {}); else el.pause();
+  };
+
+  /** Previous/next video and rows of the fullscreen list: start playing, and stay in fullscreen if we are in it. */
+  const playItem = (item: PlaylistItem) => {
+    if (item.runId === pl?.data.currentId) { setListOpen(false); return; }
+    carryFull = full;
+    pl?.play(item, !!videoRef.current?.muted);
   };
 
   /* ---- video state ---- */
@@ -138,7 +149,7 @@ export default function VideoPlayer(p: VideoPlayerProps) {
      The player fills the window by CSS and the whole document goes fullscreen (not the <video>), so highlights and
      controls stay, and a playlist can open the next recording without leaving fullscreen. Browsers without the
      Fullscreen API for pages (iPhone) still get the window-filling player. */
-  const enterFull = () => { setFull(true); document.documentElement.requestFullscreen?.()?.catch(() => {}); };
+  const enterFull = () => { setListOpen(false); setFull(true); document.documentElement.requestFullscreen?.()?.catch(() => {}); };
   const exitFull = () => { setFull(false); if (document.fullscreenElement) document.exitFullscreen().catch(() => {}); };
   const toggleFull = () => (full ? exitFull() : enterFull());
 
@@ -146,7 +157,8 @@ export default function VideoPlayer(p: VideoPlayerProps) {
   const rest = useCallback(() => {
     const box = shellRef.current?.querySelector('.vh-layer.on .gd-hl')?.getBoundingClientRect();
     const track = trackRef.current?.getBoundingClientRect();
-    setCovering(!!box && !!track && box.bottom > track.top);
+    const name = titleRef.current?.getBoundingClientRect();
+    setCovering(!!box && ((!!track && box.bottom > track.top) || (!!name && box.top < name.bottom && box.left < name.right)));
     setIdle(true);
   }, []);
   const wake = useCallback(() => {
@@ -179,13 +191,17 @@ export default function VideoPlayer(p: VideoPlayerProps) {
     return () => window.removeEventListener('keydown', onKey);
   }, [wake]);
 
+  // Without the Fullscreen API Escape reaches the page: it closes the list first, then the player.
+  const onEscape = useRef(() => {});
+  onEscape.current = () => { if (showList) setListOpen(false); else setFull(false); };
+
   useLayoutEffect(() => {
     if (!full) return;
     const shell = shellRef.current;
     document.documentElement.classList.add('vp-lock');
     if (!shell?.contains(document.activeElement)) shell?.focus();
     const onChange = () => { if (!document.fullscreenElement) setFull(false); };
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.fullscreenElement) setFull(false); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !document.fullscreenElement) onEscape.current(); };
     // The page behind the player is covered: keep keyboard focus inside.
     const onFocus = (e: FocusEvent) => { if (shell && !shell.contains(e.target as Node)) shell.focus(); };
     document.addEventListener('fullscreenchange', onChange);
@@ -249,7 +265,7 @@ export default function VideoPlayer(p: VideoPlayerProps) {
 
   const hoverMarks = hover ? near(hover.x, hover.width) : [];
   const hoverSec = hover ? (scrub === null && hoverMarks[0] ? hoverMarks[0].at : (hover.x / (hover.width || 1)) * total) : 0;
-  const controlsHidden = idle && (playing || covering) && scrub === null && !hover;
+  const controlsHidden = idle && !showList && (playing || covering) && scrub === null && !hover;
   const step = p.activeStep >= 0 ? p.steps[p.activeStep] : null;
   const rates = p.rates.includes(p.rate) ? p.rates : [...p.rates, p.rate].sort((x, y) => x - y);
 
@@ -270,11 +286,11 @@ export default function VideoPlayer(p: VideoPlayerProps) {
         preload="metadata"
         playsInline
         src={src}
-        onClick={() => { if (wokeByTouch.current) { wokeByTouch.current = false; return; } togglePlay(); shellRef.current?.focus({ preventScroll: true }); }}
+        onClick={() => { if (wokeByTouch.current) { wokeByTouch.current = false; return; } if (showList) setListOpen(false); else togglePlay(); shellRef.current?.focus({ preventScroll: true }); }}
         onDoubleClick={toggleFull}
         onLoadedMetadata={e => p.onLoadedMetadata(e.currentTarget)}
         onTimeUpdate={e => p.onTime(e.currentTarget.currentTime)}
-        onEnded={e => { carryFull = full; p.onEnded(e.currentTarget); }}
+        onEnded={e => { carryFull = full; pl?.onEnded(e.currentTarget.muted); }}
       />
       {failed ? <div className="vp-error" role="alert">
         <strong>Video gagal dimuat</strong>
@@ -283,6 +299,8 @@ export default function VideoPlayer(p: VideoPlayerProps) {
         : waiting && playing ? <span className="vp-spinner" aria-hidden="true" />
           : !started && p.now < .05 && <span className="vp-big" aria-hidden="true"><Icon name="play-fill" size={34} /></span>}
     </div>
+
+    {full && <div className="vp-title"><span ref={titleRef} title={p.title}>{p.title}</span></div>}
 
     {/* A mouse click on a control hands focus back to the player, so Space keeps meaning play/pause. */}
     <div ref={barRef} className="vp-bar" onClick={e => { if (e.detail > 0 && (e.target as HTMLElement).closest('button')) shellRef.current?.focus({ preventScroll: true }); }}>
@@ -318,9 +336,9 @@ export default function VideoPlayer(p: VideoPlayerProps) {
       </div>
 
       <div className="vp-controls">
-        <button type="button" className="vp-btn" aria-label="Langkah sebelumnya" title="Langkah sebelumnya ([)" disabled={p.activeStep <= 0} onClick={() => p.onStepBy(-1)}><Icon name="step-back" size={18} /></button>
+        {pl && <button type="button" className="vp-btn" aria-label="Video sebelumnya" title={pl.prev ? `Video sebelumnya: ${pl.prev.name}` : 'Tidak ada video sebelumnya'} disabled={!pl.prev} onClick={() => pl.prev && playItem(pl.prev)}><Icon name="step-back" size={18} /></button>}
         <button type="button" className="vp-btn vp-play" aria-label={playing ? 'Jeda' : 'Putar'} title={`${playing ? 'Jeda' : 'Putar'} (Spasi)`} onClick={togglePlay}><Icon name={playing ? 'pause' : 'play-fill'} size={20} /></button>
-        <button type="button" className="vp-btn" aria-label="Langkah berikutnya" title="Langkah berikutnya (])" disabled={p.activeStep >= p.steps.length - 1} onClick={() => p.onStepBy(1)}><Icon name="step-forward" size={18} /></button>
+        {pl && <button type="button" className="vp-btn" aria-label="Video berikutnya" title={pl.next ? `Video berikutnya: ${pl.next.name}` : 'Tidak ada video berikutnya'} disabled={!pl.next} onClick={() => pl.next && playItem(pl.next)}><Icon name="step-forward" size={18} /></button>}
         <span className="vp-time"><strong>{formatTimeMs(at)}</strong><span className="vp-total"> / {p.duration == null ? '--:--.---' : formatTimeMs(p.duration)}</span></span>
         <span className="vp-caption" aria-live="polite" title={step?.langkah}>
           {p.steps.length > 0 && <><strong>Langkah {p.activeStep >= 0 ? p.activeStep + 1 : '–'} dari {p.steps.length}</strong>{step && <><span aria-hidden="true"> · </span>{step.langkah}</>}</>}
@@ -330,13 +348,13 @@ export default function VideoPlayer(p: VideoPlayerProps) {
             <i className={`vp-dot vp-dot-${k.kind}`} /><span>{k.label}</span><em>{counts[k.kind]}</em>
           </button>)}
         </span>
-        <button type="button" className="vp-btn vp-frame-btn" aria-label="Mundur 1 frame" title="Mundur 1 frame (,)" onClick={() => p.onStepFrame(-1)}><Icon name="back" size={16} /></button>
-        <button type="button" className="vp-btn vp-frame-btn" aria-label="Maju 1 frame" title="Maju 1 frame (.)" onClick={() => p.onStepFrame(1)}><Icon name="chevron" size={16} /></button>
         <select className="vp-rate" aria-label="Kecepatan putar" title="Kecepatan putar (< >)" value={p.rate} onChange={e => { p.onRate(Number(e.target.value)); shellRef.current?.focus({ preventScroll: true }); }}>{rates.map(r => <option key={r} value={r}>{r}×</option>)}</select>
         {p.guide && <button type="button" className="vp-btn vp-hl" aria-label="Sorotan" aria-pressed={p.highlight} title="Sorotan langkah di atas video (H)" onClick={p.onToggleHighlight}><Icon name={p.highlight ? 'eye' : 'eye-off'} size={17} /><span>Sorotan</span></button>}
         {audio && <button type="button" className="vp-btn" aria-label={muted ? 'Nyalakan suara' : 'Matikan suara'} title={muted ? 'Nyalakan suara' : 'Matikan suara'} onClick={() => { const el = videoRef.current; if (el) { if (muted && el.volume === 0) el.volume = 1; el.muted = !muted; } }}><Icon name={muted ? 'volume-off' : 'volume'} size={18} /></button>}
+        {full && pl && <button type="button" className="vp-btn vp-list-btn" aria-label="Daftar putar" aria-expanded={showList} title={showList ? 'Tutup daftar putar' : 'Buka daftar putar'} onClick={() => setListOpen(v => !v)}><Icon name="list-video" size={18} /></button>}
         <button type="button" className="vp-btn" aria-label={full ? 'Keluar dari layar penuh' : 'Layar penuh'} title={`${full ? 'Keluar dari layar penuh' : 'Layar penuh'} (F)`} onClick={toggleFull}><Icon name={full ? 'minimize' : 'maximize'} size={18} /></button>
       </div>
     </div>
+    {showList && <PlaylistPanel className="vp-list" ctl={{ ...pl, collapsed: false, setCollapsed: () => setListOpen(false) }} onPick={playItem} />}
   </div>;
 }

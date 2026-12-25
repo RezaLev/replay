@@ -137,7 +137,7 @@ export default function Player({
     history.replaceState(null, '', `#step=${i + 1}`);
   };
 
-  // Step navigation shared by the [ ] shortcuts and the caption buttons; moves by index from the active (or pinned) step.
+  // Step navigation of the ← → (and [ ]) shortcuts; moves by index from the active (or pinned) step.
   const stepBy = (dir: 1 | -1) => {
     const next = activeRef.current + dir;
     if (next >= 0 && next < steps.length) seekStep(next);
@@ -300,11 +300,9 @@ export default function Player({
     // Space on a focused button activates that button.
     if (e.key === ' ' && t?.closest('button, summary')) return;
     const el = videoRef.current; if (!el || !el.duration) return;
-    const clamp = (v: number) => Math.max(0, Math.min(v, el.duration - .1));
     if (e.key === ' ' || e.key === 'k' || e.key === 'K') { e.preventDefault(); el.paused ? el.play() : el.pause(); }
-    else if (e.key === 'ArrowLeft') { e.preventDefault(); el.currentTime = clamp(el.currentTime - 5); setNow(el.currentTime); setPinned(null); }
-    else if (e.key === 'ArrowRight') { e.preventDefault(); el.currentTime = clamp(el.currentTime + 5); setNow(el.currentTime); setPinned(null); }
-    else if (e.key === '[' || e.key === ']') { e.preventDefault(); stepBy(e.key === ']' ? 1 : -1); }
+    else if (e.key === 'ArrowLeft' || e.key === '[') { e.preventDefault(); stepBy(-1); }
+    else if (e.key === 'ArrowRight' || e.key === ']') { e.preventDefault(); stepBy(1); }
     else if (e.key === ',' || e.key === '.') { e.preventDefault(); stepFrame(e.key === '.' ? 1 : -1); }
     else if (e.key === '<' || e.key === '>') { e.preventDefault(); stepRate(e.key === '>' ? 1 : -1); }
     else if (e.key === 'f' || e.key === 'F') { e.preventDefault(); playerRef.current?.toggleFull(); }
@@ -327,8 +325,7 @@ export default function Player({
           <p>Klik baris untuk menuju waktu terkait, atau ikon mata untuk detail.</p>
           <ul className="rp-keys" aria-label="Pintasan keyboard">
             <li><kbd>Spasi</kbd>putar/jeda</li>
-            <li><kbd>← →</kbd>5 dtk</li>
-            <li><kbd>[ ]</kbd>langkah</li>
+            <li><kbd>← →</kbd>langkah</li>
             <li><kbd>, .</kbd>frame</li>
             <li><kbd>&lt; &gt;</kbd>kecepatan</li>
             <li><kbd>F</kbd>layar penuh</li>
@@ -353,6 +350,7 @@ export default function Player({
           ref={playerRef}
           videoRef={videoRef}
           src={videoSrc}
+          title={title}
           active={view === 'video'}
           guide={hasMarks ? guide : null}
           origin={origin}
@@ -365,15 +363,13 @@ export default function Player({
           steps={steps}
           activeStep={activeStep}
           onStep={seekStep}
-          onStepBy={stepBy}
-          onStepFrame={stepFrame}
           onSeek={seekTime}
           rate={rate}
           rates={RATES}
           onRate={changeRate}
           onLoadedMetadata={el => { setDuration(el.duration); el.defaultPlaybackRate = rate; el.playbackRate = rate; applyHash(); autoStart(el); }}
           onTime={setNow}
-          onEnded={el => pl?.onEnded(el.muted)}
+          playlist={pl}
         /> : <div className="rp-video"><div className="rp-video-empty"><strong>Video tidak tersedia</strong><span>Video tidak tersedia untuk pengujian ini.</span></div></div>}
       {pl && mobile && <PlaylistPanel ctl={pl} className="pl-inline" />}
       <section className="rp-steps" aria-label="Langkah">

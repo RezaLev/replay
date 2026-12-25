@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import './styles/playlist.css';
 import { Icon } from './icons.tsx';
 import { pref } from './pref.ts';
@@ -180,6 +180,9 @@ export interface PlaylistController {
   /** Rows shown (Hanya gagal keeps the current row so the position stays visible). */
   visible: PlaylistItem[];
   next: PlaylistItem | null;
+  prev: PlaylistItem | null;
+  /** Opens a row and asks its Player to start playing (and to stay in fullscreen). */
+  play: (item: PlaylistItem, muted: boolean) => void;
   /** Called when the video ends: opens the next row (when autoplay is on) and asks the next Player to start playing. */
   onEnded: (muted: boolean) => void;
 }
@@ -195,22 +198,31 @@ export function usePlaylist(data: PlaylistData | null | undefined, mobile: boole
     () => (!data ? [] : failedOnly ? data.items.filter(i => i.status === 'failed' || i.runId === data.currentId) : data.items),
     [data, failedOnly],
   );
-  const next = useMemo(() => {
-    if (!data) return null;
-    const ci = visible.findIndex(i => i.runId === data.currentId);
-    for (let k = 1; k < visible.length; k++) {
-      let idx = ci + k;
-      if (idx >= visible.length) {
-        if (!loop) break;
-        idx %= visible.length;
+  const [prev, next] = useMemo(() => {
+    const ci = visible.findIndex(i => i.runId === data?.currentId);
+    const find = (dir: 1 | -1) => {
+      if (!data || ci < 0) return null;
+      for (let k = 1; k < visible.length; k++) {
+        let idx = ci + dir * k;
+        if (idx < 0 || idx >= visible.length) {
+          if (!loop) break;
+          idx = (idx + visible.length) % visible.length;
+        }
+        const item = visible[idx];
+        if (item.runId && !item.disabled && item.runId !== data.currentId && (!failedOnly || item.status === 'failed')) return item;
       }
-      const item = visible[idx];
-      if (item.runId && !item.disabled && item.runId !== data.currentId && (!failedOnly || item.status === 'failed')) return item;
-    }
-    return null;
+      return null;
+    };
+    return [find(-1), find(1)];
   }, [data, visible, loop, failedOnly]);
 
   if (!data) return null;
+  const play = (item: PlaylistItem, muted: boolean) => {
+    if (!item.runId) return;
+    // Without a video there is nothing to play or to keep in fullscreen.
+    pendingPlay = item.video ? { id: item.runId, muted, at: Date.now() } : null;
+    data.onOpen(item.runId);
+  };
   return {
     data,
     autoplay,
@@ -223,11 +235,9 @@ export function usePlaylist(data: PlaylistData | null | undefined, mobile: boole
     setCollapsed: v => { collapsedMem = v; setCollapsedPref(v); },
     visible,
     next,
-    onEnded: muted => {
-      if (!autoplay || !next?.runId) return;
-      pendingPlay = { id: next.runId, muted, at: Date.now() };
-      data.onOpen(next.runId);
-    },
+    prev,
+    play,
+    onEnded: muted => { if (autoplay && next) play(next, muted); },
   };
 }
 
@@ -275,11 +285,16 @@ function Badge({ status, kind }: { status: string; kind: ListKind }) {
   return <span className={`ui-badge ui-badge-${tone}`}>{label}</span>;
 }
 
-export function PlaylistPanel({ ctl, className = '' }: { ctl: PlaylistController; className?: string }) {
+export function PlaylistPanel({ ctl, className = '', onPick }: {
+  ctl: PlaylistController;
+  className?: string;
+  /** Replaces opening the row (fullscreen: keep playing in fullscreen). Also called for the row being played. */
+  onPick?: (item: PlaylistItem) => void;
+}) {
   const { data, visible, collapsed } = ctl;
   const listRef = useRef<HTMLOListElement>(null);
   const currentRef = useRef<HTMLAnchorElement>(null);
-  const listId = `pl-list-${data.kind}`;
+  const listId = useId();
   const position = data.items.findIndex(i => i.runId === data.currentId) + 1;
   const counts = useMemo(() => {
     const c = { passed: 0, failed: 0, skipped: 0 };
@@ -350,7 +365,7 @@ export function PlaylistPanel({ ctl, className = '' }: { ctl: PlaylistController
                     onClick={e => {
                       if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
                       e.preventDefault();
-                      if (!current) data.onOpen(item.runId!);
+                      if (onPick) onPick(item); else if (!current) data.onOpen(item.runId!);
                     }}
                   >{body}</a>}
             </li>
