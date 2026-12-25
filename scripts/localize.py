@@ -36,7 +36,9 @@ def _arg(raw):
 # Fields whose typed value must never be shown (matched against the whole locator/selector, label or placeholder).
 SECRET_EL = re.compile(
     r'pass(?:word|wd|code|phrase)?(?![a-z])|\bpwd|sandi|confirm|konfirmasi|\botp\b|one[\s_-]?time|\bpin\b|\bcvc\b|\bcvv\b'
-    r'|secret|rahasia|token|api[\s_-]?key|credential|kredensial',
+    r'|secret|rahasia|token|api[\s_-]?key|credential|kredensial'
+    # payment cards: number and expiry (label, id/name, or autocomplete="cc-number")
+    r'|\bcard[\s_-]?(?:number|num\b|no\b|exp)|(?:nomor|no\.?)\s*kartu|\bcc[\s_-]?(?:number|num\b|exp|csc)',
     re.I)
 
 _SEG_START = re.compile(r'(getByRole|getByText|getByLabel|getByPlaceholder|getByAltText|getByTitle|getByTestId|locator|filter|first|last|nth|and|or|frameLocator|contentFrame|owner)\s*\(')

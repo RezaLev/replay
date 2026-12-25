@@ -1,5 +1,5 @@
 """Extract bounded, redacted evidence from a Playwright trace without exporting the trace."""
-import base64, json, os, re, shutil, subprocess, tempfile, zipfile
+import base64, json, os, re, shutil, subprocess, sys, tempfile, zipfile
 from datetime import datetime, timezone
 from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, quote
 from pathlib import Path
@@ -312,21 +312,50 @@ def _jpeg_size(data):
         i+=2+ln
     return None
 
+_ISO_TIME = re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d[\d.]*(?:Z|[+-]\d\d:\d\d)?')
+
+def warn_unreadable(what, err):
+    """Say on stderr that part of a recording is missing. Only the error type and place: its message may hold trace data."""
+    tb=err.__traceback__
+    while tb and tb.tb_next: tb=tb.tb_next
+    at=f' di {Path(tb.tb_frame.f_code.co_filename).name}:{tb.tb_lineno}' if tb else ''
+    print(f'Replay: {what} ({type(err).__name__}{at}).',file=sys.stderr)
+
+def _secret_pattern(sv):
+    """Where a secret value counts as the secret. Digits (CVV, PIN, OTP, card number) must not be part of a longer
+    number, and other short values not part of a longer word: CVV 123 is not the "123" of a phone number, and masking
+    it there would give the CVV away. Card numbers also match when grouped (4811 1111 ...)."""
+    if re.fullmatch(r'[0-9]+',sv):
+        return r'(?<![0-9])'+(r'[ -]?'.join(sv) if len(sv)>=12 else sv)+r'(?![0-9])'
+    if len(sv)<6: return r'(?<![^\W_])'+re.escape(sv)+r'(?![^\W_])'
+    return re.escape(sv)
+
 def _redact(value, secrets):
     """Replace every secret value (and its URL-encoded form) inside strings of a JSON-like value with MASK."""
     if not secrets: return value
     if isinstance(value,dict): return {k:_redact(v,secrets) for k,v in value.items()}
     if isinstance(value,list): return [_redact(v,secrets) for v in value]
     if isinstance(value,str):
+        if _ISO_TIME.fullmatch(value): return value  # PIN 2026 must not break the timestamps
         for sv in secrets:
-            if sv in value: value=value.replace(sv,MASK)
+            value=re.sub(_secret_pattern(sv),MASK,value)
             q=quote(sv,safe='')
             if q!=sv and q in value: value=value.replace(q,MASK)
     return value
 
+def _typed_into_secret(snaps, index, text):
+    """True when a secret field (type=password, or its name/label looks secret) holds `text` in snaps[index]."""
+    for tag,a,_ in _snapshot_elements(snaps,index):
+        if tag.upper() in ('INPUT','TEXTAREA') and text in str(a.get('__playwright_value_') or a.get('value') or ''):
+            if str(a.get('type') or '').lower()=='password': return True
+            if any(SECRET_EL.search(str(a[k])) for k in ('id','name','aria-label','placeholder','autocomplete') if a.get(k)): return True
+    return False
+
 def secret_values(z, nodes=None):
     """Values typed into secret fields anywhere in the trace (locator/label/placeholder looks secret, or the target
-    input is type=password in the DOM snapshot). Used to mask the same value wherever else it shows up."""
+    input is type=password in the DOM snapshot). page.keyboard.type() names no element: its text is secret when a secret
+    field holds it afterwards, or when the last element acted on was secret.
+    Used to mask the same value wherever else it shows up."""
     nodes=_call_tree(z) if nodes is None else nodes
     out=set(); _NODE_CACHE.clear()
     for n in nodes.values():
@@ -334,19 +363,33 @@ def secret_values(z, nodes=None):
         if n['method']=='pw:api' and isinstance(v,str) and (n['title'] or '').lower().startswith(('fill','type','press sequentially')) and describe_locator(n['params'].get('locator',''))[1]:
             out.add(v)
     for name in (x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
-        fills={}; per_frame={}; _NODE_CACHE.clear()
+        fills={}; keyboard={}; per_frame={}; last=None; secret_calls=set(); _NODE_CACHE.clear()
         for line in z.read(name).splitlines():
             try:j=json.loads(line)
             except ValueError:continue
+            if j.get('type')=='before':
+                prm=j.get('params') or {}; cid=j.get('callId')
+                if j.get('method') in ('keyboardType','keyboardInsertText') or (j.get('class')=='Keyboard' and j.get('method') in ('type','insertText')):
+                    if isinstance(prm.get('text'),str) and prm['text']:
+                        keyboard[cid]=prm['text']
+                        if last in secret_calls: out.add(prm['text'])
+                    continue
+                if prm.get('selector') and j.get('method') in ('click','dblclick','tap','focus','fill','type','press'):
+                    last=cid
+                    if SECRET_EL.search(str(prm['selector'])): secret_calls.add(cid)
             if j.get('type')=='before' and j.get('method') in ('fill','type') and isinstance((j.get('params') or {}).get('value',(j.get('params') or {}).get('text')),str):
                 prm=j['params']; fills[j.get('callId')]=prm.get('value',prm.get('text'))
-                if SECRET_EL.search(str(prm.get('selector') or '')): out.add(prm['value'])
+                if SECRET_EL.search(str(prm.get('selector') or '')): out.add(fills[j.get('callId')])
             elif j.get('type')=='frame-snapshot':
                 sn=j.get('snapshot') or {}
                 fl=per_frame.setdefault(sn.get('frameId'),[]); fl.append(sn)
-                if sn.get('callId') in fills and fills[sn['callId']] not in out:
+                cid=sn.get('callId')
+                if cid==last and cid not in secret_calls or (cid in fills and fills[cid] not in out):
                     typ,label=_snapshot_target(fl,len(fl)-1)
-                    if typ=='password' or (label and SECRET_EL.search(label)): out.add(fills[sn['callId']])
+                    if typ=='password' or (label and SECRET_EL.search(label)):
+                        secret_calls.add(cid)
+                        if cid in fills: out.add(fills[cid])
+                if cid in keyboard and keyboard[cid] not in out and _typed_into_secret(fl,len(fl)-1,keyboard[cid]): out.add(keyboard[cid])
     _NODE_CACHE.clear()
     return sorted((v for v in out if len(v)>=3),key=len,reverse=True)
 
@@ -387,8 +430,8 @@ def _guide_text(action, title, params, locator, entry, target=(None,None)):
     el,_=describe_locator(p['locator'])
     el=el.replace('**','')
     if action=='goto': return f"Buka halaman {short_url(ep.get('url') or p.get('url') or '')}".strip()
-    if action=='fill': return f"Isi {el} dengan '{MASK if secret else (p.get('value') if p.get('value') is not None else ep.get('value',''))}'"
     if action=='fill' and entry.get('method')=='type': return f"Ketik '{MASK if secret else (p.get('text') if p.get('text') is not None else ep.get('text',''))}' di {el}"
+    if action=='fill': return f"Isi {el} dengan '{MASK if secret else (p.get('value') if p.get('value') is not None else ep.get('value',''))}'"
     if action=='press': return f"Tekan tombol '{ep.get('key') or p.get('key') or ''}'"
     if action=='select':
         o=(ep.get('options') or [{}])[0]; v=(o.get('label') or o.get('value') or '') if isinstance(o,dict) else ''
@@ -819,7 +862,8 @@ def capture(file, project_root=None):
                     events.append({'waktu':snap['startedDateTime'],'metode':req.get('method'),'url':scrub(req.get('url','')),'status':resp.get('status'),'durasi':snap.get('time'),'payload':body(z,req.get('postData')),'response':body(z,resp.get('content'))})
                 except (ValueError,KeyError,TypeError):continue
         try: g,gi=guide(z,project_root,vpage=page_id)
-        except (ValueError,KeyError,TypeError,OSError,zipfile.BadZipFile): g,gi={'v':1,'steps':[]},{}
+        except (ValueError,KeyError,TypeError,OSError,zipfile.BadZipFile) as err:
+            g,gi={'v':1,'steps':[]},{}; warn_unreadable('panduan tidak dibuat dari trace',err)
         secrets=secret_values(z)
     # a value typed into a secret field is masked everywhere else it shows up (other fills, titles, logs, bodies)
     events=_redact(events,secrets); skema=_redact({'langkah':sc['langkah'],'ekspektasi':sc['ekspektasi']},secrets)

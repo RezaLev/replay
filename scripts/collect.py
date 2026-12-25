@@ -3,7 +3,7 @@
 import base64, hashlib, json, os, re, shutil, sys, urllib.error, urllib.request, uuid, zipfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
-from trace_capture import capture, _redact as redact_values
+from trace_capture import capture, warn_unreadable, _redact as redact_values
 from localize import plain_error
 
 SENSITIVE = re.compile(r'password|authorization|token|cookie|secret', re.I)
@@ -51,7 +51,8 @@ def read_trace(attempt, evidence, project=None):
         p=Path(a['path']).resolve()
         if p.is_file() and p.is_relative_to(evidence):
             try: return capture(p, project)
-            except (OSError, ValueError, KeyError, zipfile.BadZipFile): pass
+            except Exception as err:  # one bad trace must not stop the report, but never silently
+                warn_unreadable(f'trace {p.parent.name}/{p.name} gagal dibaca; langkah, log, dan panduannya tidak ikut', err)
     return None
 
 GUIDE_UPLOAD_MAX = 6 * 1024 * 1024

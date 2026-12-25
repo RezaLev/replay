@@ -753,6 +753,57 @@ class GuideQualityTest(unittest.TestCase):
         for name, data in imgs.items():
             self.assertGreater(len(data), 1000, name)  # no flat frame anywhere
 
+    def test_text_typed_key_by_key_into_a_secret_field_is_masked(self):
+        """pressSequentially() is recorded as `type` with `text` instead of `value`."""
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / 'trace.zip'
+            line = {'type': 'before', 'callId': 'c1', 'method': 'type', 'params': {'selector': 'input[name=password]', 'text': 'Rahasia-123'}}
+            with zipfile.ZipFile(trace, 'w') as z: z.writestr('0-trace.trace', json.dumps(line))
+            with zipfile.ZipFile(trace) as z: self.assertEqual(trace_capture.secret_values(z, {}), ['Rahasia-123'])
+
+    def secrets_of(self, *lines):
+        with tempfile.TemporaryDirectory() as d:
+            trace = Path(d) / 'trace.zip'
+            with zipfile.ZipFile(trace, 'w') as z: z.writestr('0-trace.trace', '\n'.join(json.dumps(x) for x in lines))
+            with zipfile.ZipFile(trace) as z: return trace_capture.secret_values(z, {})
+
+    def test_card_number_and_expiry_are_secret(self):
+        for name in ('input[autocomplete="cc-number"]', '#card-expiry', 'internal:label="Card number"i', "getByLabel('Nomor kartu')", '#cardNumber'):
+            self.assertTrue(localize.SECRET_EL.search(name), name)
+        for name in ('.product-card', '#card-note', "getByRole('button', { name: 'Kartu kredit' })", '#discard-number', '#account'):
+            self.assertFalse(localize.SECRET_EL.search(name), name)
+        text = trace_capture._guide_text('fill', 'Type "4811111111111114"', {'locator': 'locator(\'input[autocomplete="cc-number"]\')', 'text': '4811111111111114'}, '', {'method': 'type'})
+        self.assertNotIn('4811', text)
+
+    def test_keyboard_typing_is_secret_when_a_secret_field_receives_it(self):
+        def snap(cid, *inputs):
+            return {'type': 'frame-snapshot', 'snapshot': {'callId': cid, 'phase': 'after', 'frameId': 'f1', 'html': ['HTML', {}, ['BODY', {}, *(['INPUT', a] for a in inputs)]]}}
+        click = lambda sel: {'type': 'before', 'callId': 'c1', 'class': 'Frame', 'method': 'click', 'params': {'selector': sel}}
+        typed = {'type': 'before', 'callId': 'c2', 'class': 'Page', 'method': 'keyboardType', 'params': {'text': 'Rahasia-123'}}
+        self.assertEqual(self.secrets_of(click('#password'), typed), ['Rahasia-123'])
+        # the clicked element is a password input according to the DOM only
+        self.assertEqual(self.secrets_of(click('#x'), snap('c1', {'id': 'x', 'type': 'password', '__playwright_target__': ''}), typed), ['Rahasia-123'])
+        # focus moved with Tab: the field that holds the text decides
+        self.assertEqual(self.secrets_of(click('#email'), typed, snap('c2', {'type': 'password', '__playwright_value_': 'Rahasia-123'})), ['Rahasia-123'])
+        self.assertEqual(self.secrets_of(click('#note'), typed, snap('c2', {'type': 'password', '__playwright_value_': 'lain'}, {'id': 'note', '__playwright_value_': 'Rahasia-123'})), [])
+
+    def test_short_secrets_do_not_mask_parts_of_other_values(self):
+        m = localize.MASK; red = lambda v, *s: trace_capture._redact(v, list(s))
+        self.assertEqual(red('HP 081234567890, kartu 1230', '123'), 'HP 081234567890, kartu 1230')
+        self.assertEqual(red('{"cvv":"123"} cvv=123&x=1 Type "123"', '123'), f'{{"cvv":"{m}"}} cvv={m}&x=1 Type "{m}"')
+        self.assertEqual(red({'waktu': '2026-12-24T23:59:31.760Z', 'langkah': 'PIN 2026'}, '2026'), {'waktu': '2026-12-24T23:59:31.760Z', 'langkah': f'PIN {m}'})
+        self.assertEqual(red('abcd abcdef', 'abcd'), f'{m} abcdef')
+        self.assertEqual(red('kartu 4811 1111 1111 1114 / 4811111111111114', '4811111111111114'), f'kartu {m} / {m}')
+        self.assertEqual(red('xRahasia-123y', 'Rahasia-123'), f'x{m}y')
+
+    def test_unreadable_trace_is_reported_without_its_content(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d).resolve() / 'trace.zip'; make_trace(p); err = io.StringIO()
+            with mock.patch.object(collect, 'capture', side_effect=TypeError('isi-rahasia')), mock.patch('sys.stderr', err):
+                self.assertIsNone(collect.read_trace({'attachments': [{'name': 'trace', 'path': str(p)}]}, p.parent))
+            self.assertIn('gagal dibaca', err.getvalue()); self.assertIn('TypeError', err.getvalue())
+            self.assertNotIn('isi-rahasia', err.getvalue())
+
     def test_secrets_masked_by_dom_type_repeated_value_and_everywhere(self):
         r = self.capture()
         steps = r['guide']['steps']
