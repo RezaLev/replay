@@ -78,7 +78,7 @@ export default function VideoHighlight({ videoRef, guide, origin }: { videoRef: 
   const share = viewportInVideo(cur, frame.vw, frame.vh);
   const rect: Rect = { left: frame.left, top: frame.top, width: frame.width * share.w, height: frame.height * share.h };
   return <div className={`vh-layer${on ? ' on' : ''}`} style={rect} aria-hidden="true" data-step={cur.n}>
-    <Highlight step={videoStep(cur)} />
+    {!cur.outline && <Highlight step={videoStep(cur)} />}
     <span className="vh-chip" style={chipPos(cur)}><b>{cur.n}</b>{cur.text}</span>
   </div>;
 }

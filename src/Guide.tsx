@@ -54,6 +54,8 @@ const RUNNER_FLAGS: [string, ReactNode][] = [
   ['--project-root <path>', <>Root repo yang menentukan folder di Replay. Bawaan: direktori saat ini. Wajib diisi bila perintah dijalankan dari subfolder.</>],
   ['--runner "<perintah>"', <>Perintah Playwright, mis. <code>pnpm exec playwright</code> atau <code>yarn playwright</code>. Bawaan: <code>npx playwright</code>.</>],
   ['--no-import', <>Lewati import katalog skenario sebelum tes berjalan.</>],
+  ['--no-mask', <>Jangan blur kolom rahasia (nomor kartu, CVV, OTP) di video dan gambar.</>],
+  ['--pause <ms>', <>Lama outline elemen tampil di video sebelum tiap aksi. Bawaan: <code>400</code>; <code>0</code> mematikannya. Tes ikut menunggu selama itu.</>],
   ['-h, --help', <>Tampilkan cara pakai.</>],
   ['-- <argumen>', <>Semua setelah <code>--</code> diteruskan apa adanya ke <code>playwright test</code> (file spec, <code>--project</code>, <code>--grep</code>, dll.).</>],
 ];

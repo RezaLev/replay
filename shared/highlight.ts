@@ -7,6 +7,7 @@
  *                   (pressed state, typed value) shows in the video ~20-60 ms later (next frame at 25 fps).
  *   step.boxFrom  = optional: first frame in which the target is where the box is (it was scrolled into view,
  *                   was moving or appearing); before it the video still shows it elsewhere.
+ *   step.outline  = optional: the video itself shows the outline, this many ms before waktu; the player adds the label.
  *   step.boxUntil = optional: first frame without the target (the action removed it / loaded a new page).
  * Old recordings without boxFrom/boxUntil keep the plain LEAD/TAIL window around waktu.
  *
@@ -55,12 +56,13 @@ export function highlightWindows(steps: GuideStep[], origin: number): HighlightW
     .filter((x): x is { index: number; s: GuideStep; t: number } => highlightable(x.s) && x.t !== null)
     .sort((a, b) => a.t - b.t);
   const wins = raw.map((x, i) => {
-    let show = x.t - LEAD;
+    const outline = x.s.outline ? x.s.outline / 1000 : 0; // drawn in the video: the label comes and goes with it
+    let show = x.t - (outline || LEAD);
     const from = sec(x.s.boxFrom, origin);
     if (from !== null) show = Math.max(show, from - SLACK);
     // the previous action's effect shows a frame or two after it: let it be seen with its own highlight
     const prev = raw[i - 1];
-    if (prev) show = Math.max(show, Math.min(prev.t + HOLD, x.t));
+    if (prev && !outline) show = Math.max(show, Math.min(prev.t + HOLD, x.t));
     let hide = x.t + TAIL;
     const until = sec(x.s.boxUntil, origin);
     if (until !== null) hide = Math.min(hide, until + SLACK);

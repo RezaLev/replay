@@ -90,3 +90,12 @@ test('a late target is only marked when the video had time to show it', () => {
   // a plain step keeps its highlight however soon the next one comes
   assert.deepEqual(highlightWindows([step(1, 5), step(2, 5.03)], T0).map(w => w.index), [0, 1]);
 });
+
+test('outline drawn in the video: the label comes with it, also right after another step', () => {
+  const o = (n: number, t: number) => step(n, t, { outline: 400 });
+  const wins = highlightWindows([o(1, 5), o(2, 5.41)], T0);
+  near(wins[0].show, 4.6); near(wins[0].hide, 5.01); near(wins[1].show, 5.01);
+  const kept = cleanGuide({ v: 1, steps: [o(1, 5), step(2, 6, { outline: -1 })] })!.steps;
+  assert.equal(kept[0].outline, 400);
+  assert.ok(!('outline' in kept[1]));
+});

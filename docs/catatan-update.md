@@ -1,5 +1,14 @@
 # Catatan update
 
+## 25 Desember 2026: outline digambar Playwright (kit `2af99aa5584f`)
+
+- **Outline elemen sekarang ada di dalam videonya**, digambar Playwright saat merekam selama 0,4 detik sebelum tiap aksi. Karena itu outline ikut di video yang diunduh dan tidak bisa dimatikan penonton. Tombol **Sorotan** di pemutar hanya mengatur label langkahnya.
+- Posisi bawaan Playwright dikoreksi untuk kolom di dalam iframe (mis. form kartu) dan kolom di luar layar.
+- Butuh **Playwright 1.64 ke atas**. Di versi lebih lama tidak ada jeda, dan outline digambar pemutar Replay seperti sebelumnya.
+- Memperbaiki kit `27311303cf09`: di Playwright 1.59 sampai 1.63, judul aksi bawaan Playwright bisa muncul di video dan memuat nilai yang diketik.
+- `--pause 0` mematikan outline sekaligus jedanya.
+- Rekaman lama tetap memakai sorotan dari pemutar.
+
 ## 25 Desember 2026: kit `27311303cf09` (commit `29a5915`)
 
 ### Yang berubah
@@ -18,7 +27,7 @@ Hanya berlaku untuk rekaman baru lewat runner `run_playwright_replay.mjs` dengan
 | Windows | Lewat WSL. Runner kemungkinan besar belum jalan langsung di Windows |
 | Node.js | 20 ke atas (syarat Playwright 1.66) |
 | Python | 3.9 ke atas |
-| Playwright | 1.59 ke atas supaya jeda aktif; di bawah itu blur dirancang tetap jalan, tanpa jeda |
+| Playwright | 1.64 ke atas supaya outline dan jeda aktif (lihat update di atas); di bawah itu blur dirancang tetap jalan, tanpa jeda |
 | Browser | Chromium |
 
 Untuk menonton rekaman cukup browser modern di OS apa pun.

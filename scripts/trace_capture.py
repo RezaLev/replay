@@ -130,6 +130,7 @@ GUIDE_METHODS = {
     ('Page','reload'):'goto', ('Page','goBack'):'goto', ('Page','goForward'):'goto',
 }
 _NAV_TEXT={'reload':'Muat ulang halaman','goBack':'Kembali ke halaman sebelumnya','goForward':'Maju ke halaman berikutnya'}
+_OUTLINE = re.compile(r'^replay outline (\d+) (.+)$')  # written by record_hook.cjs: ms shown, box in the page
 _PERFORM = re.compile(r'^\s*performing .* action')
 _ATTEMPT = re.compile(r'^\s*attempting .* action')
 _WAITING = re.compile(r'^waiting for (.+)$')
@@ -667,6 +668,13 @@ def _sub_snapshots(raw_frames, sub_frames, frame_id, index):
             if same or older: out[fid]=(same or older)[-1]; todo.append((fl,out[fid]))
     return out
 
+def _outlined_box(s):
+    """Where the recorded video shows an outline around the step's target (record_hook.cjs), or None."""
+    vp=s['viewport']
+    try: b=json.loads(s['_outline'].group(2)); b={'x':b['x'],'y':b['y'],'w':b['width'],'h':b['height']}
+    except (AttributeError,TypeError,KeyError,ValueError): return None
+    return b if vp and b['w']>0 and b['h']>0 and 0<b['x']+b['w']/2<vp['w'] and 0<b['y']+b['h']/2<vp['h'] else None
+
 def _video_box(s, vp):
     """(box, late): where the video shows a step's target; late = only after the action (fill() scrolls the page while it
     focuses the field). (None, False) when the video never shows it."""
@@ -716,8 +724,6 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
     belongs to (`group`) and whether it happened in the page the video shows (`inVideo`)."""
     nodes=_call_tree(z); shown=[]; secrets=secret_values(z,nodes,shown); tcalls=_test_calls(z,nodes); dropped,final=_dropped_calls(nodes); _NODE_CACHE.clear()
     if vpage is None: vpage=video_page(z)[0]
-    try: pause=max(0,float(os.environ.get('REPLAY_ACTION_PAUSE') or 0))  # wait before each action, see record_hook.cjs
-    except ValueError: pause=0
     steps=[]; raw_frames={}; snap_at={}; frame_ctx={}; sub_frames={}; sub_target={}
     for name in sorted(x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
         base=None; opts_vp=None; ctx_opts={}; calls={}; logs={}; inputs={}; snaps={}; frames={}; order=[]; ends={}; targets_dom={}; psnaps={}
@@ -785,8 +791,8 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
             perform=[tm for tm,m in lg if _PERFORM.match(m)]; attempt=[tm for tm,m in lg if _ATTEMPT.match(m)]
             if action=='goto': marker=start
             else: marker=(perform[-1] if perform else inp.get('at') if inp.get('at') is not None else attempt[0] if attempt else start)
-            if action!='goto' and not perform and inp.get('at') is not None and pause:
-                marker=max(marker,min(marker+pause,end if isinstance(end,(int,float)) else marker))  # typed after the pause
+            outlined=[(tm,m) for tm,m in ((tm,_OUTLINE.match(m)) for tm,m in lg) if m]
+            if outlined and not perform: marker=outlined[-1][0]  # typed once the outline was shown
             sb=snaps.get((cid,'before')) or {}; sa=snaps.get((cid,'after')) or {}
             page=sb.get('pageId') or sa.get('pageId') or default_page
             fl=frames.get(page) or []
@@ -816,7 +822,7 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
                 'url':scrub(url) if url else None,'pageTitle':None,
                 'ref':pick[1] if pick else None,'viewport':viewport,'box':box,'point':point,'_cid':cid,'_snap':inp.get('snap'),
                 '_page':page,'_mono':marker,'_start':start,'_end':end if isinstance(end,(int,float)) else start,'_fl':fl,'_psnaps':psnaps.get(page) or [],'_calls':page_calls.get(page) or [],
-                '_group':tc and tc.get('step'),'_base':base,'_failed':cid==final or (err and cid not in nodes),'_logs':lg})
+                '_outline':outlined[-1][1] if outlined else None,'_group':tc and tc.get('step'),'_base':base,'_failed':cid==final or (err and cid not in nodes),'_logs':lg})
     steps.sort(key=lambda s:s['_t'])
     # a hover immediately followed by a pointer action on the same page only shows the way to that element
     steps=[s for i,s in enumerate(steps) if not (s['action']=='hover' and i+1<len(steps) and steps[i+1]['action'] in ('click','dblclick','check','uncheck')
@@ -891,7 +897,12 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
         step={'n':n,'text':s['text'],'action':s['action'],'waktu':s['waktu'],'url':s['url'],'pageTitle':s['pageTitle'],
               'image':name,'viewport':s['viewport'] if name or s['viewport'] else None,'box':s['box'],'point':s['point']}
         step.update(_highlight_timing(z,s,raw_frames,snap_at))
-        if s['action']!='goto' and s['box'] and s['viewport']:
+        drawn=_outlined_box(s)
+        if drawn and s['viewport']:
+            # the video itself carries the outline: the player only adds the label, next to it
+            step['outline']=int(s['_outline'].group(1)); step.pop('boxFrom',None)
+            if not s['box'] or any(abs(drawn[k]-s['box'][k])>2 for k in drawn): step['videoBox']=drawn
+        elif s['action']!='goto' and s['box'] and s['viewport']:
             vb,late=_video_box(s,s['viewport'])
             if vb is None or any(abs(vb[k]-s['box'][k])>2 for k in vb): step['videoBox']=vb
             if late:

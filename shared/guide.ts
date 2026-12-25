@@ -36,6 +36,7 @@ export interface GuideStep {
                                     // them at its top-left, padded to the video size)
   videoBox?: GuideBox | null; // where the video shows the target when that is not `box` (the picture may be scrolled
                              // differently); null: the video never shows it (no highlight)
+  outline?: number;          // ms: the video itself shows an outline around the target, from this long before `waktu` until it
   boxFrom?: string;          // ISO: first video frame where the target is at `box` (it was scrolled into view / moving / appearing)
   boxUntil?: string;         // ISO: first video frame without the target (the action removed it or loaded another page)
 }
@@ -146,6 +147,7 @@ export function cleanGuide(input: unknown): GuideData | null {
       ...(s.failed === true ? { failed: true } : {}),
       ...(frameSize(s.frame) ? { frame: frameSize(s.frame)! } : {}),
       ...(s.videoBox === null || box(s.videoBox) ? { videoBox: box(s.videoBox) } : {}),
+      ...(num(s.outline) && num(s.outline)! > 0 && num(s.outline)! <= 10000 ? { outline: num(s.outline)! } : {}),
       ...(isoTime(s.boxFrom) ? { boxFrom: isoTime(s.boxFrom)! } : {}),
       ...(isoTime(s.boxUntil) ? { boxUntil: isoTime(s.boxUntil)! } : {}),
     });

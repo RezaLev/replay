@@ -30,7 +30,7 @@ function parseArgs(argv) {
           'Sebelum tes dijalankan, daftar SEMUA tes (playwright test --list) diimpor ke folder Replay lewat import_scenarios.py\n' +
           'agar tab Skema juga menampilkan skenario yang belum dijalankan. --no-import melewati langkah ini.\n' +
           'Kolom rahasia (nomor kartu, CVV, OTP, kata sandi, token) diblur di video dan gambar; --no-mask mematikannya.\n' +
-          '--pause: jeda (ms) sebelum tiap aksi supaya sorotan elemen terlihat di video; 0 = tanpa jeda.',
+          '--pause: lama (ms) outline elemen tampil di video sebelum tiap aksi; 0 = tanpa outline dan jeda.',
       );
       process.exit(0);
     }
@@ -95,7 +95,7 @@ function hookEnv() {
   if (!mask && !pause) return env;
   if (!existsSync(hook)) {
     console.error('Replay: record_hook.cjs tidak ditemukan; kolom rahasia akan terlihat di video.');
-    return { ...env, REPLAY_ACTION_PAUSE: '0' };
+    return env;
   }
   const quoted = `"${hook.replace(/[\\"]/g, '\\$&')}"`;
   return { ...env, NODE_OPTIONS: `${process.env.NODE_OPTIONS || ''} --require ${quoted}`.trim() };
@@ -145,7 +145,7 @@ try {
     const colRes = spawnSync('python3', [collectPy, reportPath, projectRoot, title], {
       cwd: process.cwd(),
       stdio: 'inherit',
-      env: { ...process.env, REPLAY_ACTION_PAUSE: recordEnv.REPLAY_ACTION_PAUSE },
+      env: process.env,
     });
     if (colRes.status && exitCode === 0) exitCode = colRes.status;
   } else {

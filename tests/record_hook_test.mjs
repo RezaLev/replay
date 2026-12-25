@@ -51,6 +51,34 @@ test('recorded videos wait before each action; other contexts and own showAction
   assert.ok(plain < 900 && own < 900, `plain ${plain}, own ${own}`);
 });
 
+const outlineChild = `
+const { chromium } = require('@playwright/test');
+(async () => {
+  const browser = await chromium.launch(), context = await browser.newContext({ viewport: { width: 640, height: 400 }, recordVideo: { dir: process.env.DIR } });
+  await context.tracing.start({ snapshots: true });
+  const page = await context.newPage();
+  await page.route('**/*', (r) => r.fulfill({ contentType: 'text/html', body: r.request().url().includes('pay') ? '<!doctype html><body style="margin:0"><input id=n style="position:absolute;left:30px;top:30px">'
+    : '<!doctype html><body style="margin:0;height:3000px"><iframe src="http://pay.test/pay" style="position:absolute;left:100px;top:50px;border:0"></iframe><input id=far style="position:absolute;left:0;top:2000px">' }));
+  await page.goto('http://app.test/');
+  await page.frameLocator('iframe').locator('#n').fill('4');
+  await page.fill('#far', 'x');
+  await context.tracing.stop({ path: process.env.DIR + '/trace.zip' });
+  await browser.close();
+})().catch((e) => { console.error(e); process.exit(1); });`;
+
+test('the outline is on the target: inside an iframe and below the screen; the guide knows the video has it', { timeout: 60000 }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const env = { ...process.env, DIR: dir, NODE_OPTIONS: `--require "${hook}"`, REPLAY_RECORD: '1', REPLAY_ACTION_PAUSE: '200' };
+  await promisify(execFile)(process.execPath, ['-e', outlineChild], { cwd: root, env });
+  const py = "import sys,json;sys.path.insert(0,'scripts');from pathlib import Path;import trace_capture as t;print(json.dumps(t.capture(Path(sys.argv[1]),Path('.'))['guide']['steps']))";
+  const steps = JSON.parse((await promisify(execFile)('python3', ['-B', '-c', py, path.join(dir, 'trace.zip')], { cwd: root })).stdout).filter((s) => s.action === 'fill');
+  assert.deepEqual(steps.map((s) => s.outline), [200, 200]);
+  const [pay, far] = steps.map((s) => s.videoBox ?? s.box);
+  assert.deepEqual([pay.x, pay.y], [130, 80]);
+  assert.ok(far.y > 0 && far.y < 380, `far ${far.y}`);
+});
+
 test('secret fields are blurred while recording: iframe with CSP, later fields, shown password, browser.newPage', { timeout: 90000 }, async (t) => {
   const pay = http.createServer((_, r) => { r.setHeader('content-type', 'text/html'); r.setHeader('content-security-policy', "default-src 'self'"); r.end('<label>Card number <input id=n autocomplete=cc-number></label><input id=cvv><label>Nama <input id=nama></label>'); });
   const app = http.createServer((_, r) => { r.setHeader('content-type', 'text/html'); r.end(`<input id=pw type=password><iframe src="http://localhost:${pay.address().port}/"></iframe>`); });

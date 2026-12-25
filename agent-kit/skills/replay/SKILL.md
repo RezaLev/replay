@@ -22,7 +22,7 @@ Opsi tambahan sebelum pemisah `--`:
 - `--runner "pnpm exec playwright"`: ganti command Playwright bila memakai `pnpm`, `yarn`, atau path binary tertentu.
 - `--no-import`: lewati import katalog skenario (lihat 1b).
 - `--no-mask`: jangan blur kolom rahasia di video.
-- `--pause <ms>`: jeda sebelum tiap aksi (bawaan 400) supaya sorotan elemen sempat terlihat di video; `0` = tanpa jeda. Butuh Playwright dengan opsi video `showActions`; versi lama mengabaikannya. Jeda ikut dihitung dalam timeout tes, jadi kecilkan bila tes dengan banyak aksi mendekati batasnya.
+- `--pause <ms>`: lama outline elemen tampil di video sebelum tiap aksi (bawaan 400), tes ikut menunggu selama itu; `0` = tanpa outline dan jeda. Outline digambar Playwright langsung ke video (Playwright 1.64+); di versi lama pemutar Replay yang menggambarnya. Jeda ikut dihitung dalam timeout tes, jadi kecilkan bila tes dengan banyak aksi mendekati batasnya.
 
 Wrapper ini menyetel `REPLAY_RECORD=1` dan `--trace=on`, sehingga disarankan `playwright.config.*` proyek mengaktifkan perekaman saat `REPLAY_RECORD` diset:
 
