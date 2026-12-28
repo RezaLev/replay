@@ -474,7 +474,8 @@ function replayApi() {
 const dir = path.dirname(fileURLToPath(import.meta.url));
 export default defineConfig({
   plugins: [replayApi()],
-  server: { host: '127.0.0.1' },
+  // Windows: a watched folder cannot be renamed, so recordings with guide images could not be moved
+  server: { host: '127.0.0.1', watch: { ignored: ['**/recordings/**'] } },
   build: {
     rollupOptions: {
       input: {

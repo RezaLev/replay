@@ -7,6 +7,7 @@ Isi paket ini:
 - `skills/replay/scripts/import_scenarios.py`: import skenario — unggah daftar **semua** tes repo (`playwright test --list`) ke folder agar tab Skema juga menampilkan skenario yang **Belum dijalankan**. Dipanggil otomatis oleh runner; manual: `python3 import_scenarios.py --run <root repo>`.
 - `skills/replay/scripts/collect.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`: pengumpul report & trace Playwright (Timeline, skema, Panduan bergambar) + uploader REST ke `REPLAY_URL`.
 - `skills/replay/scripts/record_hook.cjs`, `mask_secrets.js`: memblur isi kolom rahasia (nomor kartu, CVV, OTP, token) di video **saat merekam**, dan memberi outline pada elemen sesaat sebelum tiap aksi. Dipasang otomatis oleh runner ke semua tes; proyek tidak perlu diubah.
+- `skills/replay/scripts/python.mjs`, `spawn_command.mjs`: dipakai runner untuk menemukan Python dan menjalankan `npx`/`pnpm`/`yarn` di macOS, Linux, dan Windows.
 - `mcp/mcp-config.example.json`: contoh konfigurasi MCP HTTP server.
 - `ci/github-actions-replay.yml`: contoh workflow GitHub Actions untuk upload rekaman CI/CD (tanpa AI agent).
 - `rules/AGENTS-replay-snippet.md`: snippet opsional untuk `AGENTS.md` / `CLAUDE.md`.

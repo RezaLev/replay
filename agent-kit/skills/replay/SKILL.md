@@ -17,6 +17,8 @@ Wrapper Node di sebelah skill ini menjalankan tes lalu memanggil `collect.py`. B
 node "<skill-dir>/scripts/run_playwright_replay.mjs" --title "Hasil pengujian pembayaran" -- tests/checkout.spec.ts --project=chromium
 ```
 
+Butuh Node.js 20+ dan Python 3.9+; jalan di macOS, Linux, dan Windows. **Windows:** runner mencari Python sendiri, tetapi pada perintah manual di dokumen ini ganti `python3` dengan `python` (atau `py -3`), dan isi environment di PowerShell dengan `$env:REPLAY_URL = "https://..."`.
+
 Opsi tambahan sebelum pemisah `--`:
 - `--project-root /abs/path/ke/repo`: tentukan folder root proyek (wajib jika perintah dijalankan dari subdirektori/direktori sementara agar folder di Replay tidak tercecer).
 - `--runner "pnpm exec playwright"`: ganti command Playwright bila memakai `pnpm`, `yarn`, atau path binary tertentu.
@@ -46,7 +48,7 @@ Tanpa `actionTimeout`, klik/isi ke elemen yang tidak muncul menunggu sampai selu
 Runner memuat `record_hook.cjs` ke Playwright, sehingga kolom rahasia (kata sandi, nomor kartu, masa berlaku, CVV, OTP, PIN, token; dikenali dari `id`, `name`, label, `placeholder`, atau `autocomplete`) tampil blur di video dan gambar, di semua halaman, iframe, dan context. Nilai aslinya tetap terkirim dan proyek tidak perlu diubah.
 
 - Rahasia yang tampil sebagai teks biasa di luar kolom (mis. API key yang baru dibuat) tidak dikenali: beri atribut `data-replay-mask` pada elemennya.
-- Tanpa runner, muat sendiri: `REPLAY_RECORD=1 NODE_OPTIONS="--require <skill-dir>/scripts/record_hook.cjs" npx playwright test`.
+- Tanpa runner, muat sendiri: `REPLAY_RECORD=1 NODE_OPTIONS="--require <skill-dir>/scripts/record_hook.cjs" npx playwright test` (di Windows tulis path-nya dengan `/`, bukan `\`).
 - `--no-mask` mematikannya (mis. bila tes membandingkan screenshot berisi kolom itu).
 - `collect.py` mencetak `PERINGATAN` bila video masih menampilkan isi kolom rahasia. Jangan bagikan video itu; rekam ulang lewat runner.
 
@@ -83,6 +85,17 @@ curl -fsSL "$REPLAY_URL/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip
 rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit
 rm -rf "<skill-dir>" && cp -R /tmp/replay-agent-kit/skills/replay "<skill-dir>"   # <skill-dir> = folder skill ini
 rm -rf /tmp/replay-agent-kit /tmp/replay-agent-kit.zip
+```
+
+Windows (PowerShell):
+
+```powershell
+curl.exe -fsSL "$env:REPLAY_URL/replay-agent-kit.zip" -o "$env:TEMP\replay-agent-kit.zip"
+Remove-Item "$env:TEMP\replay-agent-kit" -Recurse -Force -ErrorAction SilentlyContinue
+Expand-Archive "$env:TEMP\replay-agent-kit.zip" "$env:TEMP\replay-agent-kit"
+Remove-Item "<skill-dir>" -Recurse -Force
+Copy-Item "$env:TEMP\replay-agent-kit\skills\replay" "<skill-dir>" -Recurse
+Remove-Item "$env:TEMP\replay-agent-kit", "$env:TEMP\replay-agent-kit.zip" -Recurse -Force
 ```
 
 Salin seluruh folder `skills/replay/` (termasuk `VERSION`), jangan hanya satu script: script-script itu saling bergantung.

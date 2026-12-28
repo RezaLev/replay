@@ -21,10 +21,20 @@ curl -fsSL "<REPLAY_URL>/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip \
 rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit
 ```
 
+Di **Windows (PowerShell)** jalankan ini sebagai gantinya:
+
+```powershell
+curl.exe -fsSL "<REPLAY_URL>/replay-agent-kit.zip" -o "$env:TEMP\replay-agent-kit.zip"
+Remove-Item "$env:TEMP\replay-agent-kit" -Recurse -Force -ErrorAction SilentlyContinue
+Expand-Archive "$env:TEMP\replay-agent-kit.zip" "$env:TEMP\replay-agent-kit"
+```
+
+Selanjutnya, di Windows baca `/tmp/replay-agent-kit` sebagai `$env:TEMP\replay-agent-kit` dan `python3` sebagai `python` (atau `py -3`). Kebutuhan di semua OS: Node.js 20+ dan Python 3.9+.
+
 Isi zip:
 - `README.md`
 - `skills/replay/SKILL.md`, `skills/replay/VERSION` (versi kit)
-- `skills/replay/scripts/run_playwright_replay.mjs`, `collect.py`, `import_scenarios.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`, `record_hook.cjs`, `mask_secrets.js`
+- `skills/replay/scripts/run_playwright_replay.mjs`, `collect.py`, `import_scenarios.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`, `record_hook.cjs`, `mask_secrets.js`, `python.mjs`, `spawn_command.mjs`
 - `mcp/mcp-config.example.json`
 - `ci/github-actions-replay.yml`
 - `rules/AGENTS-replay-snippet.md`

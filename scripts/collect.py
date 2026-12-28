@@ -129,11 +129,16 @@ def warn_old_kit(server_version, base_url, local=None, out=None):
     if server_version in _KIT_WARNED: return False
     _KIT_WARNED.add(server_version)
     base = base_url.rstrip('/')
+    if os.name == 'nt':  # PowerShell
+        tmp = '$env:TEMP\\replay-agent-kit'
+        get = (f'  curl.exe -fsSL "{base}/replay-agent-kit.zip" -o "{tmp}.zip"; Remove-Item "{tmp}" -Recurse -Force -ErrorAction SilentlyContinue; '
+               f'Expand-Archive "{tmp}.zip" "{tmp}"')
+    else:
+        tmp = '/tmp/replay-agent-kit'
+        get = f'  curl -fsSL "{base}/replay-agent-kit.zip" -o {tmp}.zip && rm -rf {tmp} && unzip -oq {tmp}.zip -d {tmp}'
     print(f'Replay: kit agen Anda sudah usang (versi {local}, server {server_version.strip()[:64]}). '
-          f'Perbarui agar panduan & unggahan memakai versi terbaru:\n'
-          f'  curl -fsSL "{base}/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip && rm -rf /tmp/replay-agent-kit '
-          f'&& unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit\n'
-          f'  lalu salin ulang /tmp/replay-agent-kit/skills/replay/ ke folder skill agen (lihat {base}/agent-setup.txt).',
+          f'Perbarui agar panduan & unggahan memakai versi terbaru:\n{get}\n'
+          f'  lalu salin ulang folder skills/replay di {tmp} ke folder skill agen (lihat {base}/agent-setup.txt).',
           file=out or sys.stderr)
     return True
 

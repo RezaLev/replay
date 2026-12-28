@@ -35,13 +35,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 function runJob(frames, targets) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gb-test-'));
   fs.mkdirSync(path.join(dir, 'res'));
   const job = { resourcesDir: path.join(dir, 'res'), imagesDir: path.join(dir, 'img'), resources: [], frames, targets };
   fs.writeFileSync(path.join(dir, 'job.json'), JSON.stringify(job));
-  const script = new URL('../scripts/guide_boxes.mjs', import.meta.url).pathname;
+  const script = fileURLToPath(new URL('../scripts/guide_boxes.mjs', import.meta.url));
   const out = execFileSync(process.execPath, [script, path.join(dir, 'job.json'), '--deadline-ms', '60000'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
   return JSON.parse(out);
 }

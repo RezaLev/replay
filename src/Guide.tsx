@@ -302,7 +302,7 @@ export default function Guide({ onNotify }: GuideProps) {
         <h3>Yang dipasang agent</h3>
         <ul className="doc-list">
           <li><strong>MCP server</strong> <code>replay</code> di <code>{origin}/mcp</code> dengan header <code>Authorization: Bearer rk_…</code>.</li>
-          <li><strong>Skill</strong> <code>skills/replay/</code>: <code>SKILL.md</code>, file <code>VERSION</code>, dan script <code>run_playwright_replay.mjs</code>, <code>collect.py</code>, <code>import_scenarios.py</code>, <code>trace_capture.py</code>, <code>guide_boxes.mjs</code>, <code>localize.py</code>, <code>record_hook.cjs</code>, <code>mask_secrets.js</code>.</li>
+          <li><strong>Skill</strong> <code>skills/replay/</code>: <code>SKILL.md</code>, file <code>VERSION</code>, dan script <code>run_playwright_replay.mjs</code>, <code>collect.py</code>, <code>import_scenarios.py</code>, <code>trace_capture.py</code>, <code>guide_boxes.mjs</code>, <code>localize.py</code>, <code>record_hook.cjs</code>, <code>mask_secrets.js</code>, <code>python.mjs</code>, <code>spawn_command.mjs</code>.</li>
           <li><strong>Config Playwright</strong>: video &amp; trace menyala saat <code>REPLAY_RECORD</code> aktif, plus <code>actionTimeout</code> (lihat bagian 4).</li>
           <li><strong>Opsional</strong>: snippet rule untuk <code>AGENTS.md</code>/<code>CLAUDE.md</code> (agent otomatis memakai <code>get_failure_summary</code> saat tes gagal) dan workflow GitHub Actions.</li>
         </ul>
@@ -318,13 +318,20 @@ export default function Guide({ onNotify }: GuideProps) {
 rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit
 rm -rf "<skill-dir>" && cp -R /tmp/replay-agent-kit/skills/replay "<skill-dir>"
 rm -rf /tmp/replay-agent-kit /tmp/replay-agent-kit.zip`)}
+        <p>Di Windows (PowerShell):</p>
+        {code('powershell', `curl.exe -fsSL "$env:REPLAY_URL/replay-agent-kit.zip" -o "$env:TEMP\\replay-agent-kit.zip"
+Remove-Item "$env:TEMP\\replay-agent-kit" -Recurse -Force -ErrorAction SilentlyContinue
+Expand-Archive "$env:TEMP\\replay-agent-kit.zip" "$env:TEMP\\replay-agent-kit"
+Remove-Item "<skill-dir>" -Recurse -Force
+Copy-Item "$env:TEMP\\replay-agent-kit\\skills\\replay" "<skill-dir>" -Recurse
+Remove-Item "$env:TEMP\\replay-agent-kit", "$env:TEMP\\replay-agent-kit.zip" -Recurse -Force`)}
         <Callout tone="primary" icon="lightbulb">Salin seluruh folder <code>skills/replay/</code> (termasuk <code>VERSION</code>), bukan satu script saja — script-script itu saling bergantung. Di CI yang mengunduh kit setiap job, kit selalu terbaru.</Callout>
       </section>
 
       {/* 4 ------------------------------------------------------------------------------------------------ */}
       <section id="guide-manual">
         <SectionTitle n={4}>Menjalankan Playwright secara manual</SectionTitle>
-        <p>Wrapper <code>run_playwright_replay.mjs</code> (butuh Node dan <code>python3</code>) melakukan tiga hal berurutan: import katalog skenario, menjalankan tes dengan <code>REPLAY_RECORD=1</code> + <code>--trace=on</code> + reporter JSON, lalu mengunggah hasilnya lewat <code>collect.py</code>.</p>
+        <p>Wrapper <code>run_playwright_replay.mjs</code> (butuh Node.js 20+ dan Python 3.9+, di macOS, Linux, atau Windows) melakukan tiga hal berurutan: import katalog skenario, menjalankan tes dengan <code>REPLAY_RECORD=1</code> + <code>--trace=on</code> + reporter JSON, lalu mengunggah hasilnya lewat <code>collect.py</code>.</p>
         {code('bash', `export REPLAY_URL="${origin}"
 export REPLAY_API_KEY="rk_…"
 
@@ -332,6 +339,12 @@ node <skill-dir>/scripts/run_playwright_replay.mjs \\
   --title "Uji checkout" \\
   --project-root "$PWD" \\
   -- tests/checkout.spec.ts --project=chromium`)}
+        <p>Di Windows (PowerShell):</p>
+        {code('powershell', `$env:REPLAY_URL = "${origin}"
+$env:REPLAY_API_KEY = "rk_…"
+
+node <skill-dir>/scripts/run_playwright_replay.mjs --title "Uji checkout" --project-root . -- tests/checkout.spec.ts --project=chromium`)}
+        <p>Pada perintah manual di bawah, pengguna Windows mengganti <code>python3</code> dengan <code>python</code> atau <code>py -3</code>.</p>
         <h3>Opsi wrapper</h3>
         <DocTable label="Opsi wrapper" head={['Opsi', 'Fungsi']} rows={RUNNER_FLAGS.map(([f, d]) => [<code key="f">{f}</code>, d])} />
         <p>Wrapper hanya menambahkan <code>--trace=on</code>, <code>--reporter=json</code>, dan <code>--output</code> bila Anda tidak memberikannya sendiri. Jangan ganti reporter ke selain <code>json</code>: tanpa report JSON tidak ada yang bisa diunggah. Kode keluar wrapper sama dengan kode keluar Playwright, jadi CI tetap merah saat tes gagal.</p>

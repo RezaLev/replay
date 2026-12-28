@@ -10,7 +10,7 @@ The Skema tab then shows every planned scenario; the ones that never ran appear 
 Titles come from collect.py's walk (file › describe › test), so they equal the titles of uploaded runs exactly.
 With REPLAY_URL + REPLAY_API_KEY the list goes to POST $REPLAY_URL/api/replay/scenarios/import (same folder as
 collect.py: owner + absolute project path); without them it is written to recordings/<project_id>/catalog.json."""
-import json, os, re, shlex, subprocess, sys, tempfile, urllib.error, urllib.request
+import json, os, re, shlex, shutil, subprocess, sys, tempfile, urllib.error, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from collect import USER_AGENT, local_project, walk_specs
@@ -174,12 +174,26 @@ def write_local(runs_dir, scenarios, mode='replace'):
     return path, removed
 
 
+_CMD_META = re.compile(r'([()\][%!^"`<>&|;, *?])')
+
+def runner_command(runner, args):
+    """argv for subprocess. Windows starts npx/pnpm/yarn (.cmd files) through cmd.exe: same escaping as spawn_command.mjs."""
+    if os.name != 'nt': return [*shlex.split(runner), *args]
+    cmd, *rest = [p[1:-1] if len(p) > 1 and p[0] == p[-1] == '"' else p for p in shlex.split(runner, posix=False)]  # keeps backslashes
+    file = shutil.which(cmd) or cmd
+    if not file.lower().endswith(('.cmd', '.bat')): return [file, *rest, *args]
+    caret = lambda s: _CMD_META.sub(r'^\1', s)
+    quote = lambda s: '"' + re.sub(r'(\\+)$', r'\1\1', re.sub(r'(\\*)"', r'\1\1\\"', s)) + '"'
+    line = ' '.join([caret(os.path.normpath(file)), *(caret(caret(quote(a))) for a in [*rest, *args])])
+    return f'"{os.environ.get("ComSpec", "cmd.exe")}" /d /s /c "{line}"'
+
+
 def list_tests(project_root, runner='npx playwright', extra=()):
     """Run `<runner> test --list --reporter=json [extra]` in project_root (does not run any test) and parse it."""
     with tempfile.TemporaryDirectory(prefix='replay-list-') as d:
         out = Path(d) / 'list.json'
-        cmd = [*shlex.split(runner), 'test', '--list', '--reporter=json', *extra]
-        res = subprocess.run(cmd, cwd=project_root, capture_output=True, text=True, timeout=300,
+        cmd = runner_command(runner, ['test', '--list', '--reporter=json', *extra])
+        res = subprocess.run(cmd, cwd=project_root, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=300,
                              env={**os.environ, 'PLAYWRIGHT_JSON_OUTPUT_NAME': str(out)})
         text = out.read_text(encoding='utf-8') if out.is_file() else res.stdout
         try: data = json.loads(text)

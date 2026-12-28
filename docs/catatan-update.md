@@ -1,5 +1,15 @@
 # Catatan update
 
+## 28 Desember 2026: Windows didukung (kit `7543cde0942c`)
+
+- **Merekam langsung di Windows sekarang bisa**, tanpa WSL. Runner menjalankan `npx`, `pnpm`, dan `yarn` dengan benar, termasuk untuk folder berspasi dan argumen seperti `--grep "a|b"`.
+- **Python dicari otomatis** (`python`, `py -3`, atau `python3`), juga untuk `npm run build` dan `npm test`. Bila Python 3.9+ tidak ada, runner berhenti di awal dengan petunjuk pemasangan (berlaku di semua OS; dulu tes tetap jalan tetapi hasilnya tidak tersimpan).
+- **Bila penyimpanan rekaman gagal dijalankan, runner keluar dengan kode galat** walau tesnya lulus.
+- **Memindahkan rekaman bergambar Panduan** di server lokal tidak gagal lagi (`EPERM`).
+- Petunjuk pasang dan perbarui kit punya versi PowerShell (SKILL.md, agent-setup.txt, halaman Panduan, dan pesan "kit sudah usang").
+
+Diuji di Windows 10 Pro, Node 24.20, Python 3.13, Playwright 1.66.1, Chromium: semua tes repo (92 Python, 70 Node), build, dan alur lengkap dari pasang kit sampai putar video. Belum diuji: Windows 11, WSL, serta E2E repo (butuh bash, Docker, dan psql).
+
 ## 25 Desember 2026: kontrol pemutar video (tanpa kit baru)
 
 - Tombol panah di samping putar/jeda sekarang membuka **video sebelumnya/berikutnya** di daftar putar. Tombol ini hanya tampil bila rekaman dibuka dari tab Batch atau Skema.
@@ -35,7 +45,7 @@ Hanya berlaku untuk rekaman baru lewat runner `run_playwright_replay.mjs` dengan
 |---|---|
 | macOS | Mengikuti Playwright; versi terbarunya umumnya butuh macOS 14 ke atas |
 | Linux | Mengikuti Playwright; umumnya Ubuntu 22.04/24.04 atau Debian 12 ke atas |
-| Windows | Lewat WSL. Runner kemungkinan besar belum jalan langsung di Windows |
+| Windows | Didukung langsung sejak kit `7543cde0942c` (lihat update 28 Desember 2026) |
 | Node.js | 20 ke atas (syarat Playwright 1.66) |
 | Python | 3.9 ke atas |
 | Playwright | 1.64 ke atas supaya outline dan jeda aktif (lihat update di atas); di bawah itu blur dirancang tetap jalan, tanpa jeda |
@@ -43,9 +53,34 @@ Hanya berlaku untuk rekaman baru lewat runner `run_playwright_replay.mjs` dengan
 
 Untuk menonton rekaman cukup browser modern di OS apa pun.
 
-Yang sudah diuji: macOS 15, Python 3.9 (pengolahan rekaman) dan 3.14, Playwright 1.66.1, Chromium. Windows, WSL, Linux, Firefox, dan WebKit belum diuji. Syarat versi OS perlu dicek di dokumentasi Playwright untuk versi yang dipakai.
+Yang sudah diuji: Windows 10 Pro (Node 24.20, Python 3.13), macOS 15, Python 3.9 (pengolahan rekaman) dan 3.14, Playwright 1.66.1, Chromium. WSL, Linux, Firefox, dan WebKit belum diuji. Syarat versi OS perlu dicek di dokumentasi Playwright untuk versi yang dipakai.
 
 ### Batasan
 - Jeda ikut dihitung dalam `timeout` tes di `playwright.config` proyek (bawaan Playwright 30 detik per tes): 40 aksi menambah sekitar 16 detik.
 - Rahasia yang tampil sebagai teks biasa di luar kolom isian perlu diberi atribut `data-replay-mask`.
 - Di Firefox blur mungkin tidak berfungsi sepenuhnya; rekam alur berisi data kartu di Chromium.
+
+## Rencana: rekaman mobile dan desktop (dicatat 28 Desember 2026, belum dikerjakan)
+
+Server dan player tidak terikat ke web: API upload hanya menerima video (webm/mp4), `events` berwaktu, dan `guide` (gambar + kotak elemen). Yang khusus Playwright hanya kit perekamnya, jadi yang ditambah adalah adapter perekam.
+
+| Target | Alat | Catatan |
+|---|---|---|
+| Desktop Electron | Playwright `_electron` | Paling murah. `recordVideo` ada di Playwright 1.66.1; `trace_capture.py` seharusnya bisa dipakai lagi (belum diuji). `record_hook.cjs` belum menangani Electron. |
+| Android dan iOS (native, Flutter, React Native) | Appium | Video dari perekam layar Appium, kotak dari posisi elemen. |
+| Desktop Windows (WPF, WinForms, Win32) | Appium + driver NovaWindows | Driver punya perekam layar. |
+| Desktop macOS | Appium + driver Mac2 | Dukungan rekam layar belum dipastikan. |
+| Android dan iOS, tes sederhana | Maestro | Perlu dicek apakah `commands.json` memuat posisi elemen. |
+
+**Arah yang disarankan:** satu plugin Appium (`appium-replay`) yang mencegat perintah: rekam layar saat sesi mulai; screenshot, posisi elemen, dan waktu sebelum tiap aksi; lalu buat `events` dan `guide` dan unggah lewat API yang ada. Status dan judul tes tetap diambil dari test runner.
+
+**Perubahan di Replay:** aksi tap, tekan lama, dan geser di `GuideAction`; player dan thumbnail untuk video potret; info perangkat (platform, nama, versi OS, versi aplikasi) beserta filternya; log logcat/syslog.
+
+**Bagian yang sulit:**
+- Kolom rahasia di aplikasi native tidak bisa diblur lewat halaman. Area kolomnya harus diblur dengan ffmpeg sebelum diunggah; wajib sejak versi pertama.
+- Request network perlu proxy (mis. mitmproxy) dan sertifikat di perangkat, dan gagal pada certificate pinning. Jadikan opsional.
+- iOS butuh Mac, termasuk di CI.
+
+**Urutan:** (1) fondasi di Replay, (2) Electron, (3) plugin Appium untuk Android, lalu iOS dan Windows, (4) Maestro bila perlu. Tukar 2 dan 3 bila kebutuhan utamanya mobile.
+
+**Belum diputuskan:** aplikasi pertama yang diuji dan teknologinya.

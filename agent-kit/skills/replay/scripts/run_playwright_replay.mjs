@@ -1,9 +1,10 @@
 #!/usr/bin/env node
-import { spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { PYTHON_MISSING, findPython, runPython } from './python.mjs';
+import { spawnCommand } from './spawn_command.mjs';
 
 function parseArgs(argv) {
   let title = 'Pengujian Playwright';
@@ -60,7 +61,7 @@ function importCatalogList(cmd, runnerArgs, pwArgs, tmpDir) {
     return;
   }
   const listPath = path.join(tmpDir, 'list.json');
-  const list = spawnSync(cmd, [...runnerArgs, 'test', '--list', '--reporter=json', ...listArgs(pwArgs)], {
+  const list = spawnCommand(cmd, [...runnerArgs, 'test', '--list', '--reporter=json', ...listArgs(pwArgs)], {
     cwd: process.cwd(),
     stdio: ['ignore', 'pipe', 'pipe'],
     encoding: 'utf8',
@@ -76,7 +77,7 @@ function importCatalogList(cmd, runnerArgs, pwArgs, tmpDir) {
     console.error(`Replay: daftar tes tidak dapat diambil (${why}); import skenario dilewati (katalog tidak diubah), tes tetap dijalankan.`);
     return;
   }
-  const imp = spawnSync('python3', [importPy, listPath, projectRoot], { cwd: process.cwd(), stdio: 'inherit', env: process.env, timeout: 120_000 });
+  const imp = runPython([importPy, listPath, projectRoot], { cwd: process.cwd(), stdio: 'inherit', env: process.env, timeout: 120_000 });
   if (imp.status !== 0) console.error('Replay: import skenario gagal; tes tetap dijalankan.');
 }
 
@@ -85,6 +86,10 @@ const scriptDir = path.dirname(fileURLToPath(import.meta.url));
 const collectPy = path.join(scriptDir, 'collect.py');
 if (!existsSync(collectPy)) {
   console.error(`collect.py tidak ditemukan di ${collectPy}`);
+  process.exit(1);
+}
+if (!findPython()) {
+  console.error(`Replay: ${PYTHON_MISSING} Tes tidak dijalankan karena hasilnya tidak bisa disimpan.`);
   process.exit(1);
 }
 
@@ -129,7 +134,7 @@ try {
     ...pwArgs,
   ];
 
-  const pwRes = spawnSync(cmd, finalPwArgs, {
+  const pwRes = spawnCommand(cmd, finalPwArgs, {
     cwd: process.cwd(),
     stdio: 'inherit',
     env: {
@@ -140,14 +145,15 @@ try {
     },
   });
   exitCode = pwRes.status ?? 1;
+  if (pwRes.error) console.error(`Replay: Playwright tidak bisa dijalankan (${pwRes.error.message}). Periksa --runner.`);
 
   if (existsSync(reportPath)) {
-    const colRes = spawnSync('python3', [collectPy, reportPath, projectRoot, title], {
+    const colRes = runPython([collectPy, reportPath, projectRoot, title], {
       cwd: process.cwd(),
       stdio: 'inherit',
       env: process.env,
     });
-    if (colRes.status && exitCode === 0) exitCode = colRes.status;
+    if (colRes.status !== 0 && exitCode === 0) exitCode = colRes.status ?? 1;
   } else {
     console.error('Replay: report.json tidak dihasilkan oleh Playwright.');
   }

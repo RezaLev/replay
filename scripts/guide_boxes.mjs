@@ -27,7 +27,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
-import { pathToFileURL } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 // ---------- snapshot -> HTML (port of Playwright trace viewer's SnapshotRenderer.render) ----------
 const VOID = new Set(['AREA', 'BASE', 'BR', 'COL', 'COMMAND', 'EMBED', 'HR', 'IMG', 'INPUT', 'KEYGEN', 'LINK', 'MENUITEM', 'META', 'PARAM', 'SOURCE', 'TRACK', 'WBR']);
@@ -234,7 +234,7 @@ export function findResource(resources, snapshots, index, url, method) {
 
 // ---------- playwright resolution ----------
 async function loadChromium(root) {
-  const here = path.dirname(new URL(import.meta.url).pathname);
+  const here = path.dirname(fileURLToPath(import.meta.url));
   const bases = [...new Set([root, process.cwd(), here].filter(Boolean).map((d) => path.resolve(d)))];
   const errors = [];
   for (const base of bases) {

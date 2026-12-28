@@ -8,9 +8,12 @@ import http from 'node:http';
 import { execFile } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import { findPython } from '../agent-kit/skills/replay/scripts/python.mjs';
 
+const python = findPython();
 const root = fileURLToPath(new URL('..', import.meta.url));
 const hook = fileURLToPath(new URL('../scripts/record_hook.cjs', import.meta.url));
+const requireHook = `--require "${hook.replace(/[\\"]/g, '\\$&')}"`; // as the runner does; NODE_OPTIONS reads \ as an escape
 
 const child = `
 const { chromium } = require('@playwright/test');
@@ -45,7 +48,7 @@ const { chromium } = require('@playwright/test');
 test('recorded videos wait before each action; other contexts and own showActions settings do not', { timeout: 60000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const env = { ...process.env, DIR: dir, NODE_OPTIONS: `--require "${hook}"`, REPLAY_RECORD: '1', REPLAY_ACTION_PAUSE: '900' };
+  const env = { ...process.env, DIR: dir, NODE_OPTIONS: requireHook, REPLAY_RECORD: '1', REPLAY_ACTION_PAUSE: '900' };
   const [video, plain, own] = JSON.parse((await promisify(execFile)(process.execPath, ['-e', pauseChild], { cwd: root, env })).stdout);
   assert.ok(video >= 900, `video ${video}`);
   assert.ok(plain < 900 && own < 900, `plain ${plain}, own ${own}`);
@@ -69,10 +72,10 @@ const { chromium } = require('@playwright/test');
 test('the outline is on the target: inside an iframe and below the screen; the guide knows the video has it', { timeout: 60000 }, async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'hook-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
-  const env = { ...process.env, DIR: dir, NODE_OPTIONS: `--require "${hook}"`, REPLAY_RECORD: '1', REPLAY_ACTION_PAUSE: '200' };
+  const env = { ...process.env, DIR: dir, NODE_OPTIONS: requireHook, REPLAY_RECORD: '1', REPLAY_ACTION_PAUSE: '200' };
   await promisify(execFile)(process.execPath, ['-e', outlineChild], { cwd: root, env });
   const py = "import sys,json;sys.path.insert(0,'scripts');from pathlib import Path;import trace_capture as t;print(json.dumps(t.capture(Path(sys.argv[1]),Path('.'))['guide']['steps']))";
-  const steps = JSON.parse((await promisify(execFile)('python3', ['-B', '-c', py, path.join(dir, 'trace.zip')], { cwd: root })).stdout).filter((s) => s.action === 'fill');
+  const steps = JSON.parse((await promisify(execFile)(python[0], [...python.slice(1), '-B', '-c', py, path.join(dir, 'trace.zip')], { cwd: root })).stdout).filter((s) => s.action === 'fill');
   assert.deepEqual(steps.map((s) => s.outline), [200, 200]);
   const [pay, far] = steps.map((s) => s.videoBox ?? s.box);
   assert.deepEqual([pay.x, pay.y], [130, 80]);
@@ -85,7 +88,7 @@ test('secret fields are blurred while recording: iframe with CSP, later fields, 
   await Promise.all([pay, app].map((s) => new Promise((ok) => s.listen(0, ok))));
   t.after(() => { pay.close(); app.close(); });
   const run = async (record) => {
-    const env = { ...process.env, APP: `http://127.0.0.1:${app.address().port}/`, NODE_OPTIONS: `--require "${hook}"`, REPLAY_RECORD: record };
+    const env = { ...process.env, APP: `http://127.0.0.1:${app.address().port}/`, NODE_OPTIONS: requireHook, REPLAY_RECORD: record };
     return JSON.parse((await promisify(execFile)(process.execPath, ['-e', child], { cwd: root, env })).stdout);
   };
   const [on, off] = await Promise.all([run('1'), run('')]);

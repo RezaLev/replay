@@ -126,7 +126,7 @@ class CollectTest(unittest.TestCase):
             runs = list((root / collect.hashlib.sha256(str(project.resolve()).encode()).hexdigest()[:16]).iterdir())
             run_dirs = [p for p in runs if p.is_dir() and len(p.name) == 20]
             self.assertEqual(len(run_dirs), 1)
-            meta = json.loads((run_dirs[0] / 'run.json').read_text())
+            meta = json.loads((run_dirs[0] / 'run.json').read_text(encoding='utf-8'))
             self.assertEqual(meta['status'], 'passed')
             self.assertTrue(meta['video'].endswith('video.webm'))
             self.assertTrue((run_dirs[0] / 'video.webm').exists())
@@ -135,13 +135,13 @@ class CollectTest(unittest.TestCase):
             meta['annotations'] = {'0': 'perhatian di sini'}
             (run_dirs[0] / 'run.json').write_text(json.dumps(meta))
             proj_file = run_dirs[0].parent / 'project.json'
-            proj_data = json.loads(proj_file.read_text())
+            proj_data = json.loads(proj_file.read_text(encoding='utf-8'))
             proj_data['name'] = 'Folder Kustom'
             proj_file.write_text(json.dumps(proj_data))
             collect.collect(report_path, project, 'Judul', root=root)
-            meta2 = json.loads((run_dirs[0] / 'run.json').read_text())
+            meta2 = json.loads((run_dirs[0] / 'run.json').read_text(encoding='utf-8'))
             self.assertEqual(meta2['annotations'], {'0': 'perhatian di sini'})
-            self.assertEqual(json.loads(proj_file.read_text())['name'], 'Folder Kustom')
+            self.assertEqual(json.loads(proj_file.read_text(encoding='utf-8'))['name'], 'Folder Kustom')
 
     def test_collect_prefers_replay_timeline_over_inferred_trace_actions(self):
         with tempfile.TemporaryDirectory() as d:
@@ -174,7 +174,7 @@ class CollectTest(unittest.TestCase):
             collect.collect(report_path, project, 'Judul', root=root)
             proj_id = collect.hashlib.sha256(str(project.resolve()).encode()).hexdigest()[:16]
             run_dir = next(p for p in (root / proj_id).iterdir() if p.is_dir())
-            meta = json.loads((run_dir / 'run.json').read_text())
+            meta = json.loads((run_dir / 'run.json').read_text(encoding='utf-8'))
             step_names = [e['langkah'] for e in meta['events'] if e.get('langkah')]
             self.assertEqual(step_names, ['Langkah Eksplisit'])
 
@@ -561,7 +561,7 @@ class BatchTest(unittest.TestCase):
                 collect.collect(report('r2'), d, 'Regresi sore', root=root)
             saved = [line.split(' -> ', 1)[1] for line in err.getvalue().splitlines() if line.startswith('Replay: disimpan -> ')]
             self.assertEqual(sorted(saved), sorted(str(p.parent) for p in root.glob('*/*/run.json')))  # local mode prints each folder
-            metas = [json.loads(p.read_text()) for p in root.glob('*/*/run.json')]
+            metas = [json.loads(p.read_text(encoding='utf-8')) for p in root.glob('*/*/run.json')]
             by_label = {}
             for m in metas: by_label.setdefault(m['batchLabel'], set()).add(m['batchId'])
             self.assertEqual(sorted(by_label), ['Regresi pagi', 'Regresi sore'])
@@ -1171,7 +1171,7 @@ class KitVersionTest(unittest.TestCase):
     def build(self, d, name='kit.zip'):
         out = build_kit.build_zip(Path(d) / name, Path(d) / 'kitVersion.ts')
         with zipfile.ZipFile(out) as zf:
-            return zf.read(build_kit.VERSION_ARC).decode().strip(), (Path(d) / 'kitVersion.ts').read_text(), out.read_bytes()
+            return zf.read(build_kit.VERSION_ARC).decode().strip(), (Path(d) / 'kitVersion.ts').read_text(encoding='utf-8'), out.read_bytes()
 
     def test_version_is_a_content_hash_shipped_in_the_kit_and_the_server_constant(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1181,7 +1181,7 @@ class KitVersionTest(unittest.TestCase):
             v2, _, data2 = self.build(d, 'again.zip')
             self.assertEqual((v, data), (v2, data2))  # deterministic
         # the committed server constant matches the committed kit (run scripts/build_kit.py after changing the kit)
-        committed = (Path(build_kit.ROOT) / 'shared' / 'kitVersion.ts').read_text()
+        committed = (Path(build_kit.ROOT) / 'shared' / 'kitVersion.ts').read_text(encoding='utf-8')
         self.assertIn(f"'{v}'", committed)
         with zipfile.ZipFile(build_kit.OUT_ZIP) as zf:
             self.assertEqual(zf.read(build_kit.VERSION_ARC).decode().strip(), v)
@@ -1209,7 +1209,7 @@ class KitVersionTest(unittest.TestCase):
         self.assertTrue(collect.warn_old_kit('v2', 'https://r.example/', local='v1', out=out))
         msg = out.getvalue()
         self.assertIn('kit agen Anda sudah usang', msg); self.assertIn('v1', msg); self.assertIn('v2', msg)
-        self.assertIn('curl -fsSL "https://r.example/replay-agent-kit.zip"', msg)
+        self.assertRegex(msg, r'curl(\.exe)? -fsSL "https://r\.example/replay-agent-kit\.zip"')
         self.assertFalse(collect.warn_old_kit('v2', 'https://r.example', local='v1', out=out))  # once per run
 
     def test_outdated_kit_never_blocks_the_upload(self):
@@ -1335,14 +1335,14 @@ class ImportScenariosTest(unittest.TestCase):
         res = import_scenarios.import_scenarios(data, self.repo, root=self.rec, env={}, out=out)
         path = Path(res['local'])
         self.assertEqual(path, self.rec / collect.local_project(self.repo, self.rec)[0]['id'] / 'catalog.json')
-        self.assertEqual(len(json.loads(path.read_text())['scenarios']), 3)
+        self.assertEqual(len(json.loads(path.read_text(encoding='utf-8'))['scenarios']), 3)
         self.assertIn('disimpan lokal', out.getvalue())
         data['suites'] = data['suites'][:1]
         import_scenarios.import_scenarios(data, self.repo, 'merge', root=self.rec, env={}, out=io.StringIO())
-        self.assertEqual(len(json.loads(path.read_text())['scenarios']), 3)
+        self.assertEqual(len(json.loads(path.read_text(encoding='utf-8'))['scenarios']), 3)
         res = import_scenarios.import_scenarios(data, self.repo, root=self.rec, env={}, out=io.StringIO())
         self.assertEqual((res['imported'], res['removed']), (2, 1))
-        self.assertEqual([s['title'] for s in json.loads(path.read_text())['scenarios']], ['login.spec.ts › Kedua', 'login.spec.ts › Masuk › Login berhasil'])
+        self.assertEqual([s['title'] for s in json.loads(path.read_text(encoding='utf-8'))['scenarios']], ['login.spec.ts › Kedua', 'login.spec.ts › Masuk › Login berhasil'])
 
     def test_broken_or_empty_lists_are_never_imported(self):
         uploads = []
@@ -1414,7 +1414,7 @@ class ImportScenariosTest(unittest.TestCase):
             encoding='utf-8')
         data = import_scenarios.list_tests(self.repo, f'{sys.executable} {fake}', ['-c', 'pw.config.ts'])
         self.assertEqual(len(data['suites']), 3)
-        called = json.loads(log.read_text())
+        called = json.loads(log.read_text(encoding='utf-8'))
         self.assertEqual(called['args'], ['test', '--list', '--reporter=json', '-c', 'pw.config.ts'])
         self.assertEqual(Path(called['cwd']).resolve(), self.repo.resolve())
         with self.assertRaises(ValueError):
@@ -1453,14 +1453,14 @@ class RunnerImportTest(unittest.TestCase):
         full_env = {k: v for k, v in os.environ.items() if k not in ('REPLAY_URL', 'REPLAY_API_KEY')}
         full_env.update({'FAKE_LOG': str(self.log), 'FAKE_LIST': json.dumps(list_report(self.repo / 'e2e')), **env})
         res = subprocess.run(['node', str(self.skill / 'scripts' / 'run_playwright_replay.mjs'), '--runner', f'{sys.executable} {Path(self.tmp.name) / "fake_pw.py"}',
-                              '--project-root', str(self.repo), *args], cwd=self.repo, capture_output=True, text=True, env=full_env, timeout=120)
-        calls = [json.loads(l) for l in self.log.read_text().splitlines()] if self.log.exists() else []
+                              '--project-root', str(self.repo), *args], cwd=self.repo, capture_output=True, text=True, encoding='utf-8', env=full_env, timeout=120)
+        calls = [json.loads(l) for l in self.log.read_text(encoding='utf-8').splitlines()] if self.log.exists() else []
         return res, calls
 
     def catalog(self):
         pid = collect.hashlib.sha256(str(self.repo.resolve()).encode()).hexdigest()[:16]
         p = self.skill / 'recordings' / pid / 'catalog.json'
-        return json.loads(p.read_text()) if p.exists() else None
+        return json.loads(p.read_text(encoding='utf-8')) if p.exists() else None
 
     def test_imports_all_tests_before_running_and_keeps_only_config_args(self):
         res, calls = self.run_runner('--', 'e2e/login.spec.ts', '--grep', 'Login', '-c', 'pw.config.ts', '--project=chromium')
