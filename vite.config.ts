@@ -435,7 +435,7 @@ function replayApi() {
         const file = path.join(root, ...match.slice(1));
         try {
           const st = await stat(file);
-          const type = file.endsWith('.json') ? 'application/json' : file.startsWith('guide/') ? guideImageType(file) : file.endsWith('.mp4') ? 'video/mp4' : 'video/webm';
+          const type = file.endsWith('.json') ? 'application/json' : match[3].startsWith('guide/') ? guideImageType(file) : file.endsWith('.mp4') ? 'video/mp4' : 'video/webm';
           res.setHeader('Content-Type', type);
           res.setHeader('Cache-Control', 'private, no-cache');
           res.setHeader('Accept-Ranges', 'bytes');
