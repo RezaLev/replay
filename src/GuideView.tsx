@@ -46,15 +46,39 @@ function Shot({ step, src, zoom = false, children }: { step: GuideStep; src: str
   </div>;
 }
 
+/** Previous / next recording of the list this one was opened from (Batch or Skema). */
+export interface GuideRecordings {
+  currentId: string;
+  name: string;
+  position: number;
+  total: number;
+  prev: { id: string; name: string } | null;
+  next: { id: string; name: string } | null;
+  onOpen: (id: string) => void;
+}
+type Dir = 'prev' | 'next';
+
+/* ---- "keep the image preview open" hand-off: set when another recording is opened from the preview, used once by its GuideView ---- */
+let pendingZoom: { id: string; dir: Dir; at: number } | null = null;
+const zoomFor = (id?: string): Dir | null => (pendingZoom && pendingZoom.id === id && Date.now() - pendingZoom.at < 60_000 ? pendingZoom.dir : null);
+/** Called once the opened recording is mounted, also when it has no Panduan to preview. */
+export const clearPendingZoom = () => { pendingZoom = null; };
+
 interface LightboxProps {
   steps: GuideStep[];
   index: number | null;
   imageUrl: GuideImageUrl;
   onIndex: (i: number) => void;
   onClose: () => void;
+  recordings: GuideRecordings | null;
+  /** Opened by the previous/next recording button: keep the focus on it, so it can be pressed again. */
+  from: Dir | null;
 }
 
-function Lightbox({ steps, index, imageUrl, onIndex, onClose }: LightboxProps) {
+function Lightbox({ steps, index, imageUrl, onIndex, onClose, recordings, from }: LightboxProps) {
+  const recRef = useRef<HTMLDivElement>(null);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (from) recRef.current?.querySelector<HTMLElement>(`[data-dir="${from}"]:not(:disabled)`)?.focus(); }, []);
   const open = index !== null;
   // Only steps that have an image take part in prev/next.
   const withImg = useMemo(() => steps.map((s, i) => (s.image ? i : -1)).filter(i => i >= 0), [steps]);
@@ -62,6 +86,16 @@ function Lightbox({ steps, index, imageUrl, onIndex, onClose }: LightboxProps) {
   const go = (d: 1 | -1) => { const n = withImg[pos + d]; if (n !== undefined) onIndex(n); };
   const step = index === null ? null : steps[index];
   const vp = step?.viewport;
+  const recButton = (dir: Dir) => {
+    const to = recordings?.[dir];
+    const label = dir === 'prev' ? 'Rekaman sebelumnya' : 'Rekaman berikutnya';
+    return (
+      <button type="button" className="gd-lb-btn" data-dir={dir} aria-label={label} title={to ? `${label}: ${to.name}` : `Tidak ada ${label.toLowerCase()}`} disabled={!to}
+        onClick={() => { if (!to) return; pendingZoom = { id: to.id, dir, at: Date.now() }; recordings!.onOpen(to.id); }}>
+        <Icon name={dir === 'prev' ? 'step-back' : 'step-forward'} size={16} />
+      </button>
+    );
+  };
   return (
     <UiDialog
       open={open}
@@ -77,8 +111,18 @@ function Lightbox({ steps, index, imageUrl, onIndex, onClose }: LightboxProps) {
       {step && step.image && <>
         <div className="gd-lb-head">
           <span className="gd-num" aria-hidden="true">{step.n}</span>
-          <p className="gd-lb-text" aria-live="polite">{step.text}</p>
-          <span className="gd-lb-count">{pos + 1} / {withImg.length}</span>
+          <div className="gd-lb-text">
+            <p aria-live="polite">{step.text}</p>
+            {recordings && <small title={recordings.name}>{recordings.name}</small>}
+          </div>
+          {recordings && (
+            <div ref={recRef} className="gd-lb-rec" role="group" aria-label="Pindah rekaman">
+              {recButton('prev')}
+              <span className="gd-lb-count">Rekaman {recordings.position} / {recordings.total}</span>
+              {recButton('next')}
+            </div>
+          )}
+          <span className="gd-lb-count">{recordings && 'Langkah '}{pos + 1} / {withImg.length}</span>
           <button type="button" className="gd-lb-btn" aria-label="Langkah sebelumnya" disabled={pos <= 0} onClick={() => go(-1)}><Icon name="back" size={18} /></button>
           <button type="button" className="gd-lb-btn" aria-label="Langkah berikutnya" disabled={pos >= withImg.length - 1} onClick={() => go(1)}><Icon name="chevron" size={18} /></button>
           <button type="button" className="gd-lb-btn" aria-label="Tutup" autoFocus onClick={onClose}><Icon name="close" size={18} /></button>
@@ -104,6 +148,8 @@ export interface GuideViewProps {
   onNote?: ((index: number, note: string) => Promise<void>) | null;
   /** Title / folder / link used by the export options. */
   exportMeta?: GuideExportMeta;
+  /** Adds previous/next recording buttons to the image preview. */
+  recordings?: GuideRecordings | null;
 }
 
 function NoteEditor({ initial, n, onSave, onCancel }: { initial: string; n: number; onSave: (note: string) => Promise<void>; onCancel: () => void }) {
@@ -142,11 +188,15 @@ function NoteEditor({ initial, n, onSave, onCancel }: { initial: string; n: numb
   );
 }
 
-export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, onNote = null, exportMeta = { title: 'Panduan' } }: GuideViewProps) {
+export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, onNote = null, exportMeta = { title: 'Panduan' }, recordings = null }: GuideViewProps) {
   const steps = guide.steps;
   const sections = useMemo(() => guideSections(guide), [guide]);
   const [active, setActive] = useState(0);
-  const [zoom, setZoom] = useState<number | null>(null);
+  const [from] = useState(() => zoomFor(recordings?.currentId));
+  const [zoom, setZoom] = useState<number | null>(() => {
+    const first = from ? steps.findIndex(s => s.image) : -1;
+    return first < 0 ? null : first;
+  });
   const [exporting, setExporting] = useState(false);
   const [editing, setEditing] = useState<number | null>(null);
   const noteBtns = useRef<(HTMLButtonElement | null)[]>([]);
@@ -186,7 +236,12 @@ export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, on
   };
 
   const openZoom = (i: number, e: React.MouseEvent) => { lastFocus.current = e.currentTarget as HTMLElement; setZoom(i); };
-  const closeZoom = useCallback(() => { setZoom(null); lastFocus.current?.focus(); }, []);
+  const closeZoom = useCallback(() => {
+    setZoom(null);
+    const back = lastFocus.current ?? stepEls.current[zoom ?? -1]?.querySelector<HTMLElement>('.gd-zoom');
+    // After the dialog has closed: until then the page behind it cannot take focus.
+    requestAnimationFrame(() => back?.focus());
+  }, [zoom]);
 
   return (
     <div className="gd">
@@ -267,7 +322,7 @@ export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, on
         ))}
       </article>
 
-      <Lightbox steps={steps} index={zoom} imageUrl={imageUrl} onIndex={setZoom} onClose={closeZoom} />
+      <Lightbox steps={steps} index={zoom} imageUrl={imageUrl} onIndex={setZoom} onClose={closeZoom} recordings={recordings} from={from} />
       <GuideExportDialog open={exporting} onClose={() => setExporting(false)} guide={guide} notes={notes} imageUrl={imageUrl} meta={exportMeta} />
     </div>
   );

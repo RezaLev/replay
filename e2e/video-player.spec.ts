@@ -326,6 +326,77 @@ test('Panduan: tombol rekaman sebelumnya/berikutnya dan daftar putar, tetap di P
   });
 });
 
+test('Panduan: pratinjau gambar bisa pindah ke rekaman sebelumnya/berikutnya dan tetap terbuka', async ({ page }) => {
+  const suffix = Date.now().toString(36);
+  const batch = { batchId: `pz-${suffix}`, batchLabel: `Batch pratinjau ${suffix}` };
+  await page.setViewportSize({ width: 800, height: 450 });
+  await page.goto('/login');
+  const image = await page.screenshot({ type: 'jpeg' });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  const withImages = { steps: guide.steps.map((s, i) => ({ ...s, image: `00${i + 1}.jpg` })), images: { '001.jpg': image, '002.jpg': image } };
+  const at = (n: number) => ({ ...batch, startedAt: new Date(T0 + n * 60_000).toISOString() });
+  const a = await upload(suffix, 'g.spec.ts › Awal', { ...at(0), guide: withImages });
+  const b = await upload(suffix, 'h.spec.ts › Tengah', { ...at(1), guide: withImages });
+  const c = await upload(suffix, 'i.spec.ts › Tanpa gambar', at(2));
+  const preview = page.getByRole('dialog', { name: /^Langkah / });
+  const button = (name: string) => preview.getByRole('button', { name, exact: true });
+  const url = (r: { runId: string }) => new RegExp(`/${r.runId}\\?daftar=batch`);
+  await login(page);
+  await page.goto(`/recordings/${a.projectId}/${a.runId}?daftar=batch#panduan`);
+
+  await test.step('Rekaman berikutnya: pratinjau terbuka lagi di langkah pertama, fokus tetap di tombolnya', async () => {
+    await page.getByRole('button', { name: 'Lihat gambar penuh langkah 2' }).click();
+    await expect(preview.getByText('Rekaman 1 / 3')).toBeVisible();
+    await expect(button('Rekaman sebelumnya')).toBeDisabled();
+    await button('Rekaman berikutnya').click();
+    await expect(page).toHaveURL(url(b));
+    await expect(preview.getByText('Rekaman 2 / 3')).toBeVisible();
+    await expect(preview.getByText('Tengah')).toBeVisible();
+    await expect(preview.getByText('Langkah 1 / 2')).toBeVisible();
+    await expect(button('Rekaman berikutnya')).toBeFocused();
+    await shot(page, 'guide-preview-1280');
+  });
+
+  await test.step('Panah tetap pindah langkah; kembali ke rekaman sebelumnya; tutup tidak membuka ulang', async () => {
+    await page.keyboard.press('ArrowRight');
+    await expect(preview.getByText('Langkah 2 / 2')).toBeVisible();
+    await button('Rekaman sebelumnya').click();
+    await expect(page).toHaveURL(url(a));
+    await expect(preview.getByText('Rekaman 1 / 3')).toBeVisible();
+    await button('Tutup').click();
+    await expect(preview).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Lihat gambar penuh langkah 1' })).toBeFocused();
+    await page.getByRole('radio', { name: 'Video' }).click();
+    await page.getByRole('radio', { name: /Panduan/ }).click();
+    await expect(preview).toHaveCount(0);
+  });
+
+  await test.step('Rekaman tanpa gambar: halaman Panduan terbuka tanpa pratinjau', async () => {
+    await page.goto(`/recordings/${b.projectId}/${b.runId}?daftar=batch#panduan`);
+    await page.getByRole('button', { name: 'Lihat gambar penuh langkah 1' }).click();
+    await button('Rekaman berikutnya').click();
+    await expect(page).toHaveURL(url(c));
+    await expect(page.getByRole('radio', { name: /Panduan/ })).toBeChecked();
+    await expect(preview).toHaveCount(0);
+  });
+
+  await test.step('Ponsel: semua tombol muat; tanpa daftar tombol rekaman tidak tampil', async () => {
+    await page.setViewportSize({ width: 390, height: 780 });
+    await page.goto(`/recordings/${b.projectId}/${b.runId}?daftar=batch#panduan`);
+    await page.getByRole('button', { name: 'Lihat gambar penuh langkah 1' }).click();
+    for (const name of ['Rekaman sebelumnya', 'Rekaman berikutnya', 'Langkah berikutnya', 'Tutup']) {
+      const r = (await button(name).boundingBox())!;
+      expect(r.x).toBeGreaterThanOrEqual(0);
+      expect(r.x + r.width).toBeLessThanOrEqual(390);
+    }
+    await shot(page, 'guide-preview-390');
+    await page.goto(`/recordings/${b.projectId}/${b.runId}#panduan`);
+    await page.getByRole('button', { name: 'Lihat gambar penuh langkah 1' }).click();
+    await expect(button('Langkah berikutnya')).toBeVisible();
+    await expect(button('Rekaman berikutnya')).toHaveCount(0);
+  });
+});
+
 test('pemutar video: video gagal dimuat bisa dicoba lagi', async ({ page }) => {
   const rec = await upload(Date.now().toString(36), 'c.spec.ts › Gagal muat');
   await login(page);

@@ -5,11 +5,11 @@ import type { ReplayEvent } from './types';
 import { PageTitle } from './TopBar.tsx';
 import { Icon } from './icons.tsx';
 import { pref } from './pref.ts';
-import GuideView, { type GuideImageUrl } from './GuideView.tsx';
+import GuideView, { clearPendingZoom, type GuideImageUrl, type GuideRecordings } from './GuideView.tsx';
 import { hasGuideMarks } from './VideoHighlight.tsx';
 import VideoPlayer, { type TimelineMark, type VideoPlayerHandle } from './VideoPlayer.tsx';
 import type { GuideData, GuideStep } from '../shared/guide.ts';
-import { PlaylistNav, PlaylistPanel, takeAutoplay, useMediaQuery, usePlaylist, type PlaylistData } from './Playlist.tsx';
+import { PlaylistNav, PlaylistPanel, takeAutoplay, useMediaQuery, usePlaylist, type PlaylistData, type PlaylistItem } from './Playlist.tsx';
 
 export interface PlayerProps {
   title: string;
@@ -249,6 +249,8 @@ export default function Player({
     finally { setNoteSaving(false); }
   }
 
+  useEffect(clearPendingZoom, []);
+
   useEffect(() => { applyHash(); }, [steps.length]);
 
   useEffect(() => { if (pinned && !pinValid) setPinned(null); });
@@ -334,6 +336,13 @@ export default function Player({
         </div>
       </aside>;
   const dialog = <Dialog open={!!selected} onClose={() => setSelected(null)} label={selected?.metode ? 'Detail network' : 'Detail console'} title={selected ? (selected.metode ? `${selected.metode} ${selected.status || ''}` : (selected.level || 'Console')) : 'Aktivitas'}>{selected && <div className="dialog-body rp-detail"><div className="rp-detail-line"><strong>{selected.metode}</strong><span>{selected.url}</span><span className={`rp-status${(selected.status ?? 0) >= 400 ? ' bad' : ''}`}>{selected.status || '—'}</span></div>{(selected.metode ? [['Waktu', `${clock(selected)} WIB`], ['Request payload', selected.payload], ['Response body', selected.response]] : [['Waktu', `${clock(selected)} WIB`], ['Pesan', selected.message || selected.pesan || selected]]).map(([label, value]) => { const key = String(label); const text = displayJson(value); return <React.Fragment key={key}><div className="rp-detail-label-row"><span className="rp-detail-label">{key}</span>{key !== 'Waktu' && value != null && <button type="button" className="rp-detail-copy" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopiedField(key); } catch { setCopiedField(null); } }}>{copiedField === key ? 'Tersalin' : 'Salin'}</button>}</div><pre>{text}</pre></React.Fragment>; })}</div>}</Dialog>;
+  // The next recording opens in Panduan too (also when this one was opened by a #panduan link).
+  const openInGuide = (runId: string) => { pref.set(VIEW_KEY, 'guide'); pl?.data.onOpen(runId); };
+  const at = pl ? pl.data.items.findIndex(i => i.runId === pl.data.currentId) : -1;
+  const target = (item?: PlaylistItem | null) => (item?.runId ? { id: item.runId, name: item.name } : null);
+  const recordings: GuideRecordings | null = pl && at >= 0
+    ? { currentId: pl.data.currentId, name: pl.data.items[at].name, position: at + 1, total: pl.data.items.length, prev: target(pl.prev), next: target(pl.next), onOpen: openInGuide }
+    : null;
   const header = topbar && <PageTitle compact back={onBack || undefined} backLabel={backLabel} title={title} badge={statusBadge} subtitle={subtitle} actions={headingActions} />;
   const body = <>
     {header}
@@ -341,10 +350,9 @@ export default function Player({
       <div className="rp-viewtabs" role="radiogroup" aria-label="Tampilan rekaman">
         {([['video', 'Video', 'clapperboard'], ['guide', 'Panduan', 'list-checks']] as const).map(([key, label, icon]) => <button key={key} type="button" role="radio" aria-checked={view === key} className={view === key ? 'on' : ''} onClick={() => changeView(key)}><Icon name={icon} size={16} />{label}{key === 'guide' && <em>{guide.steps.length}</em>}</button>)}
       </div>
-      {/* The next recording opens in Panduan too (also when this one was opened by a #panduan link). */}
-      {pl && view === 'guide' && <PlaylistNav ctl={pl} onPick={item => { pref.set(VIEW_KEY, 'guide'); pl.data.onOpen(item.runId!); }} />}
+      {pl && view === 'guide' && <PlaylistNav ctl={pl} onPick={item => openInGuide(item.runId!)} />}
     </div>}
-    {guide && view === 'guide' && <GuideView guide={guide} imageUrl={guideImageUrl} onSeekVideo={seekGuideStep} notes={guideNotes} onNote={onGuideNote} exportMeta={{ title, project: projectPill || undefined, sourceUrl: `${location.origin}${location.pathname}#panduan` }} />}
+    {guide && view === 'guide' && <GuideView guide={guide} imageUrl={guideImageUrl} onSeekVideo={seekGuideStep} notes={guideNotes} onNote={onGuideNote} exportMeta={{ title, project: projectPill || undefined, sourceUrl: `${location.origin}${location.pathname}#panduan` }} recordings={recordings} />}
     <div className={`rp${topbar ? ' rp-standalone' : ''}${view === 'guide' ? ' rp-off' : ''}`}>
       <section className="rp-stage" aria-label="Rekaman">
         <div className="rp-stage-inner">
