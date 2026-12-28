@@ -388,6 +388,13 @@ python3 <skill-dir>/scripts/import_scenarios.py --run /abs/path/ke/repo \\
 # dari file hasil: npx playwright test --list --reporter=json > list.json
 python3 <skill-dir>/scripts/import_scenarios.py list.json /abs/path/ke/repo [--merge]`)}
         <p>Lewat MCP: tool <code>import_scenarios</code> dengan <code>projectName</code> + <code>projectPath</code> (sama dengan unggahan rekaman) atau <code>projectId</code>, <code className="doc-wrap">scenarios: [{'{ title, file?, line?, langkah?, tags? }'}]</code>, dan <code>mode</code>. Judul harus persis format rekaman: <code>file › describe › nama tes</code>.</p>
+        <h3>Import dari file .ts lewat halaman Replay</h3>
+        <p>Tanpa kit atau API key: buka folder → tab <strong>Skema</strong> → <strong>Import skenario</strong>, lalu pilih satu atau beberapa file tes (<code>.ts</code>/<code>.js</code>) atau folder tesnya. Daftar skenario dan langkah <code>test.step</code> dipratinjau dulu sebelum disimpan. File dibaca di browser; tesnya tidak dijalankan dan kodenya tidak diunggah.</p>
+        <ul className="doc-list">
+          <li>Bila file ada di subfolder, pilih folder tes (<code>testDir</code>) atau root repo, supaya judulnya sama dengan judul rekaman.</li>
+          <li>Judul dari konstanta atau perulangan atas daftar tetap ikut terbaca. Judul yang baru diketahui saat tes berjalan dilewati dan disebutkan barisnya; untuk itu pakai kit.</li>
+          <li>Hasilnya masuk ke katalog yang sama dengan import dari kit. Saat runner kit dijalankan, katalog kembali mengikuti isi repo.</li>
+        </ul>
         <h3>Replace vs merge</h3>
         <DocTable label="Mode import" head={['Mode', 'Perilaku']} rows={[
           [<code key="r">replace</code>, <>Bawaan. Katalog folder diganti seluruhnya: tes yang dihapus dari kode hilang dari katalog. Skenario yang punya rekaman tetap tampil dari rekamannya.</>],

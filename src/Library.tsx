@@ -158,7 +158,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
             <button type="button" role="tab" aria-selected={folderView === 'batch'} onClick={() => setFolderView('batch')}>Batch <span className="ui-count" aria-hidden="true">{batches.filter(b => b.batchId).length}</span></button>
           </div>
         )}
-        {skemaView && selected ? <Report project={selected} onOpen={(p, r) => onOpen(p, r, 'skema')} onLog={run => setLogTarget({ projectId: selected.id, runId: run.id })} /> : batchView && selected ? <Batches project={selected} batches={batches} onOpen={(p, r) => onOpen(p, r, 'batch')} /> : (
+        {skemaView && selected ? <Report project={selected} canImport={!readOnlyFolder} onNotify={onNotify} onOpen={(p, r) => onOpen(p, r, 'skema')} onLog={run => setLogTarget({ projectId: selected.id, runId: run.id })} /> : batchView && selected ? <Batches project={selected} batches={batches} onOpen={(p, r) => onOpen(p, r, 'batch')} /> : (
           <RecordingsPanel
             entries={view}
             loading={loading}

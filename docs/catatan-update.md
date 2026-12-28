@@ -1,5 +1,11 @@
 # Catatan update
 
+## 28 Desember 2026: import skenario dari file .ts (tanpa kit baru)
+
+- Tab Skema punya tombol **Import skenario** untuk pemilik folder: pilih file tes Playwright (`.ts`/`.js`) atau folder tesnya, lihat pratinjaunya, lalu simpan. Skenario yang belum punya rekaman tampil sebagai **Belum dijalankan**.
+- File dibaca di browser: tesnya tidak dijalankan dan kodenya tidak diunggah. Judul yang baru diketahui saat tes berjalan dilewati dan disebutkan barisnya.
+- Memakai API dan tabel yang sudah ada; tidak ada migrasi database.
+
 ## 28 Desember 2026: pembaruan kit tidak menghapus rekaman lokal (kit `a52bc974740d`)
 
 - Petunjuk pembaruan kit dulu menghapus seluruh folder skill, termasuk `recordings/` yang berisi rekaman lokal. Sekarang kit baru disalin menimpa berkas lama tanpa menghapus apa pun (SKILL.md, agent-setup.txt, halaman Panduan, dan pesan "kit sudah usang").

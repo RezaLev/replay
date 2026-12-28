@@ -1,10 +1,13 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
 import type { Project, RunSummary } from './types';
 import { useDebounced } from './useDebounced.ts';
 
+// Loaded on demand: it carries a TypeScript parser that only importing needs.
+const ImportScenariosDialog = lazy(() => import('./ImportScenarios.tsx'));
+
 type Hasil = 'passed' | 'failed' | 'flaky' | 'skipped';
-interface Row { id: string; runId: string; name: string; file: string; hasil: Hasil; langkah: string[]; ekspektasi: string[]; bukti: string | null; hasSkema: boolean; notRun?: boolean }
+interface Row { id: string; runId: string; title: string; name: string; file: string; hasil: Hasil; langkah: string[]; ekspektasi: string[]; bukti: string | null; hasSkema: boolean; notRun?: boolean }
 interface ReportData { summary: { total: number; passed: number; failed: number; flaky: number; skipped: number; judged?: number; rate: number }; scenarios: Row[] }
 
 // UI shows 3 statuses; flaky counts as failed.
@@ -45,13 +48,15 @@ export function ExportMenu({ projectId, href }: { projectId: string; href?: (for
   );
 }
 
-export default function Report({ project, onOpen, onLog, reportUrl }: { project: Project; onOpen: (project: Project, run: RunSummary) => void; onLog?: (run: RunSummary) => void; /** Override for read-only public viewers; defaults to the authenticated report API. */ reportUrl?: string }) {
+export default function Report({ project, onOpen, onLog, reportUrl, canImport = false, onNotify }: { project: Project; onOpen: (project: Project, run: RunSummary) => void; onLog?: (run: RunSummary) => void; /** Override for read-only public viewers; defaults to the authenticated report API. */ reportUrl?: string; /** Folder owner only. */ canImport?: boolean; onNotify?: (text: string, tone?: 'ok' | 'error') => void }) {
   const [data, setData] = useState<ReportData | null>(null);
   const [error, setError] = useState('');
   const [openIds, setOpenIds] = useState<Set<string>>(new Set());
   const [filter, setFilter] = useState<Status | null>(null);
   const [query, setQuery] = useState('');
   const debouncedQuery = useDebounced(query);
+  const [importing, setImporting] = useState(false);
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     let live = true;
@@ -61,11 +66,17 @@ export default function Report({ project, onOpen, onLog, reportUrl }: { project:
       .then(d => live && setData(d))
       .catch(e => live && setError(e instanceof Error ? e.message : 'Laporan belum dapat dimuat.'));
     return () => { live = false; };
-  }, [project.id, project.runs, reportUrl]);
+  }, [project.id, project.runs, reportUrl, version]);
 
   if (error) return <div className="ui-empty lib-state"><strong>Laporan belum dapat dimuat</strong><p>{error}</p></div>;
   if (!data) return <div className="lib-skeleton" aria-busy="true" aria-label="Memuat skema">{Array.from({ length: 5 }, (_, i) => <span key={i} className="ui-skeleton" />)}</div>;
-  if (!data.scenarios.length) return <div className="ui-empty lib-state"><span className="lib-empty-icon"><Icon name="folder" size={22} /></span><strong>Belum ada skenario</strong><p>Jalankan pengujian atau import skenario agar skema langkah tersusun di sini.</p></div>;
+  const importButton = canImport && <button type="button" className="ui-btn" onClick={() => setImporting(true)}><Icon name="plus" size={16} />Import skenario</button>;
+  const dialog = importing && (
+    <Suspense fallback={null}>
+      <ImportScenariosDialog project={project} knownTitles={data.scenarios.map(s => s.title)} onClose={() => setImporting(false)} onDone={() => setVersion(v => v + 1)} onNotify={onNotify} />
+    </Suspense>
+  );
+  if (!data.scenarios.length) return <><div className="ui-empty lib-state"><span className="lib-empty-icon"><Icon name="folder" size={22} /></span><strong>Belum ada skenario</strong><p>Jalankan pengujian atau import skenario agar skema langkah tersusun di sini.</p>{importButton}</div>{dialog}</>;
 
   const m = data.summary;
   const toggle = (id: string) => setOpenIds(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n; });
@@ -87,6 +98,7 @@ export default function Report({ project, onOpen, onLog, reportUrl }: { project:
           <Icon name="search" size={15} />
           <input className="ui-input" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Cari skenario" aria-label="Cari skenario" />
         </label>
+        {importButton}
       </div>
       <table className="ui-table lib-table report-table">
         <thead>
@@ -149,6 +161,7 @@ export default function Report({ project, onOpen, onLog, reportUrl }: { project:
           })}
         </tbody>
       </table>
+      {dialog}
     </section>
   );
 }
