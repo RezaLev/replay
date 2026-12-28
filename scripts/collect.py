@@ -138,7 +138,7 @@ def warn_old_kit(server_version, base_url, local=None, out=None):
         get = f'  curl -fsSL "{base}/replay-agent-kit.zip" -o {tmp}.zip && rm -rf {tmp} && unzip -oq {tmp}.zip -d {tmp}'
     print(f'Replay: kit agen Anda sudah usang (versi {local}, server {server_version.strip()[:64]}). '
           f'Perbarui agar panduan & unggahan memakai versi terbaru:\n{get}\n'
-          f'  lalu salin ulang folder skills/replay di {tmp} ke folder skill agen (lihat {base}/agent-setup.txt).',
+          f'  lalu salin isi skills/replay di {tmp} menimpa folder skill agen, tanpa menghapus folder recordings di dalamnya (lihat {base}/agent-setup.txt).',
           file=out or sys.stderr)
     return True
 

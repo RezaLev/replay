@@ -1234,6 +1234,8 @@ class KitVersionTest(unittest.TestCase):
         setup = (Path(build_kit.ROOT) / 'public' / 'agent-setup.txt').read_text(encoding='utf-8')
         for doc in (skill, setup):
             self.assertIn('VERSION', doc); self.assertIn('kitVersion', doc); self.assertIn('/api/replay/kit-version', doc)
+            self.assertIn('<skill-dir>/recordings/', doc)  # local recordings live in the skill folder: an update must keep them
+            self.assertNotRegex(doc, r'(rm -rf|Remove-Item) "<skill-dir>"')
 
 
 import import_scenarios

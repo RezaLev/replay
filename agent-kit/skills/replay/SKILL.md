@@ -83,7 +83,7 @@ File `<skill-dir>/VERSION` berisi versi kit ini (hash isi kit). Server mengembal
 ```sh
 curl -fsSL "$REPLAY_URL/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip
 rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit
-rm -rf "<skill-dir>" && cp -R /tmp/replay-agent-kit/skills/replay "<skill-dir>"   # <skill-dir> = folder skill ini
+cp -R /tmp/replay-agent-kit/skills/replay/. "<skill-dir>/"   # <skill-dir> = folder skill ini
 rm -rf /tmp/replay-agent-kit /tmp/replay-agent-kit.zip
 ```
 
@@ -93,12 +93,11 @@ Windows (PowerShell):
 curl.exe -fsSL "$env:REPLAY_URL/replay-agent-kit.zip" -o "$env:TEMP\replay-agent-kit.zip"
 Remove-Item "$env:TEMP\replay-agent-kit" -Recurse -Force -ErrorAction SilentlyContinue
 Expand-Archive "$env:TEMP\replay-agent-kit.zip" "$env:TEMP\replay-agent-kit"
-Remove-Item "<skill-dir>" -Recurse -Force
-Copy-Item "$env:TEMP\replay-agent-kit\skills\replay" "<skill-dir>" -Recurse
+Copy-Item "$env:TEMP\replay-agent-kit\skills\replay\*" "<skill-dir>" -Recurse -Force
 Remove-Item "$env:TEMP\replay-agent-kit", "$env:TEMP\replay-agent-kit.zip" -Recurse -Force
 ```
 
-Salin seluruh folder `skills/replay/` (termasuk `VERSION`), jangan hanya satu script: script-script itu saling bergantung.
+Salin seluruh isi `skills/replay/` (termasuk `VERSION`), jangan hanya satu script: script-script itu saling bergantung. **Jangan menghapus `<skill-dir>` lebih dulu:** `<skill-dir>/recordings/` berisi rekaman yang disimpan lokal (lihat 2c) dan belum tentu ada di server.
 
 ### Punya MCP tapi tidak punya `REPLAY_API_KEY`?
 Script butuh API key, MCP tidak memberikannya. Pilihan, urut dari yang terbaik:

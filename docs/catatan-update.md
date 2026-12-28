@@ -1,5 +1,9 @@
 # Catatan update
 
+## 28 Desember 2026: pembaruan kit tidak menghapus rekaman lokal (kit `a52bc974740d`)
+
+- Petunjuk pembaruan kit dulu menghapus seluruh folder skill, termasuk `recordings/` yang berisi rekaman lokal. Sekarang kit baru disalin menimpa berkas lama tanpa menghapus apa pun (SKILL.md, agent-setup.txt, halaman Panduan, dan pesan "kit sudah usang").
+
 ## 28 Desember 2026: Windows didukung (kit `7543cde0942c`)
 
 - **Merekam langsung di Windows sekarang bisa**, tanpa WSL. Runner menjalankan `npx`, `pnpm`, dan `yarn` dengan benar, termasuk untuk folder berspasi dan argumen seperti `--grep "a|b"`.

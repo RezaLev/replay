@@ -313,19 +313,18 @@ export default function Guide({ onNotify }: GuideProps) {
         </ul>
         <h3>Versi kit &amp; cara memperbarui</h3>
         <p>Kit yang terpasang menyimpan versinya di <code>skills/replay/VERSION</code>. Server menyebut versi terbarunya sebagai <code>kitVersion</code> di respons <code>upload/init</code>, hasil MCP <code>request_upload</code>, dan <code>GET /api/replay/kit-version</code> (tanpa login). Bila berbeda, <code>collect.py</code> mencetak <code>Replay: kit agen Anda sudah usang …</code> beserta perintah unduhnya; unggahan tetap berjalan.</p>
-        <p>Untuk memperbarui, minta agent “perbarui kit Replay”, atau ganti seluruh folder skill secara manual:</p>
+        <p>Untuk memperbarui, minta agent “perbarui kit Replay”, atau salin kit baru ke atas folder skill secara manual:</p>
         {code('bash', `curl -fsSL "$REPLAY_URL/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip
 rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit
-rm -rf "<skill-dir>" && cp -R /tmp/replay-agent-kit/skills/replay "<skill-dir>"
+cp -R /tmp/replay-agent-kit/skills/replay/. "<skill-dir>/"
 rm -rf /tmp/replay-agent-kit /tmp/replay-agent-kit.zip`)}
         <p>Di Windows (PowerShell):</p>
         {code('powershell', `curl.exe -fsSL "$env:REPLAY_URL/replay-agent-kit.zip" -o "$env:TEMP\\replay-agent-kit.zip"
 Remove-Item "$env:TEMP\\replay-agent-kit" -Recurse -Force -ErrorAction SilentlyContinue
 Expand-Archive "$env:TEMP\\replay-agent-kit.zip" "$env:TEMP\\replay-agent-kit"
-Remove-Item "<skill-dir>" -Recurse -Force
-Copy-Item "$env:TEMP\\replay-agent-kit\\skills\\replay" "<skill-dir>" -Recurse
+Copy-Item "$env:TEMP\\replay-agent-kit\\skills\\replay\\*" "<skill-dir>" -Recurse -Force
 Remove-Item "$env:TEMP\\replay-agent-kit", "$env:TEMP\\replay-agent-kit.zip" -Recurse -Force`)}
-        <Callout tone="primary" icon="lightbulb">Salin seluruh folder <code>skills/replay/</code> (termasuk <code>VERSION</code>), bukan satu script saja — script-script itu saling bergantung. Di CI yang mengunduh kit setiap job, kit selalu terbaru.</Callout>
+        <Callout tone="primary" icon="lightbulb">Salin seluruh isi <code>skills/replay/</code> (termasuk <code>VERSION</code>), bukan satu script saja — script-script itu saling bergantung. Jangan menghapus folder skill lebih dulu: <code>recordings/</code> di dalamnya berisi rekaman yang disimpan lokal. Di CI yang mengunduh kit setiap job, kit selalu terbaru.</Callout>
       </section>
 
       {/* 4 ------------------------------------------------------------------------------------------------ */}
