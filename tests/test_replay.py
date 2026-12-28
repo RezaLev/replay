@@ -216,6 +216,30 @@ class LocalizeTest(unittest.TestCase):
         self.assertEqual(localize.localize_action('Fill "a@b.c"', {'locator': "locator('input[name=\"email\"]')", 'value': 'a@b.c'}),
                          "Isi kolom **email** dengan 'a@b.c'")
 
+    def test_regex_names_read_as_text(self):
+        for regex, text in {
+            r'/RBIA( \d+)?/': 'RBIA', r'/^RBIA(?:\s+\d+)?$/i': 'RBIA', r'/^Langkah /': 'Langkah',
+            r'/Log pengujian|Buka replay/': 'Log pengujian / Buka replay', r'/^(Simpan|Kirim data)$/': 'Simpan / Kirim data',
+            r'/(sign|log) in/i': 'sign/log in', r'/Halaman \d+ dari \d{1,3}/': 'Halaman … dari …',
+            r'/^Hapus .* folder.*$/': 'Hapus … folder', r'/Hapus [^/]+ folder/': 'Hapus … folder', r'/[\s\S]*Selesai/': 'Selesai',
+            r'/Log\s*in/': 'Log in', r'/log[ -]in/': 'log in', r'/[Ss]impan/': 'Simpan', r'/186[.,]000/': '186.000', r'/files?\b/': 'file',
+            r'/Rp 3.000 \(lunas\)\?/': 'Rp 3.000 (lunas)?', r'/a\/b \+ c/': 'a/b + c', r'/Simpan(?! semua)/': 'Simpan',
+            r'/(?<nama>Budi|Ani|)Simpan/': 'Simpan', r'/caf\u00e9/': 'café', r'/\+/': '+',
+            r'/^\d+$/': r'/^\d+$/', '/.*/': '/.*/',  # nothing readable: the pattern itself
+        }.items():
+            self.assertEqual(localize._clean(regex), text, regex)
+        for junk in ('/(/', '/)/', '/[/', '/a(b|/', '/x{/', '/(?/', '/*/', '/\\/', '//'):
+            self.assertTrue(localize._clean(junk), junk)  # odd input: no crash, never an empty name
+        self.assertEqual(localize.localize_action('Click', {'locator': "getByRole('navigation', { name: 'Main' }).getByRole('link', { name: /RBIA( \\d+)?/ })"}),
+                         'Klik tautan **RBIA** di navigasi **Main**')
+        # commas, quotes, parentheses and slashes inside a regex are not locator syntax
+        for loc, text in {
+            "getByText(/Halo, Budi/)": "teks 'Halo, Budi'", "getByText(/it's ok/).first()": "teks 'it's ok' pertama",
+            r"getByRole('row', { name: /a \(b/ }).getByRole('button', { name: /Hapus [^/]+ ini/, exact: true })": 'tombol **Hapus … ini** pada baris **a (b**',
+            "locator('a/b, c').getByText('x/y')": "teks 'x/y'",
+        }.items():
+            self.assertEqual(localize.describe_locator(loc)[0], text)
+
     def test_password_is_masked(self):
         text = localize.localize_action('Fill "hunter2"', {'locator': "locator('input[name=\"password\"]')", 'value': 'hunter2'})
         self.assertNotIn('hunter2', text)

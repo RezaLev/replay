@@ -12,12 +12,103 @@ ROLE = {
 }
 
 
+_QUANT = re.compile(r'(?:([?*+])|\{(\d+)(?:,\d*)?\})\??')
+_GAP, _ANY = '\0', '…'  # "anything" (dropped at the edges of a name) / a varying part such as a number
+
+
+def _regex_text(src):
+    """Regex source -> the text a reader would see: `RBIA( \\d+)?` -> "RBIA", `Halaman \\d+` -> "Halaman …", `a|b` -> "a / b".
+    Optional parts, anchors and lookarounds are dropped. '' when nothing readable is left."""
+    n = len(src)
+
+    def escape(i):
+        """(text, next index) of the escape whose backslash is at i."""
+        ch = src[i + 1:i + 2]
+        m = re.compile(r'\\(?:u([0-9a-fA-F]{4})|x([0-9a-fA-F]{2}))').match(src, i)
+        if m:
+            return chr(int(m.group(1) or m.group(2), 16)), m.end()
+        m = re.compile(r'\\(?:[pP]\{[^}]*\}|k<[^>]*>|[1-9]\d*)').match(src, i)
+        if m:
+            return _ANY, m.end()
+        if ch in 'bB':
+            return '', i + 2
+        return (' ' if ch in 'sntrfv' else _ANY if ch in 'dw' else _GAP if ch in 'DWS' else ch), i + 2
+
+    def char_class(i):
+        """(text, next index) of the [...] at i: one letter in both cases or a separator stays readable."""
+        j, items, negated = i + 1, [], src[i + 1:i + 2] == '^'
+        j += negated
+        while j < n and src[j] != ']':
+            text, j = escape(j) if src[j] == '\\' else (src[j], j + 1)
+            items.append(text)
+        if negated or _GAP in items:
+            return _GAP, j + 1
+        if ' ' in items:
+            return ' ', j + 1
+        same = len({x.lower() for x in items}) == 1 or not any(x.isalnum() or x == _ANY for x in items)
+        return (items[0] if items and same else _ANY), j + 1  # [Ss] -> S, [.,] -> .
+
+    def alternatives(i, depth):
+        """(list of alternative texts, next index) up to the closing parenthesis of this group."""
+        alts, parts = [], []
+
+        def flush():
+            parts_ = [p for p in parts if p]
+            if len(parts_) == 1 and isinstance(parts_[0], list):
+                alts.extend(parts_[0])  # /^(a|b)$/ reads like /a|b/
+            else:
+                alts.append(''.join('/'.join(p) if isinstance(p, list) else p for p in parts_))
+            parts.clear()
+
+        while i < n and not (src[i] == ')' and depth):
+            ch = src[i]
+            if ch == '|':
+                flush()
+                i += 1
+                continue
+            wild = False
+            if ch in '^$':
+                atom, i = '', i + 1
+            elif ch == '\\':
+                atom, i = escape(i)
+            elif ch == '[':
+                atom, i = char_class(i)
+            elif ch == '(':
+                look = re.compile(r'\?<?[=!]').match(src, i + 1)
+                head = re.compile(r'\?(?:<\w+>|[a-z-]*:)').match(src, i + 1)
+                atom, i = alternatives(look.end() if look else head.end() if head else i + 1, depth + 1)
+                i += 1
+                if look or '' in atom:  # an empty alternative makes the group optional
+                    atom = ''
+            else:
+                atom, i, wild = ch, i + 1, ch == '.'
+            q = _QUANT.match(src, i)
+            if q:
+                i = q.end()
+                if wild:
+                    atom = _GAP
+                if q.group(1) == '*' and atom in (_GAP, _ANY):
+                    atom = _GAP
+                elif (q.group(1) in ('?', '*') or q.group(2) == '0') and atom != ' ':
+                    atom = ''
+            parts.append(atom)
+        flush()
+        return alts, i
+
+    def tidy(text):
+        text = re.sub(r'\s+', ' ', text.strip(_GAP + ' ')).replace(_GAP, _ANY)
+        return re.sub(f'{_ANY}(?: ?{_ANY})+', _ANY, text).strip()
+
+    texts = [t for t in map(tidy, alternatives(0, 0)[0]) if t.strip(_ANY + ' ')]
+    return ' / '.join(dict.fromkeys(texts))
+
+
 def _clean(s):
     """Regex literal /a|b/i or quoted string -> readable text."""
     s = s.strip()
     m = re.fullmatch(r'/(.*)/[a-z]*', s, re.S)
     if m:
-        return m.group(1).replace('\\', '').replace('|', ' / ').replace('^', '').replace('$', '').strip()
+        return _regex_text(m.group(1)) or s  # nothing readable (e.g. /^\d+$/): show the pattern itself
     if len(s) >= 2 and s[0] in '\'"`' and s[-1] == s[0]:
         return s[1:-1]
     return s
@@ -44,6 +135,15 @@ SECRET_EL = re.compile(
 _SEG_START = re.compile(r'(getByRole|getByText|getByLabel|getByPlaceholder|getByAltText|getByTitle|getByTestId|locator|filter|first|last|nth|and|or|frameLocator|contentFrame|owner)\s*\(')
 
 
+_REGEX = r'/(?:\\.|\[(?:\\.|[^\]\\])*\]|[^/\[\\])+/[a-z]*'
+
+
+def _regex_end(s, i):
+    """End of the regex literal starting at s[i], or 0: its commas, quotes and parentheses are not syntax."""
+    m = re.compile(_REGEX).match(s, i) if s[i] == '/' and s[:i].rstrip()[-1:] in ('', '(', ',', ':') else None
+    return m.end() if m else 0
+
+
 def _segments(loc):
     """Split a Playwright locator description into [(method, args)] at top-level `.method(` boundaries."""
     out, i, n = [], 0, len(loc)
@@ -58,6 +158,9 @@ def _segments(loc):
         j = m.end(); depth = 1; quote = None
         while j < n and depth:
             ch = loc[j]
+            if not quote and _regex_end(loc, j):
+                j = _regex_end(loc, j)
+                continue
             if quote:
                 if ch == '\\':
                     j += 1
@@ -79,8 +182,13 @@ def _segments(loc):
 
 def _first_arg(args):
     """First top-level argument of an argument list + the option object text after it (if any)."""
-    depth = 0; quote = None
+    depth = 0; quote = None; skip = 0
     for k, ch in enumerate(args):
+        if k < skip:
+            continue
+        if not quote and _regex_end(args, k):
+            skip = _regex_end(args, k)
+            continue
         if quote:
             if ch == '\\':
                 continue
@@ -98,7 +206,7 @@ def _first_arg(args):
 
 
 def _opt(opts, key):
-    m = re.search(r'\b' + key + r'\s*:\s*(/(?:\\.|[^/])*/[a-z]*|\'(?:\\.|[^\'])*\'|"(?:\\.|[^"])*"|`[^`]*`|[\w.-]+)', opts or '')
+    m = re.search(r'\b' + key + r'\s*:\s*(' + _REGEX + r'|\'(?:\\.|[^\'])*\'|"(?:\\.|[^"])*"|`[^`]*`|[\w.-]+)', opts or '')
     return _clean(m.group(1)) if m else ''
 
 

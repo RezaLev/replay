@@ -1,5 +1,11 @@
 # Catatan update
 
+## 28 Desember 2026: judul langkah dari regex terbaca wajar (kit `2685b5d579ec`)
+
+- Nama elemen yang ditulis sebagai regex di tes tidak lagi tampil sebagai potongan pola: `/RBIA( \d+)?/` dulu menjadi "RBIA( d+)?", sekarang **RBIA**. Bagian yang berubah-ubah tampil sebagai "…", misalnya "Halaman … dari …".
+- Regex yang berisi koma atau kurung tidak lagi terpotong (`/Halo, Budi/` dulu menjadi "/Halo").
+- Hanya berlaku untuk rekaman baru; judul langkah di rekaman lama tidak berubah.
+
 ## 28 Desember 2026: import skenario dari file .ts (tanpa kit baru)
 
 - Tab Skema punya tombol **Import skenario** untuk pemilik folder: pilih file tes Playwright (`.ts`/`.js`) atau folder tesnya, lihat pratinjaunya, lalu simpan. Skenario yang belum punya rekaman tampil sebagai **Belum dijalankan**.
