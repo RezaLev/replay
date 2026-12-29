@@ -2,6 +2,10 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.9.1 (2026-12-29): Ringkasan rekaman tidak lagi bertabrakan
+
+- Titik hasil 10 tes terakhir di kartu **Tingkat keberhasilan** dulu melewati garis pembatas kolom, misalnya saat angkanya 100,0%. Sekarang titiknya selalu berada di dalam kolomnya, dan pindah ke bawah angka bila ruangnya sempit.
+
 ## 1.9.0 (2026-12-29): Changelog dan nomor versi
 
 - **Nomor versi Replay tampil di sidebar**, di menu **Changelog**. Klik untuk membaca perubahan tiap versi.
