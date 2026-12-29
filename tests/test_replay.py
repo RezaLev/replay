@@ -272,6 +272,8 @@ class LocalizeTest(unittest.TestCase):
         # no locator in the trace -> read it from the spec line
         self.assertEqual(localize.localize_expect('toBeVisible', {}, '', "  await expect(page.getByText('No items yet.')).toBeVisible()"),
                          "Teks 'No items yet.' terlihat di layar")
+        self.assertEqual(localize.localize_expect('toBeVisible', {}, '', """  await expect.soft(page.locator('input[name="username"]')).toBeVisible();"""),
+                         'Kolom **username** terlihat di layar')
 
     def test_plain_error(self):
         self.assertEqual(localize.plain_error('Expected: "a"\nReceived: "b"'), 'Diharapkan "a", tetapi yang tampil "b"')

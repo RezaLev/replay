@@ -7,6 +7,11 @@
 - Gambar Panduan sekarang ikut dihitung dalam batas penyimpanan 9,5 GB. Rekaman lama masih tercatat ukuran videonya saja.
 - Perlu kit terbaru: kit lama masih berhenti di 6 MB. Tidak ada migrasi database.
 
+## 29 Desember 2026: ekspektasi `expect.soft(...)` menyebut elemennya (kit `e09b8530440c`)
+
+- Pemeriksaan yang ditulis dengan `expect.soft(...)` dulu tampil sebagai "Elemen terlihat di layar" tanpa nama elemen. Sekarang elemennya disebut, misalnya `expect.soft(page.locator('input[name="username"]')).toBeVisible()` menjadi "Kolom **username** terlihat di layar".
+- Hanya berlaku untuk rekaman baru; rekaman lama perlu direkam ulang.
+
 ## 28 Desember 2026: judul langkah dari regex terbaca wajar (kit `2685b5d579ec`)
 
 - Nama elemen yang ditulis sebagai regex di tes tidak lagi tampil sebagai potongan pola: `/RBIA( \d+)?/` dulu menjadi "RBIA( d+)?", sekarang **RBIA**. Bagian yang berubah-ubah tampil sebagai "…", misalnya "Halaman … dari …".

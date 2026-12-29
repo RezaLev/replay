@@ -394,7 +394,7 @@ def localize_action(title, params):
 
 def source_locator(source_line, matcher):
     """`expect(<locator>).matcher(...)` on the spec line -> <locator> (used when the trace carries no locator)."""
-    m = re.search(r'expect\((.*)\)\s*\.(?:not\.)?' + re.escape(matcher.replace('not ', '')) + r'\(', source_line or '')
+    m = re.search(r'expect(?:\.soft)?\((.*)\)\s*\.(?:not\.)?' + re.escape(matcher.replace('not ', '')) + r'\(', source_line or '')
     return m.group(1).strip() if m else ''
 
 
