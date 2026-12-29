@@ -12,8 +12,6 @@ __pycache__/
 .DS_Store
 .share-tunnel.json
 .share-tunnel.log
-.share-public-url
-cloudflare-worker/.wrangler/
 .wrangler/
 workers/.wrangler/
 workers/seed.sql

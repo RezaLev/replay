@@ -7,10 +7,8 @@ recordings
 .replay-backup
 .share-tunnel.json
 .share-tunnel.log
-.share-public-url
 .wrangler
 workers/.wrangler
-cloudflare-worker/.wrangler
 workers/seed.sql
 __pycache__
 *.pyc

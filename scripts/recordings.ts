@@ -110,11 +110,6 @@ export async function writeRun(dir: string, record: RunRecord): Promise<void> {
 }
 
 export async function shareBaseUrl(): Promise<string> {
-  let base = '';
-  try {
-    base = (await readFile(path.join(root, '..', '.share-public-url'), 'utf8')).trim();
-  } catch {}
-  if (/^https:\/\/[a-z0-9.-]+\.workers\.dev$/.test(base)) return base;
   try {
     const tunnel = JSON.parse(await readFile(path.join(root, '..', '.share-tunnel.json'), 'utf8')) as { url: string; pid: number };
     if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/.test(tunnel.url) || !Number.isInteger(tunnel.pid)) throw 0;
