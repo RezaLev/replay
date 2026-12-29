@@ -6,6 +6,7 @@ import './styles/player.css';
 import './styles/library.css';
 import './styles/auth.css';
 import './public.css';
+import { Icon } from './icons.tsx';
 import Player from './Player.tsx';
 import Report, { ExportMenu } from './Report.tsx';
 import Batches from './Batches.tsx';
@@ -38,7 +39,7 @@ function Shell({ folder, children }: { folder?: string; children: React.ReactNod
   return (
     <div className="pub-shell">
       <header className="pub-top">
-        <a className="pub-logo" href={base} onClick={e => { e.preventDefault(); go(base); }}><span className="pub-logo-mark">▶</span>Replay</a>
+        <a className="pub-logo" href={base} onClick={e => { e.preventDefault(); go(base); }}><span className="pub-logo-mark"><Icon name="logo" size={18} /></span>Replay</a>
         {folder && <span className="pub-folder" title={folder}>{folder}</span>}
         <span className="pub-user" title="Anda melihat sebagai pengunjung publik"><span className="pub-user-avatar" aria-hidden="true">P</span>public</span>
       </header>
@@ -47,8 +48,8 @@ function Shell({ folder, children }: { folder?: string; children: React.ReactNod
   );
 }
 
-function State({ icon = '▶', title, text }: { icon?: string; title: string; text?: string }) {
-  return <main className="share-state"><div className="share-card" role="alert"><span className="share-card-icon" aria-hidden="true">{icon}</span><h1>{title}</h1>{text && <p>{text}</p>}</div></main>;
+function State({ title, text }: { title: string; text?: string }) {
+  return <main className="share-state"><div className="share-card" role="alert"><span className="share-card-icon"><Icon name="logo" size={24} /></span><h1>{title}</h1>{text && <p>{text}</p>}</div></main>;
 }
 
 const toRuns = (folder: PublicFolder): RunSummary[] => folder.runs.map(r => ({

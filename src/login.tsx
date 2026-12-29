@@ -283,7 +283,7 @@ function Login() {
       <main className="auth-main">
         <div className="auth-top">
           <div className="auth-brand">
-            <span className="auth-logo" aria-hidden="true">▶</span>
+            <span className="auth-logo"><Icon name="logo" size={20} /></span>
             <strong>{appName}</strong>
           </div>
         </div>

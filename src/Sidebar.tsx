@@ -149,7 +149,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
         <Icon name={drawerOpen ? 'close' : 'menu'} size={18} />
       </button>
       <button type="button" className="sb-logo" onClick={() => { close(); onShowAll?.(); }} aria-label="Ke semua rekaman">
-        <span className="sb-logo-mark">▶</span><span>{appName}</span>
+        <span className="sb-logo-mark"><Icon name="logo" size={20} /></span><span>{appName}</span>
       </button>
     </div>
     {drawerOpen && <div className="sidebar-backdrop" onClick={close} aria-hidden="true" />}
@@ -163,7 +163,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
     >
       <div className="sb-head">
         <button type="button" className="sb-logo" onClick={() => { close(); onShowAll?.(); }} aria-label="Ke semua rekaman" data-tip={appName}>
-          <span className="sb-logo-mark">▶</span><span className="sb-logo-label">{appName}</span>
+          <span className="sb-logo-mark"><Icon name="logo" size={20} /></span><span className="sb-logo-label">{appName}</span>
         </button>
         {onToggleCollapsed && (
           <button type="button" className="sb-menu-btn sb-toggle" onClick={() => { setTip(null); setMenu(null); onToggleCollapsed(); }} aria-label={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'} aria-expanded={!collapsed} data-tip={collapsed ? 'Perluas sidebar' : 'Ciutkan sidebar'}>

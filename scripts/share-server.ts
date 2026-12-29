@@ -126,10 +126,10 @@ http.createServer(async (req, res) => {
     res.end('Terlalu banyak permintaan');
     return;
   }
-  const asset = url.pathname.match(/^\/assets\/([A-Za-z0-9_.-]+)$/);
+  const asset = url.pathname.match(/^\/(assets\/[A-Za-z0-9_.-]+|icons\/[a-z0-9-]+\.svg|favicon\.(?:svg|ico))$/);
   if (asset) {
     try {
-      const file = path.join(dist, 'assets', asset[1]);
+      const file = path.join(dist, asset[1]);
       const info = await stat(file);
       if (!info.isFile()) throw Error();
       res.setHeader('Content-Type', assetTypes[path.extname(file)] || 'application/octet-stream');

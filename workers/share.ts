@@ -122,7 +122,7 @@ export default {
       });
     }
 
-    if (/^\/assets\/[A-Za-z0-9_.-]+$/.test(url.pathname)) {
+    if (/^\/(?:assets\/[A-Za-z0-9_.-]+|icons\/[a-z0-9-]+\.svg|favicon\.(?:svg|ico))$/.test(url.pathname)) {
       if (!env.ASSETS) return new Response('Not found', { status: 404, headers: SECURITY_HEADERS });
       const assetRes = await env.ASSETS.fetch(request);
       return withSecurityHeaders(assetRes);

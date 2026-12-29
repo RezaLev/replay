@@ -2,6 +2,12 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.10.0 (2026-12-29): Logo baru
+
+- **Replay punya logo baru:** huruf R yang lubangnya tombol putar. Logo ini tampil di sidebar, halaman masuk, halaman publik, dan ikon tab browser.
+- Ikon tab browser sekarang memakai ungu yang sama dengan aplikasinya.
+- Ikon tombol pemutar dan ikon tab browser sekarang muncul juga di server share terpisah, yang dulu tidak menyajikan file ikon.
+
 ## 1.9.1 (2026-12-29): Ringkasan rekaman tidak lagi bertabrakan
 
 - Titik hasil 10 tes terakhir di kartu **Tingkat keberhasilan** dulu melewati garis pembatas kolom, misalnya saat angkanya 100,0%. Sekarang titiknya selalu berada di dalam kolomnya, dan pindah ke bawah angka bila ruangnya sempit.

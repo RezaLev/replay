@@ -153,6 +153,9 @@ function createMockAssets(): Fetcher {
       if (url.pathname === '/assets/style.css') {
         return new Response('body{}', { status: 200, headers: { 'Content-Type': 'text/css; charset=utf-8' } });
       }
+      if (url.pathname === '/icons/logo.svg' || url.pathname === '/favicon.svg') {
+        return new Response('<svg/>', { status: 200, headers: { 'Content-Type': 'image/svg+xml' } });
+      }
       if (url.pathname === '/agent-setup.txt') {
         return new Response('URL=<REPLAY_URL>/mcp', { status: 200, headers: { 'Content-Type': 'text/plain' } });
       }
@@ -407,6 +410,10 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     assert.equal(shareHtml.status, 200);
     assert.equal(shareHtml.headers.get('x-frame-options'), 'DENY');
 
+    for (const file of ['icons/logo.svg', 'favicon.svg']) { // the logo, player icons and tab icon
+      const icon = await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/${file}`), env);
+      assert.deepEqual([icon.status, icon.headers.get('Content-Type')], [200, 'image/svg+xml'], file);
+    }
     const shareApi = await shareWorker.fetch(new Request(`https://replay-share.example.workers.dev/api/shared/${token}`), env);
     assert.equal(shareApi.status, 200);
     const shareData = (await shareApi.json()) as { events: { headers: { authorization: string }; url: string }[] };
