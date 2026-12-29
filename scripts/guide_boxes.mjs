@@ -252,7 +252,7 @@ async function loadChromium(root) {
 
 // ---------- main ----------
 const WEBP_QUALITIES = [0.75, 0.6, 0.45, 0.3];
-const MAX_IMAGE = 512 * 1024; // = GUIDE_MAX_IMAGE_BYTES in shared/guide.ts
+const MAX_IMAGE = 1024 * 1024; // = GUIDE_MAX_IMAGE_BYTES in shared/guide.ts
 
 /** True when a PNG is (nearly) one flat colour: an unpainted page is no picture for a guide step. */
 export async function isBlankPng(encoder, png) {

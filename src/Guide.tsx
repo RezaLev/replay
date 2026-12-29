@@ -77,7 +77,7 @@ const MCP_TOOLS: [string, string, ReactNode][] = [
   ['add_annotation', 'write', <>Catatan pada langkah; <code>target: "panduan"</code> mengisi deskripsi langkah Panduan.</>],
   ['manage_recording', 'write', <>rename, move, archive, unarchive, delete, atau <code>revoke-share</code> (butuh <code>share</code>).</>],
   ['manage_folder', 'write', <>create, rename, atau delete folder (opsional pindahkan rekaman dulu).</>],
-  ['request_upload', 'write', <>Langkah 1 unggah manual: token + URL PUT video &amp; gambar Panduan (berlaku 10 menit).</>],
+  ['request_upload', 'write', <>Langkah 1 unggah manual: token + URL PUT video &amp; gambar Panduan (berlaku 30 menit).</>],
   ['commit_recording', 'write', <>Langkah 2 unggah manual: simpan event, skema, dan langkah Panduan.</>],
   ['import_scenarios', 'write', <>Unggah katalog semua skenario ke folder (<code>replace</code> atau <code>merge</code>).</>],
 ];
@@ -562,7 +562,7 @@ curl -H "Authorization: Bearer rk_…" ${origin}/api/replay/projects
             <p>Periksa <code>REPLAY_URL</code> dan <code>REPLAY_API_KEY</code>. Key mungkin sudah dicabut atau tidak punya scope <code>write</code>. Import ke folder milik orang lain juga ditolak (403).</p>
           </Faq>
           <Faq q="Unggahan ditolak karena ukuran">
-            <p>Batas per rekaman: video ≤ 250 MB, gambar Panduan ≤ 512 KB per gambar dan 6 MB total (maks 300 langkah), maks 2.000 event. Server juga menolak unggahan baru saat penyimpanan hampir penuh (bawaan 9,5 GB); cek di <strong>Pengaturan → Penyimpanan</strong>.</p>
+            <p>Batas per rekaman: video dan gambar Panduan ≤ 500 MB gabungan, tiap gambar ≤ 1 MB (maks 300 langkah), maks 2.000 event. Server juga menolak unggahan baru saat penyimpanan hampir penuh (bawaan 9,5 GB); cek di <strong>Pengaturan → Penyimpanan</strong>.</p>
           </Faq>
           <Faq q="Bagaimana menjaga data tetap aman?">
             <p>Jalankan di staging dengan data dummy. Replay menyensor field rahasia di langkah, network, console, dan teks Panduan, tetapi video dan gambar Panduan merekam layar apa adanya. Jangan bagikan link publik untuk rekaman yang berisi data nyata.</p>

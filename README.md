@@ -16,7 +16,7 @@ Aplikasi web untuk memutar dan membagikan rekaman pengujian Playwright (video + 
 - **Player sinkron:** memutar video `.webm`/`.mp4` (mendukung HTTP `Range` 206), melompat langsung ke timestamp tiap langkah, inspeksi payload/respons network dan log console, serta catatan langkah (annotations).
 - **Auth & API key:** pendaftaran akun admin pertama di `/login.html`, sesi cookie `httpOnly` (PBKDF2 SHA-256), manajemen API key `rk_…` dengan scope granular (`read`, `write`, `share`), serta monitor kuota penyimpanan.
 - **MCP HTTP endpoint (`/mcp`):** JSON-RPC 2.0 langsung tanpa dependency eksternal (`list_projects`, `list_recordings`, `get_recording`, `get_failure_summary`, `get_storage_stats`, `get_share_link`, `add_annotation`, `manage_recording`, `manage_folder`, `request_upload`, `commit_recording`).
-- **Upload aman hemat bandwidth:** di Cloudflare, `request_upload` / `POST /api/replay/upload/init` menerbitkan **R2 Presigned PUT URL** sekali pakai (10 menit) sehingga file video — dan gambar Panduan lewat `guideImages` → `guideUploadUrls` — diunggah langsung ke R2 tanpa membebani CPU/limit body Worker.
+- **Upload aman hemat bandwidth:** di Cloudflare, `request_upload` / `POST /api/replay/upload/init` menerbitkan **R2 Presigned PUT URL** sekali pakai (30 menit) sehingga file video — dan gambar Panduan lewat `guideImages` → `guideUploadUrls` — diunggah langsung ke R2 tanpa membebani CPU/limit body Worker.
 - **Share publik terisolasi:** tautan `/s/<token>` memakai token 256-bit yang di-hash di DB, masa berlaku (`1d`/`7d`/`30d`/`never`), pencabutan instan, CSP ketat, dan penyaringan field sensitif (`password`, `authorization`, `token`, `cookie`, `secret`, `api_key`).
 
 ---

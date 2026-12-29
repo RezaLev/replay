@@ -118,7 +118,7 @@ def scenario(z):
     }
 
 GUIDE_MAX_STEPS = 300
-GUIDE_MAX_IMAGE = 512 * 1024
+GUIDE_MAX_IMAGE = 1024 * 1024
 # Screencast frames trail the page by ~40-60ms, and a click needs about as long to show its effect (spinners,
 # navigation), so only a tiny look-ahead is allowed for pointer actions; fast-fading menus/modals may still be partial.
 # Fill/press: right after a navigation the newest frames still show the loading page, so look a bit further ahead;

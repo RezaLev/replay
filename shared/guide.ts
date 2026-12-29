@@ -57,15 +57,17 @@ export interface GuideUpload extends GuideData {
 }
 
 export const GUIDE_MAX_STEPS = 300;
-export const GUIDE_MAX_IMAGE_BYTES = 512 * 1024;      // decoded, per image
-export const GUIDE_MAX_TOTAL_BYTES = 6 * 1024 * 1024; // decoded, all images
+export const GUIDE_MAX_IMAGE_BYTES = 1024 * 1024;       // decoded, per image
+/** One recording: its video and all its guide images together. */
+export const RECORDING_MAX_BYTES = 500 * 1024 * 1024;
+export const mb = (bytes: number): string => `${bytes / 1024 / 1024} MB`;
 export const GUIDE_IMAGE_RE = /^\d{3}\.(?:jpg|webp)$/;
 
 /** Content-Type for a guide image file name (already validated by GUIDE_IMAGE_RE). */
 export const guideImageType = (name: string): string => (name.endsWith('.webp') ? 'image/webp' : 'image/jpeg');
 
 /** At most this many guide images can be requested as presigned PUT URLs in one upload session. */
-export const GUIDE_MAX_UPLOAD_IMAGES = 200;
+export const GUIDE_MAX_UPLOAD_IMAGES = GUIDE_MAX_STEPS;
 
 /**
  * Validates the `guideImages` list of an upload init (file names to receive presigned PUT URLs).
@@ -155,8 +157,8 @@ export function cleanGuide(input: unknown): GuideData | null {
   return steps.length ? { v: 1, steps } : null;
 }
 
-/** Decode the `images` map of an upload, enforcing name and size limits. */
-export function decodeGuideImages(input: unknown, referenced: GuideData): Map<string, Uint8Array> {
+/** Decode the `images` map of an upload, enforcing name and size limits; `budget` = what the video left of RECORDING_MAX_BYTES. */
+export function decodeGuideImages(input: unknown, referenced: GuideData, budget = RECORDING_MAX_BYTES): Map<string, Uint8Array> {
   const out = new Map<string, Uint8Array>();
   if (!input || typeof input !== 'object') return out;
   const wanted = new Set(referenced.steps.map(s => s.image).filter((x): x is string => !!x));
@@ -174,7 +176,7 @@ export function decodeGuideImages(input: unknown, referenced: GuideData): Map<st
     if (!imageMagicOk(name, bytes)) continue; // must match the extension's magic bytes
     if (bytes.length > GUIDE_MAX_IMAGE_BYTES) continue;
     total += bytes.length;
-    if (total > GUIDE_MAX_TOTAL_BYTES) break;
+    if (total > budget) break;
     out.set(name, bytes);
   }
   return out;

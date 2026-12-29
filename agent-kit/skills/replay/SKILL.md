@@ -106,7 +106,7 @@ Script butuh API key, MCP tidak memberikannya. Pilihan, urut dari yang terbaik:
 
 ## 2. Unggah manual lewat MCP (tanpa trace / tanpa script)
 
-Urutannya: `request_upload` → `PUT` video + tiap gambar Panduan → `commit_recording` → verifikasi (bagian 3). Token berlaku 10 menit.
+Urutannya: `request_upload` → `PUT` video + tiap gambar Panduan → `commit_recording` → verifikasi (bagian 3). Token berlaku 30 menit.
 
 ### 2a. `request_upload` (scope `write`) — isi semua field ini
 | Field | Isi | Akibat bila kosong |
@@ -123,14 +123,14 @@ Urutannya: `request_upload` → `PUT` video + tiap gambar Panduan → `commit_re
 | `videoBytes` | Ukuran file video persis dalam byte (mis. hasil `stat`/`wc -c`) | ukuran baru dicek saat commit |
 | `guideImageBytes` | Ukuran persis tiap gambar, mis. `{"001.webp": 18234}`; kuncinya harus ada di `guideImages` | ukuran baru dicek saat commit |
 
-Kalau `videoBytes`/`guideImageBytes` diisi, batasnya dicek di awal (video ≤ 250 MB; gambar ≤ 512 KB, total 6 MB → 413 bila lewat) dan ukuran itu **dikunci** di URL PUT.
+Kalau `videoBytes`/`guideImageBytes` diisi, batasnya dicek di awal (gambar ≤ 1 MB; video + semua gambar ≤ 500 MB → 413 bila lewat) dan ukuran itu **dikunci** di URL PUT.
 
 Hasil: `{ uploadToken, uploadUrl, contentType, videoBytes?, guideUploads: { "001.webp": { url, contentType, bytes? }, ... }, guideUploadUrls: { "001.webp": "<url>" }, projectId, runId, expiresAt }` (`guideUploadUrls` = URL yang sama, untuk klien lama).
 
 ### 2b. PUT file
 - URL presigned menandatangani `Content-Type`: kirim header `Content-Type` **persis** sama dengan `contentType` yang dikembalikan (tanpa `; charset` atau parameter lain). Bila ukuran dikirim saat `request_upload`, body juga harus berukuran **persis** sama. Tipe atau ukuran lain → `403` dari storage.
-- Video (`<= 250 MB`, WebM/MP4 asli): `PUT uploadUrl` dengan `Content-Type: <contentType>` (`video/webm` atau `video/mp4`). Saat commit, video yang kosong, lebih dari 250 MB, atau bukan WebM/MP4 dihapus dan commit gagal (token masih bisa dipakai untuk PUT ulang selama belum kedaluwarsa).
-- Tiap gambar: `PUT guideUploads[nama].url` dengan `Content-Type: guideUploads[nama].contentType` (`image/webp` atau `image/jpeg`). Maks **512 KB per gambar, 6 MB total**; isi harus WebP/JPEG asli sesuai ekstensi. Hanya nama yang diminta di `guideImages` sesi ini yang diterima; gambar lama dari unggahan sebelumnya tidak pernah dipakai ulang.
+- Video (WebM/MP4 asli; bersama semua gambar `<= 500 MB`): `PUT uploadUrl` dengan `Content-Type: <contentType>` (`video/webm` atau `video/mp4`). Saat commit, video yang kosong, lebih dari 500 MB, atau bukan WebM/MP4 dihapus dan commit gagal (token masih bisa dipakai untuk PUT ulang selama belum kedaluwarsa).
+- Tiap gambar: `PUT guideUploads[nama].url` dengan `Content-Type: guideUploads[nama].contentType` (`image/webp` atau `image/jpeg`). Maks **1 MB per gambar, 300 gambar, dan 500 MB bersama video**; isi harus WebP/JPEG asli sesuai ekstensi. Hanya nama yang diminta di `guideImages` sesi ini yang diterima; gambar lama dari unggahan sebelumnya tidak pernah dipakai ulang.
 - **Jangan** kirim header `Authorization` ke URL presigned ini. Contoh: `curl -fsS -X PUT -H "Content-Type: image/webp" --data-binary @guide/001.webp "<url>"` (curl mengirim `Content-Length` sesuai file).
 - File yang di-PUT tetapi tidak di-commit sebelum token kedaluwarsa akan dihapus otomatis.
 
@@ -177,7 +177,7 @@ Setiap elemen dalam `events` wajib punya timestamp ISO pada field `waktu` (atau 
   `{ "type": "console", "level": "error", "message": "Uncaught TypeError: ...", "waktu": "2026-12-17T07:00:02.500Z" }`
 
 ### Batas ukuran & keamanan
-- Maksimal **2.000 event** (sisanya dipotong), body JSON commit `< 8 MB` (lewat MCP; REST `upload/commit` 12 MB), video `<= 250 MB`, gambar Panduan 512 KB/gambar & 6 MB total (maks 300 langkah).
+- Maksimal **2.000 event** (sisanya dipotong), body JSON commit `< 8 MB` (lewat MCP; REST `upload/commit` 12 MB), video + gambar Panduan `<= 500 MB` per rekaman, 1 MB/gambar (maks 300 langkah).
 - **Jangan pernah** memasukkan HTML penuh, gambar base64, password, token, authorization header, secret, atau cookie ke `events` ataupun ke dalam video. Gambar Panduan hanya lewat `guideUploadUrls`.
 - Sebelum upload massal, cek **`get_storage_stats`** agar pemakaian R2 tetap aman di bawah batas gratis (10 GB; server otomatis menolak upload di 9.5 GB).
 

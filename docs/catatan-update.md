@@ -1,5 +1,12 @@
 # Catatan update
 
+## 29 Desember 2026: batas unggah dinaikkan (kit `c79d6fef1415`)
+
+- **Satu rekaman boleh sampai 500 MB**, yaitu video dan gambar Panduan digabung (dulu video 250 MB dan semua gambar 6 MB). Tiap gambar boleh sampai 1 MB (dulu 512 KB), dan satu rekaman boleh punya 300 gambar (dulu 200).
+- Gambar Panduan diunggah 6 sekaligus, dan sesi unggah berlaku 30 menit (dulu 10 menit).
+- Gambar Panduan sekarang ikut dihitung dalam batas penyimpanan 9,5 GB. Rekaman lama masih tercatat ukuran videonya saja.
+- Perlu kit terbaru: kit lama masih berhenti di 6 MB. Tidak ada migrasi database.
+
 ## 28 Desember 2026: judul langkah dari regex terbaca wajar (kit `2685b5d579ec`)
 
 - Nama elemen yang ditulis sebagai regex di tes tidak lagi tampil sebagai potongan pola: `/RBIA( \d+)?/` dulu menjadi "RBIA( d+)?", sekarang **RBIA**. Bagian yang berubah-ubah tampil sebagai "…", misalnya "Halaman … dari …".

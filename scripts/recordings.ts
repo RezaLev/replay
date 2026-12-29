@@ -11,7 +11,8 @@ import { KIT_VERSION } from '../shared/kitVersion.ts';
 import {
   GUIDE_IMAGE_RE,
   GUIDE_MAX_IMAGE_BYTES,
-  GUIDE_MAX_TOTAL_BYTES,
+  RECORDING_MAX_BYTES,
+  mb,
   cleanGuide,
   decodeGuideImages,
   guideImageType,
@@ -557,8 +558,8 @@ interface PendingUpload {
 }
 
 const pendingUploads = new Map<string, PendingUpload>();
-const UPLOAD_TTL_MS = 10 * 60 * 1000;
-const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+const UPLOAD_TTL_MS = 30 * 60 * 1000;
+const TOO_BIG = `Ukuran video dan gambar panduan melebihi batas ${mb(RECORDING_MAX_BYTES)} per rekaman.`;
 
 function pruneUploads(): void {
   const now = Date.now();
@@ -692,7 +693,7 @@ export async function writeUploadedVideo(uploadToken: string, req: IncomingMessa
   const entry = getPendingUpload(uploadToken);
   if (!entry.videoExt) throw httpError(400, 'Sesi upload ini tidak menerima file video.');
   const contentLength = Number(req.headers['content-length'] || 0);
-  if (contentLength > MAX_VIDEO_BYTES) throw httpError(413, 'Ukuran video melebihi batas 250 MB.');
+  if (contentLength > RECORDING_MAX_BYTES) throw httpError(413, TOO_BIG);
 
   const dir = path.join(root, entry.projectId, entry.runId);
   await mkdir(dir, { recursive: true });
@@ -712,7 +713,7 @@ export async function writeUploadedVideo(uploadToken: string, req: IncomingMessa
       };
       req.on('data', (chunk: Buffer) => {
         bytes += chunk.length;
-        if (bytes > MAX_VIDEO_BYTES) fail(httpError(413, 'Ukuran video melebihi batas 250 MB.'));
+        if (bytes > RECORDING_MAX_BYTES) fail(httpError(413, TOO_BIG));
       });
       req.on('error', (err) => fail(err));
       ws.on('error', (err) => fail(err));
@@ -740,7 +741,7 @@ export async function writeUploadedGuideImage(uploadToken: string, name: string,
   if (!GUIDE_IMAGE_RE.test(name) || !entry.guideNames.has(name)) {
     throw httpError(400, 'Nama gambar panduan tidak diminta lewat guideImages saat upload/init.');
   }
-  const tooBig = `Ukuran gambar panduan melebihi batas ${GUIDE_MAX_IMAGE_BYTES / 1024} KB.`;
+  const tooBig = `Ukuran gambar panduan melebihi batas ${mb(GUIDE_MAX_IMAGE_BYTES)}.`;
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req as AsyncIterable<Buffer>) {
@@ -754,15 +755,15 @@ export async function writeUploadedGuideImage(uploadToken: string, name: string,
   return { ok: true, bytes: bytes.length };
 }
 
-async function writeGuide(dir: string, input: unknown, staged: Map<string, Uint8Array>) {
+async function writeGuide(dir: string, input: unknown, staged: Map<string, Uint8Array>, budget: number) {
   const guide = cleanGuide(input);
   if (!guide) return null;
-  const images = decodeGuideImages((input as GuideUpload).images, guide);
+  const images = decodeGuideImages((input as GuideUpload).images, guide, budget);
   let total = 0;
   for (const bytes of images.values()) total += bytes.length;
   for (const step of guide.steps) {
     const bytes = step.image && !images.has(step.image) ? staged.get(step.image) : undefined;
-    if (bytes && total + bytes.length <= GUIDE_MAX_TOTAL_BYTES) {
+    if (bytes && total + bytes.length <= budget) {
       images.set(step.image!, bytes);
       total += bytes.length;
     }
@@ -792,10 +793,11 @@ export async function commitUpload(input: {
 }) {
   const entry = getPendingUpload(String(input.uploadToken || ''));
   const dir = path.join(root, entry.projectId, entry.runId);
+  let videoBytes = 0;
   if (entry.videoExt) {
     const videoFile = path.join(dir, `video.${entry.videoExt}`);
     try {
-      await access(videoFile);
+      videoBytes = (await stat(videoFile)).size;
     } catch {
       throw httpError(400, 'File video belum diunggah ke uploadUrl.');
     }
@@ -840,7 +842,7 @@ export async function commitUpload(input: {
   await writeRun(dir, record);
   const skema = cleanSkema(input.skema);
   if (skema) await writeJsonAtomic(path.join(dir, 'skema.json'), { v: 1, ...skema });
-  const savedGuide = input.guide !== undefined ? await writeGuide(dir, input.guide, entry.guideImages) : null;
+  const savedGuide = input.guide !== undefined ? await writeGuide(dir, input.guide, entry.guideImages, RECORDING_MAX_BYTES - videoBytes) : null;
   pendingUploads.delete(entry.tokenHash);
   invalidateLibrary();
   return {

@@ -183,7 +183,7 @@ Cloudflare tidak memiliki *hard-stop billing* otomatis dari sisi dashboard, sehi
 | **Cloudflare Workers** | 100 rb request/hari (Free plan) | Video dikirim langsung ke R2 via Presigned PUT URL (tidak membebani Worker) |
 
 ### 1. Gunakan Hard Cap Aplikasi Built-in (`9.5 GB`)
-Di [workers/lib/storage.ts](../workers/lib/storage.ts), `initUpload` otomatis memeriksa total ukuran video di D1. Jika sudah mencapai **`9.5 GB`** (atau nilai custom pada var `R2_MAX_BYTES`), server menolak upload baru dengan `HTTP 507`. Tiap video juga dibatasi maksimal **`250 MB`**. Batas ini juga berlaku untuk PUT presigned: bila klien mengirim `videoBytes`, ukurannya dicek saat init dan dikunci di URL (`Content-Length` ikut ditandatangani). Tanpa `videoBytes`, ukurannya dicek ulang saat commit. Objek dari sesi yang tidak pernah di-commit dihapus oleh cron (lihat Langkah 5).
+Di [workers/lib/storage.ts](../workers/lib/storage.ts), `initUpload` otomatis memeriksa total ukuran video dan gambar Panduan di D1. Jika sudah mencapai **`9.5 GB`** (atau nilai custom pada var `R2_MAX_BYTES`), server menolak upload baru dengan `HTTP 507`. Tiap rekaman juga dibatasi maksimal **`500 MB`** (video + gambar Panduan) dan 1 MB per gambar. Batas ini juga berlaku untuk PUT presigned: bila klien mengirim `videoBytes`, ukurannya dicek saat init dan dikunci di URL (`Content-Length` ikut ditandatangani). Tanpa `videoBytes`, ukurannya dicek ulang saat commit. Objek dari sesi yang tidak pernah di-commit dihapus oleh cron (lihat Langkah 5).
 
 ### 2. Pasang Budget Alert `$0.01`
 Di **Cloudflare Dashboard → R2 Object Storage → Overview**, klik **Add Budget Alert**, isi threshold **`0.01` USD** dengan email Anda. Anda akan langsung menerima email peringatan sebelum tagihan membesar.

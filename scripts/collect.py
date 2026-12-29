@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Copy sanitized Playwright report data into the local Replay library."""
 import base64, hashlib, json, os, re, shutil, sys, urllib.error, urllib.request, uuid, zipfile
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from trace_capture import capture, warn_unreadable, _redact as redact_values
@@ -55,7 +56,7 @@ def read_trace(attempt, evidence, project=None):
                 warn_unreadable(f'trace {p.parent.name}/{p.name} gagal dibaca; langkah, log, dan panduannya tidak ikut', err)
     return None
 
-GUIDE_UPLOAD_MAX = 6 * 1024 * 1024
+GUIDE_INLINE_MAX = 6 * 1024 * 1024  # base64 images in the commit body (body limit 12 MB)
 
 def guide_payload(guide, images):
     """Guide + base64 images for the commit body; images beyond the size budget are dropped (image -> null)."""
@@ -65,39 +66,40 @@ def guide_payload(guide, images):
     for s in out['steps']:
         data = (images or {}).get(s.get('image'))
         if data is None: s['image'] = None; continue
-        if total + len(data) > GUIDE_UPLOAD_MAX: s['image'] = None; continue
+        if total + len(data) > GUIDE_INLINE_MAX: s['image'] = None; continue
         total += len(data); out['images'][s['image']] = base64.b64encode(data).decode()
     return out
 
-GUIDE_IMAGE_MAX = 512 * 1024  # server limit per image (shared/guide.ts GUIDE_MAX_IMAGE_BYTES)
+GUIDE_IMAGE_MAX = 1024 * 1024  # server limits, see shared/guide.ts: per image,
+RECORDING_MAX = 500 * 1024 * 1024  # video + images of one recording,
+GUIDE_IMAGES_MAX = 300  # images of one recording
 
-def guide_upload_names(guide, images):
+def guide_upload_names(guide, images, video_bytes=0):
     """Image names to request presigned guideUploadUrls for: referenced by a step, present, within limits."""
     if not guide: return []
-    names, total = [], 0
+    names, total = [], video_bytes
     for s in guide.get('steps', []):
         name = s.get('image'); data = (images or {}).get(name)
-        if data is None or name in names or len(data) > GUIDE_IMAGE_MAX or total + len(data) > GUIDE_UPLOAD_MAX: continue
+        if data is None or name in names or len(data) > GUIDE_IMAGE_MAX or total + len(data) > RECORDING_MAX: continue
         total += len(data); names.append(name)
-    return names[:200]
+    return names[:GUIDE_IMAGES_MAX]
 
 def put_guide_images(urls, images, names, uploads=None):
     """PUT each image to its guideUploadUrls entry; returns the names that were stored.
     `uploads` (newer servers: guideUploads {name: {url, contentType}}) wins: its URL is signed with that exact
     Content-Type (and the size sent in guideImageBytes), so send exactly that header and the whole file."""
-    done = set()
-    for name in names:
+    def put(name):
         entry = (uploads or {}).get(name) if isinstance(uploads, dict) else None
         entry = entry if isinstance(entry, dict) else {}
         url = entry.get('url') or (urls or {}).get(name)
-        if not url: continue
+        if not url: return None
         ctype = entry.get('contentType') or ('image/webp' if name.endswith('.webp') else 'image/jpeg')
         req = urllib.request.Request(url, data=images[name], headers={'Content-Type': ctype, 'User-Agent': USER_AGENT}, method='PUT')
         try:
-            with urllib.request.urlopen(req, timeout=60) as _: done.add(name)
+            with urllib.request.urlopen(req, timeout=60) as _: return name
         except (OSError, urllib.error.URLError) as err:
             print(f'Replay: gambar panduan {name} gagal diunggah ({err}).', file=sys.stderr)
-    return done
+    with ThreadPoolExecutor(6) as pool: return set(pool.map(put, names)) - {None}
 
 def write_guide(folder, guide, images):
     """Write guide.json + guide/NNN.(jpg|webp), removing stale files from a previous collect."""
@@ -157,7 +159,7 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
     headers = {'Authorization': f'Bearer {api_key}', 'Content-Type': 'application/json', 'User-Agent': USER_AGENT}
     ext = video_path.suffix.lstrip('.').lower() if video_path else None
     guide, images = meta.get('guide'), meta.get('guideImages') or {}
-    names = guide_upload_names(guide, images)
+    names = guide_upload_names(guide, images, video_path.stat().st_size if video_path else 0)
     init_body = json.dumps({
         'projectName': project_meta['name'], 'projectPath': project_meta['path'],
         'runId': meta['id'], 'title': meta['title'], 'reportTitle': meta.get('reportTitle'),
@@ -170,14 +172,14 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
         **({'guideImages': names, 'guideImageBytes': {n: len(images[n]) for n in names}} if names else {}),
     }).encode()
     req = urllib.request.Request(f'{base}/api/replay/upload/init', data=init_body, headers=headers, method='POST')
-    with urllib.request.urlopen(req, timeout=30) as resp:
+    with urllib.request.urlopen(req, timeout=60) as resp:
         init_res = json.loads(resp.read().decode())
     try: warn_old_kit(init_res.get('kitVersion'), base)
     except Exception: pass  # the notice is a courtesy; it must never break an upload
     if video_path and init_res.get('uploadUrl'):
         put_headers = {'Content-Type': init_res.get('contentType') or ('video/mp4' if ext == 'mp4' else 'video/webm'), 'User-Agent': USER_AGENT}
         put_req = urllib.request.Request(init_res['uploadUrl'], data=video_path.read_bytes(), headers=put_headers, method='PUT')
-        with urllib.request.urlopen(put_req, timeout=120) as _:
+        with urllib.request.urlopen(put_req, timeout=600) as _:
             pass
     if not guide:
         guide_body = None
@@ -196,7 +198,7 @@ def upload_remote(base_url, api_key, project_meta, meta, video_path):
         'guide': guide_body,
     }).encode()
     c_req = urllib.request.Request(f'{base}/api/replay/upload/commit', data=commit_body, headers=headers, method='POST')
-    with urllib.request.urlopen(c_req, timeout=30) as c_resp:
+    with urllib.request.urlopen(c_req, timeout=180) as c_resp:
         result = json.loads(c_resp.read().decode())
     if guide and isinstance(result, dict) and result.get('guideMissingImages'):
         print(f'Replay: {len(result["guideMissingImages"])} gambar panduan tidak tersimpan: {", ".join(result["guideMissingImages"])}', file=sys.stderr)

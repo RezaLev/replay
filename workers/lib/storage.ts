@@ -5,7 +5,8 @@ import type { CatalogEntry, ReportData, SkemaInput } from '../../shared/report/t
 import { cleanCatalog, cleanCatalogMode } from '../../shared/report/catalog.ts';
 import {
   GUIDE_MAX_IMAGE_BYTES,
-  GUIDE_MAX_TOTAL_BYTES,
+  RECORDING_MAX_BYTES,
+  mb,
   cleanGuide,
   decodeGuideImages,
   guideImageType,
@@ -61,8 +62,7 @@ const ID_RE = /^[a-f0-9]{16}$/;
 const RUN_RE = /^[a-f0-9]{20}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 const PERIODS: Record<string, number | null> = { '1d': 86400000, '7d': 604800000, '30d': 2592000000, never: null };
-const UPLOAD_TTL_MS = 10 * 60 * 1000;
-export const MAX_VIDEO_BYTES = 250 * 1024 * 1024;
+const UPLOAD_TTL_MS = 30 * 60 * 1000; // a full RECORDING_MAX_BYTES at about 2.5 Mbit/s and up
 /** Expired pending uploads are swept only after this extra grace, so a commit that started in time isn't raced. */
 export const PENDING_SWEEP_GRACE_MS = 5 * 60 * 1000;
 /** Rows handled per sweep (cron, Node interval, or opportunistically at upload init) — keeps each run cheap. */
@@ -105,12 +105,14 @@ export interface GuideSaveResult {
   guideSteps: number;
   guideImages: number;
   guideMissingImages: string[];
+  /** Total size of the stored images. */
+  bytes: number;
 }
 
 /**
  * Writes guide.json and its images. Images come from the inline base64 `images` map or, for names not in
  * it, from objects the client already PUT to the presigned guideUploadUrls (verified here: present, within
- * GUIDE_MAX_IMAGE_BYTES / GUIDE_MAX_TOTAL_BYTES, magic bytes match the extension) — but only for names
+ * GUIDE_MAX_IMAGE_BYTES and `budget`, magic bytes match the extension) — but only for names
  * requested in this session's guideImages. Tolerant: a step whose
  * image is missing or invalid keeps its text with `image: null`; invalid uploaded objects are deleted.
  */
@@ -120,11 +122,12 @@ async function writeGuide(
   runId: string,
   input: unknown,
   requested: ReadonlySet<string>,
+  budget: number,
 ): Promise<GuideSaveResult | null> {
   const guide = cleanGuide(input);
   if (!guide) return null;
   const previous = await guideObjectKeys(bucket, projectId, runId);
-  const images = decodeGuideImages((input as GuideUpload).images, guide);
+  const images = decodeGuideImages((input as GuideUpload).images, guide, budget);
   let total = 0;
   for (const bytes of images.values()) total += bytes.length;
   const keep = new Set<string>([guideJsonKey(projectId, runId)]);
@@ -133,22 +136,31 @@ async function writeGuide(
   // Only names requested via guideImages in THIS upload session count; anything else in the bucket (e.g. an
   // image left by an earlier upload of the same runId) is ignored. Requested names were cleared at init.
   const wanted = [...new Set(guide.steps.map((s) => s.image).filter((x): x is string => !!x && !images.has(x) && requested.has(x)))];
-  for (const name of wanted) {
+  /** Size of an uploaded image; null when it never arrived, 0 when it is not acceptable. */
+  const check = async (name: string): Promise<number | null> => {
     const key = guideKey(projectId, runId, name);
     const head = await bucket.head(key);
-    if (!head) continue;
-    let ok = head.size > 0 && head.size <= GUIDE_MAX_IMAGE_BYTES && total + head.size <= GUIDE_MAX_TOTAL_BYTES;
-    if (ok) {
-      const start = await bucket.get(key, { range: { offset: 0, length: 12 } });
-      ok = !!start && imageMagicOk(name, new Uint8Array(await start.arrayBuffer()));
+    if (!head) return null;
+    if (head.size <= 0 || head.size > GUIDE_MAX_IMAGE_BYTES) return 0;
+    const start = await bucket.get(key, { range: { offset: 0, length: 12 } });
+    return start && imageMagicOk(name, new Uint8Array(await start.arrayBuffer())) ? head.size : 0;
+  };
+  // A Worker holds 6 connections open at a time.
+  for (let i = 0; i < wanted.length; i += 6) {
+    const group = wanted.slice(i, i + 6);
+    const sizes = await Promise.all(group.map(check));
+    for (const [j, name] of group.entries()) {
+      const size = sizes[j];
+      if (size === null) continue;
+      const key = guideKey(projectId, runId, name);
+      if (!size || total + size > budget) {
+        rejected.push(key);
+        continue;
+      }
+      total += size;
+      presigned.add(name);
+      keep.add(key);
     }
-    if (!ok) {
-      rejected.push(key);
-      continue;
-    }
-    total += head.size;
-    presigned.add(name);
-    keep.add(key);
   }
   const missing: string[] = [];
   for (const step of guide.steps) {
@@ -167,7 +179,7 @@ async function writeGuide(
   });
   const stale = [...new Set([...previous, ...rejected])].filter((k) => !keep.has(k));
   if (stale.length) await bucket.delete(stale);
-  return { guideSteps: guide.steps.length, guideImages: images.size + presigned.size, guideMissingImages: missing };
+  return { guideSteps: guide.steps.length, guideImages: images.size + presigned.size, guideMissingImages: missing, bytes: total };
 }
 
 interface ProjectRow {
@@ -1124,7 +1136,7 @@ export interface InitUploadInput {
   videoExt?: string;
   /** Optional: Panduan image file names (NNN.webp / NNN.jpg, ≤ GUIDE_MAX_UPLOAD_IMAGES) to get presigned PUT URLs for. */
   guideImages?: unknown;
-  /** Optional: exact video size in bytes. Checked against MAX_VIDEO_BYTES now and signed into the PUT URL. */
+  /** Optional: exact video size in bytes. Checked against RECORDING_MAX_BYTES (with the images) now and signed into the PUT URL. */
   videoBytes?: unknown;
   /** Optional: exact size per guideImages name ({"001.webp": 12345}). Checked now and signed into each PUT URL. */
   guideImageBytes?: unknown;
@@ -1142,24 +1154,19 @@ function optionalByteCount(value: unknown, field: string): number | undefined {
   return value;
 }
 
-/** Validates guideImageBytes against the requested names and the Panduan limits (per image and total). */
+/** Validates guideImageBytes against the requested names and the limit per image. */
 function parseGuideImageBytes(input: unknown, names: readonly string[]): Map<string, number> {
   const out = new Map<string, number>();
   if (input === undefined || input === null) return out;
   if (typeof input !== 'object' || Array.isArray(input)) {
     throw httpError(400, 'guideImageBytes harus berupa objek {nama: ukuran byte}.');
   }
-  let total = 0;
   for (const [name, raw] of Object.entries(input as Record<string, unknown>)) {
     if (!names.includes(name)) throw httpError(400, `guideImageBytes: ${name.slice(0, 40)} tidak ada di guideImages.`);
     const bytes = optionalByteCount(raw, `guideImageBytes.${name}`);
     if (bytes === undefined) continue;
-    if (bytes > GUIDE_MAX_IMAGE_BYTES) throw httpError(413, `Gambar panduan ${name} melebihi batas ${GUIDE_MAX_IMAGE_BYTES / 1024} KB.`);
-    total += bytes;
+    if (bytes > GUIDE_MAX_IMAGE_BYTES) throw httpError(413, `Gambar panduan ${name} melebihi batas ${mb(GUIDE_MAX_IMAGE_BYTES)}.`);
     out.set(name, bytes);
-  }
-  if (total > GUIDE_MAX_TOTAL_BYTES) {
-    throw httpError(413, `Total gambar panduan melebihi batas ${GUIDE_MAX_TOTAL_BYTES / 1024 / 1024} MB.`);
   }
   return out;
 }
@@ -1233,6 +1240,8 @@ async function folderIdForPath(db: D1Database, actor: AccessActor, cleanPath: st
   return (await sha256Hex(seed)).slice(0, 16);
 }
 
+const TOO_BIG = `Ukuran video dan gambar panduan melebihi batas ${mb(RECORDING_MAX_BYTES)} per rekaman.`;
+
 export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: AccessActor) {
   const { DB: db } = env;
   const now = Date.now();
@@ -1245,10 +1254,13 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
   const usage = await db.prepare('SELECT COALESCE(SUM(video_bytes), 0) AS total_bytes FROM runs').first<{ total_bytes: number }>();
   const hasVideoInput = input.hasVideo !== false;
   const declaredVideoBytes = hasVideoInput ? optionalByteCount(input.videoBytes, 'videoBytes') : undefined;
-  if (declaredVideoBytes !== undefined && declaredVideoBytes > MAX_VIDEO_BYTES) {
-    throw httpError(413, `Ukuran video melebihi batas ${MAX_VIDEO_BYTES / 1024 / 1024} MB.`);
-  }
-  if (Number(usage?.total_bytes || 0) + (declaredVideoBytes || 0) >= uploadCapBytes) {
+  const guideImages = parseGuideImageNames(input.guideImages);
+  if (!Array.isArray(guideImages)) throw httpError(400, guideImages.error);
+  const guideImageBytes = parseGuideImageBytes(input.guideImageBytes, guideImages);
+  let declaredBytes = declaredVideoBytes || 0;
+  for (const bytes of guideImageBytes.values()) declaredBytes += bytes;
+  if (declaredBytes > RECORDING_MAX_BYTES) throw httpError(413, TOO_BIG);
+  if (Number(usage?.total_bytes || 0) + declaredBytes >= uploadCapBytes) {
     throw httpError(507, 'Batas aman paket gratis R2 tercapai. Hapus rekaman lama sebelum mengunggah lagi.');
   }
 
@@ -1287,9 +1299,6 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
   const reportTitle = typeof input.reportTitle === 'string' ? input.reportTitle.trim().slice(0, 200) || null : null;
   const batch = parseBatch(input.batchId, input.batchLabel);
   if (!batch) throw httpError(400, INVALID_BATCH_MESSAGE);
-  const guideImages = parseGuideImageNames(input.guideImages);
-  if (!Array.isArray(guideImages)) throw httpError(400, guideImages.error);
-  const guideImageBytes = parseGuideImageBytes(input.guideImageBytes, guideImages);
 
   const uploadToken = randomToken(32);
   const tokenHash = await sha256Hex(uploadToken);
@@ -1380,12 +1389,12 @@ export async function writeUploadedVideoToR2(env: WorkerEnv, uploadToken: string
   const row = await getPendingUpload(env.DB, uploadToken);
   if (!row.video_ext || !row.video_key) throw httpError(400, 'Sesi upload ini tidak menerima file video.');
   const contentLength = Number(request.headers.get('content-length') || 0);
-  if (contentLength > MAX_VIDEO_BYTES) throw httpError(413, 'Ukuran video melebihi batas 250 MB.');
+  if (contentLength > RECORDING_MAX_BYTES) throw httpError(413, TOO_BIG);
   if (!request.body) throw httpError(400, 'File video kosong.');
 
   const bodyBuf = await request.arrayBuffer();
   if (bodyBuf.byteLength === 0) throw httpError(400, 'File video kosong.');
-  if (bodyBuf.byteLength > MAX_VIDEO_BYTES) throw httpError(413, 'Ukuran video melebihi batas 250 MB.');
+  if (bodyBuf.byteLength > RECORDING_MAX_BYTES) throw httpError(413, TOO_BIG);
 
   const contentType = row.video_ext === 'mp4' ? 'video/mp4' : 'video/webm';
   await env.BUCKET.put(row.video_key, bodyBuf, { httpMetadata: { contentType } });
@@ -1408,7 +1417,7 @@ export async function writeUploadedGuideImageToR2(
   if (!GUIDE_IMAGE_RE.test(name) || !pendingGuideImages(row).has(name)) {
     throw httpError(400, 'Nama gambar panduan tidak diminta lewat guideImages saat upload/init.');
   }
-  const tooBig = `Ukuran gambar panduan melebihi batas ${GUIDE_MAX_IMAGE_BYTES / 1024} KB.`;
+  const tooBig = `Ukuran gambar panduan melebihi batas ${mb(GUIDE_MAX_IMAGE_BYTES)}.`;
   if (Number(request.headers.get('content-length') || 0) > GUIDE_MAX_IMAGE_BYTES) throw httpError(413, tooBig);
   if (!request.body) throw httpError(400, 'File gambar kosong.');
   const reader = request.body.getReader();
@@ -1462,7 +1471,7 @@ export async function commitUpload(
     // object is deleted and the commit fails (the token stays valid until it expires, so the client can re-PUT).
     let problem: [number, string] | null = null;
     if (head.size <= 0) problem = [400, 'File video kosong.'];
-    else if (head.size > MAX_VIDEO_BYTES) problem = [413, `Ukuran video melebihi batas ${MAX_VIDEO_BYTES / 1024 / 1024} MB.`];
+    else if (head.size > RECORDING_MAX_BYTES) problem = [413, TOO_BIG];
     else {
       const start = await bucket.get(row.video_key, { range: { offset: 0, length: 12 } });
       const ext = row.video_ext || row.video_key.split('.').pop() || '';
@@ -1518,7 +1527,7 @@ export async function commitUpload(
   await bucket.put(runJsonKey(row.project_id, row.run_id), JSON.stringify(record, null, 2), {
     httpMetadata: { contentType: 'application/json; charset=utf-8' },
   });
-  const savedGuide = input.guide !== undefined ? await writeGuide(bucket, row.project_id, row.run_id, input.guide, pendingGuideImages(row)) : null;
+  const savedGuide = input.guide !== undefined ? await writeGuide(bucket, row.project_id, row.run_id, input.guide, pendingGuideImages(row), RECORDING_MAX_BYTES - videoBytes) : null;
 
   const skema = cleanSkema(input.skema);
   const nowIso = new Date().toISOString();
@@ -1564,7 +1573,7 @@ export async function commitUpload(
         typeof input.videoStart === 'string' ? input.videoStart : null,
         row.video_key,
         row.video_ext,
-        videoBytes,
+        videoBytes + (savedGuide?.bytes ?? 0), // what the recording takes of R2_MAX_BYTES
         events.length,
         noteCount,
         annotations ? JSON.stringify(annotations) : null,

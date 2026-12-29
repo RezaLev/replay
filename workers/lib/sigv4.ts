@@ -23,11 +23,18 @@ async function hmacRaw(key: Uint8Array | ArrayBuffer, data: string): Promise<Arr
   return crypto.subtle.sign('HMAC', cryptoKey, enc.encode(data));
 }
 
+// The key only changes with the day: one upload signs up to 301 URLs, and Workers have little CPU time per request.
+let lastKey: { id: string; key: ArrayBuffer } | null = null;
+
 async function signingKey(secretAccessKey: string, dateStamp: string, region: string, service: string): Promise<ArrayBuffer> {
+  const id = [secretAccessKey, dateStamp, region, service].join('\n');
+  if (lastKey?.id === id) return lastKey.key;
   const kDate = await hmacRaw(enc.encode(`AWS4${secretAccessKey}`), dateStamp);
   const kRegion = await hmacRaw(kDate, region);
   const kService = await hmacRaw(kRegion, service);
-  return hmacRaw(kService, 'aws4_request');
+  const key = await hmacRaw(kService, 'aws4_request');
+  lastKey = { id, key };
+  return key;
 }
 
 function encodeRfc3986(value: string): string {

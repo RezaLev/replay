@@ -23,7 +23,8 @@ import type {
 } from '../workers/env.d.ts';
 import { buildMigrationPlan } from '../scripts/migrate-to-r2.ts';
 import { groupBatches, type RunBatch } from '../shared/batch.ts';
-import { INIT_SWEEP_BATCH, MAX_VIDEO_BYTES, PENDING_SWEEP_GRACE_MS, sweepExpiredUploads } from '../workers/lib/storage.ts';
+import { INIT_SWEEP_BATCH, PENDING_SWEEP_GRACE_MS, sweepExpiredUploads } from '../workers/lib/storage.ts';
+import { RECORDING_MAX_BYTES } from '../shared/guide.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1463,7 +1464,7 @@ test('Panduan images via guideUploadUrls: init validates names, PUT (proxy + pre
       JSON.parse(await (await env.BUCKET.get(`recordings/${pid}/${rid}/guide.json`))!.text()) as { steps: { image: string | null }[] };
 
     // Invalid names / types / too many → 400 before anything is stored.
-    for (const guideImages of [['x.png'], ['1.webp'], ['../001.webp'], '001.webp', [42], Array.from({ length: 201 }, (_, i) => `${String(i).padStart(3, '0')}.webp`)]) {
+    for (const guideImages of [['x.png'], ['1.webp'], ['../001.webp'], '001.webp', [42], Array.from({ length: 301 }, (_, i) => `${String(i).padStart(3, '0')}.webp`)]) {
       const res = await init({ ...folder, guideImages });
       assert.equal(res.status, 400, JSON.stringify(guideImages).slice(0, 40));
       assert.match(((await res.json()) as { error: string }).error, /guideImages|gambar panduan/i);
@@ -1482,15 +1483,15 @@ test('Panduan images via guideUploadUrls: init validates names, PUT (proxy + pre
       appWorker.fetch(new Request(url, { method: 'PUT', headers: { 'Content-Type': type }, body }), env);
     assert.equal((await put(a.guideUploadUrls['001.webp'], webp())).status, 200);
     assert.equal((await put(a.guideUploadUrls['002.jpg'], webp(), 'image/jpeg')).status, 400); // wrong magic for .jpg
-    assert.equal((await put(a.guideUploadUrls['002.jpg'], jpg(512 * 1024 + 1), 'image/jpeg')).status, 413);
+    assert.equal((await put(a.guideUploadUrls['002.jpg'], jpg(1024 * 1024 + 1), 'image/jpeg')).status, 413);
     assert.equal((await put(`${base}/api/replay/upload/${'A'.repeat(43)}/guide/001.webp`, webp())).status, 401);
     // Only names requested at init: 004.webp was not requested.
     assert.equal((await put(`${base}/api/replay/upload/${a.uploadToken}/guide/004.webp`, webp())).status, 400);
-    // Chunked body without Content-Length is still cut off past 512 KB.
+    // Chunked body without Content-Length is still cut off past 1 MB.
     const chunked = new ReadableStream<Uint8Array>({
       start(c) {
-        c.enqueue(webp(300 * 1024));
-        c.enqueue(new Uint8Array(300 * 1024));
+        c.enqueue(webp(600 * 1024));
+        c.enqueue(new Uint8Array(600 * 1024));
         c.close();
       },
     });
@@ -1531,7 +1532,7 @@ test('Panduan images via guideUploadUrls: init validates names, PUT (proxy + pre
     // Simulate the client's PUTs to R2: 001 fine, 002 too large (no guideImageBytes → size not locked).
     await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/video.webm`, new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2, 3]));
     await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/guide/001.webp`, webp());
-    await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/guide/002.webp`, webp(512 * 1024 + 1));
+    await env.BUCKET.put(`recordings/${b.projectId}/${b.runId}/guide/002.webp`, webp(1024 * 1024 + 1));
     const c2 = await commit({
       uploadToken: b.uploadToken,
       events: [{ langkah: 'Klik', waktu: now }],
@@ -1647,20 +1648,18 @@ test('presigned uploads: Content-Type/Content-Length signed, sizes validated at 
     // 2. Size validation at init: nothing is stored for a rejected request.
     const pendingBefore = (sqlite.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get() as { n: number }).n;
     const bad: [Record<string, unknown>, number, RegExp][] = [
-      [{ videoBytes: MAX_VIDEO_BYTES + 1 }, 413, /250 MB/],
+      [{ videoBytes: RECORDING_MAX_BYTES + 1 }, 413, /500 MB/],
       [{ videoBytes: 0 }, 400, /videoBytes/],
       [{ videoBytes: 1.5 }, 400, /videoBytes/],
       [{ videoBytes: '10' }, 400, /videoBytes/],
-      [{ guideImages: ['001.webp'], guideImageBytes: { '001.webp': 512 * 1024 + 1 } }, 413, /512 KB/],
+      [{ guideImages: ['001.webp'], guideImageBytes: { '001.webp': 1024 * 1024 + 1 } }, 413, /melebihi batas 1 MB/],
       [{ guideImages: ['001.webp'], guideImageBytes: { '002.webp': 10 } }, 400, /tidak ada di guideImages/],
       [{ guideImages: ['001.webp'], guideImageBytes: [10] }, 400, /guideImageBytes/],
       [
-        {
-          guideImages: Array.from({ length: 13 }, (_, i) => `${String(i).padStart(3, '0')}.webp`),
-          guideImageBytes: Object.fromEntries(Array.from({ length: 13 }, (_, i) => [`${String(i).padStart(3, '0')}.webp`, 500 * 1024])),
-        },
+        // The limit is for the video and the images together.
+        { videoBytes: RECORDING_MAX_BYTES - 100, guideImages: ['001.webp', '002.webp'], guideImageBytes: { '001.webp': 60, '002.webp': 60 } },
         413,
-        /6 MB/,
+        /500 MB/,
       ],
     ];
     for (const [extra, status, msg] of bad) {
@@ -1670,7 +1669,7 @@ test('presigned uploads: Content-Type/Content-Length signed, sizes validated at 
     }
     assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM pending_uploads').get() as { n: number }).n, pendingBefore);
     // hasVideo:false ignores videoBytes; a declared video that would cross the storage cap → 507.
-    assert.equal((await init({ ...folder, hasVideo: false, videoBytes: MAX_VIDEO_BYTES * 2 })).status, 200);
+    assert.equal((await init({ ...folder, hasVideo: false, videoBytes: RECORDING_MAX_BYTES * 2 })).status, 200);
     assert.equal((await init({ ...folder, videoBytes: 1000 }, { ...env, R2_MAX_BYTES: '500' })).status, 507);
 
     // 3. Commit checks the stored video: oversize → 413, wrong magic → 400; the object is deleted, the token stays.
@@ -1685,12 +1684,31 @@ test('presigned uploads: Content-Type/Content-Length signed, sizes validated at 
     const realBucket = env.BUCKET;
     env.BUCKET = {
       ...realBucket,
-      head: async (k: string) => (k === vkey ? { key: k, size: MAX_VIDEO_BYTES + 1 } : realBucket.head(k)),
+      head: async (k: string) => (k === vkey ? { key: k, size: RECORDING_MAX_BYTES + 1 } : realBucket.head(k)),
     } as R2Bucket;
     const big = await commit({ uploadToken: b.uploadToken, events: [] });
     env.BUCKET = realBucket;
     assert.equal(big.status, 413);
     assert.equal(await env.BUCKET.head(vkey), null);
+    // The images get what the video leaves: of two images only the first still fits. Both count as used storage.
+    const c = (await (await init({ ...folder, title: 'budget', guideImages: ['001.webp', '002.webp'] })).json()) as Init;
+    const ckey = `recordings/${c.projectId}/${c.runId}`;
+    const picture = new TextEncoder().encode('RIFF....WEBP' + 'x'.repeat(48)); // 60 bytes
+    await env.BUCKET.put(`${ckey}/video.webm`, new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 1, 2]));
+    for (const name of ['001.webp', '002.webp']) await env.BUCKET.put(`${ckey}/guide/${name}`, picture);
+    env.BUCKET = {
+      ...realBucket,
+      head: async (k: string) => (k === `${ckey}/video.webm` ? { key: k, size: RECORDING_MAX_BYTES - 100 } : realBucket.head(k)),
+    } as R2Bucket;
+    const steps = [1, 2].map((n) => ({ n, text: `langkah ${n}`, action: 'click', image: `00${n}.webp` }));
+    const tight = await commit({ uploadToken: c.uploadToken, events: [], guide: { v: 1, steps } });
+    env.BUCKET = realBucket;
+    assert.equal(tight.status, 200);
+    const stored = (await tight.json()) as { guideImages: number; guideMissingImages: string[] };
+    assert.equal(stored.guideImages, 1);
+    assert.deepEqual(stored.guideMissingImages, ['002.webp']);
+    assert.equal((sqlite.prepare('SELECT video_bytes AS n FROM runs WHERE id = ?').get(c.runId) as { n: number }).n, RECORDING_MAX_BYTES - 40);
+    sqlite.prepare('DELETE FROM runs WHERE id = ?').run(c.runId); // back under the storage cap
     // A valid video through the (size/type-checked) Worker route; the same token still commits.
     const put = await appWorker.fetch(
       new Request(b.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'video/webm' }, body: new Uint8Array([0x1a, 0x45, 0xdf, 0xa3, 9, 9]) }),
@@ -1728,7 +1746,7 @@ test('presigned uploads: Content-Type/Content-Length signed, sizes validated at 
         headers: auth,
         body: JSON.stringify({
           jsonrpc: '2.0', id: 2, method: 'tools/call',
-          params: { name: 'request_upload', arguments: { ...folder, title: 'mcp', videoBytes: MAX_VIDEO_BYTES + 1 } },
+          params: { name: 'request_upload', arguments: { ...folder, title: 'mcp', videoBytes: RECORDING_MAX_BYTES + 1 } },
         }),
       }),
       env,

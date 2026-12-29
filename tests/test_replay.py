@@ -509,7 +509,7 @@ class GuideBoxesTest(unittest.TestCase):
         self.assertEqual(fill['image'], '001.webp'); self.assertEqual(fill['box'], {'x': 1, 'y': 2, 'w': 3, 'h': 4})
 
     def test_invalid_rendered_images_fall_back_to_screencast(self):
-        fake = FakeNode({'c1': None}, images={'c1': b'not a webp', 'c2': b'RIFF\x04\x00\x00\x00WEBPVP8 ' + b'x' * (600 * 1024)})
+        fake = FakeNode({'c1': None}, images={'c1': b'not a webp', 'c2': b'RIFF\x04\x00\x00\x00WEBPVP8 ' + b'x' * (1100 * 1024)})
         steps = self.run_guide(fake)
         self.assertEqual([s['image'] for s in steps], ['001.jpg', '002.jpg'])
 
@@ -608,7 +608,7 @@ class BatchTest(unittest.TestCase):
 class GuideUploadTest(unittest.TestCase):
     GUIDE = {'v': 1, 'steps': [{'n': 1, 'text': 'a', 'image': '001.webp'}, {'n': 2, 'text': 'b', 'image': '002.jpg'},
                                {'n': 3, 'text': 'c', 'image': '003.webp'}, {'n': 4, 'text': 'd', 'image': None}]}
-    IMAGES = {'001.webp': b'RIFF0000WEBP', '002.jpg': b'\xff\xd8' + b'x' * (600 * 1024), '003.webp': b'RIFF1111WEBP'}
+    IMAGES = {'001.webp': b'RIFF0000WEBP', '002.jpg': b'\xff\xd8' + b'x' * (1100 * 1024), '003.webp': b'RIFF1111WEBP'}
 
     def run_upload(self, init_extra, fail=(), video_path=None):
         calls = []
@@ -630,8 +630,8 @@ class GuideUploadTest(unittest.TestCase):
         urls = {'001.webp': 'https://r2.example/g1', '003.webp': 'https://r2.example/g3'}
         calls = self.run_upload({'guideUploadUrls': urls}, fail={'https://r2.example/g3'})
         init = json.loads(calls[0].data)
-        self.assertEqual(init['guideImages'], ['001.webp', '003.webp'])  # 002 is over the 512 KB per-image limit
-        puts = [c for c in calls if c.get_method() == 'PUT']
+        self.assertEqual(init['guideImages'], ['001.webp', '003.webp'])  # 002 is over the 1 MB per-image limit
+        puts = sorted((c for c in calls if c.get_method() == 'PUT'), key=lambda c: c.full_url)  # images go up side by side
         self.assertEqual([c.full_url for c in puts], ['https://r2.example/g1', 'https://r2.example/g3'])
         self.assertEqual(puts[0].get_header('Content-type'), 'image/webp')
         self.assertIsNone(puts[0].get_header('Authorization'))
@@ -652,10 +652,14 @@ class GuideUploadTest(unittest.TestCase):
         init = json.loads(calls[0].data)
         self.assertEqual(init['videoBytes'], 100)
         self.assertEqual(init['guideImageBytes'], {'001.webp': len(self.IMAGES['001.webp']), '003.webp': len(self.IMAGES['003.webp'])})
-        puts = [c for c in calls if c.get_method() == 'PUT']
+        puts = [c for c in calls if c.get_method() == 'PUT']; puts[1:] = sorted(puts[1:], key=lambda c: c.full_url)
         self.assertEqual([c.full_url for c in puts], ['https://r2.example/v', 'https://r2.example/new1', 'https://r2.example/new3'])
         self.assertEqual([c.get_header('Content-type') for c in puts], ['video/webm', 'image/webp', 'image/webp'])
         self.assertEqual(len(puts[0].data), 100)
+
+    def test_images_get_what_the_video_leaves_of_the_limit(self):
+        names = lambda left: collect.guide_upload_names(self.GUIDE, self.IMAGES, collect.RECORDING_MAX - left)
+        self.assertEqual(names(24), ['001.webp', '003.webp']); self.assertEqual(names(23), ['001.webp']); self.assertEqual(names(0), [])
 
     def test_older_server_without_guide_upload_urls_falls_back_to_inline_base64(self):
         calls = self.run_upload({})
