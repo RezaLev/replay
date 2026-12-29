@@ -228,5 +228,5 @@ def collect_mobile(source, project, title, fallback='unknown', root=None):
 
 
 if __name__ == '__main__':
-    try: print(f'Replay: {collect_mobile(Path(sys.argv[1]).resolve(), Path(sys.argv[2]), sys.argv[3], *sys.argv[4:5])} rekaman disimpan', file=sys.stderr)
+    try: print(f'Replay: {collect_mobile(Path(sys.argv[1]).resolve(), Path(sys.argv[2]), sys.argv[3], *sys.argv[4:5])} rekaman diproses', file=sys.stderr)
     except (OSError, ValueError, KeyError, TypeError, IndexError) as e: print(f'Replay: gagal menyimpan hasil: {type(e).__name__}: {e}', file=sys.stderr); sys.exit(1)

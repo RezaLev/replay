@@ -65,6 +65,8 @@ python3 "<skill-dir>/scripts/collect.py" /path/ke/report.json /path/ke/repo "Jud
 
 `collect.py` mengunggah gambar Panduan lewat URL presigned (`guideUploadUrls`) lalu mencetak `Replay: terunggah -> <url>`. Setelah itu tetap lakukan verifikasi di bagian 3.
 
+**Salinan lokal dihapus otomatis** setelah jawaban server membuktikan rekamannya lengkap (video, log, skema, langkah dan gambar Panduan). Rekaman yang gagal terunggah, belum terbukti lengkap (`Replay: salinan lokal disimpan, belum terbukti ada di server: …`), atau punya catatan lokal tetap ada di `<skill-dir>/recordings/`. `REPLAY_KEEP_LOCAL=1` mematikan penghapusan ini. Rekaman lama dari unggahan sebelumnya tidak ikut dihapus.
+
 ### 1b. Import skenario: katalog semua tes (otomatis)
 Sebelum menjalankan tes, wrapper menjalankan `playwright test --list --reporter=json` untuk **semua** tes repo (argumen filter seperti file spec atau `--grep` tidak dipakai; hanya `-c/--config` dan `--project` yang ikut; tidak ada tes yang dijalankan) lalu `import_scenarios.py` mengunggahnya ke folder yang sama dengan rekaman. Tab **Skema** folder lalu menampilkan seluruh cakupan pengujian: **Berhasil**, **Gagal**, dan **Belum dijalankan** (skenario katalog yang belum punya rekaman; tidak dihitung di tingkat keberhasilan, detailnya "Belum pernah dijalankan." + langkah rencana dari judul `test.step`). Dengan begitu klien yang menerima folder tahu apa yang dites, lulus, gagal, atau belum dites. Gagal mengambil daftar atau mengimpor hanya memberi peringatan; tes tetap jalan. Daftar yang rusak (exit ≠ 0, ada `errors` mis. galat sintaks di spec, atau 0 tes) **tidak** diimpor sehingga katalog lama tetap utuh; server juga menolak `replace` dengan daftar kosong. Hanya pemilik folder yang bisa mengimpor.
 
@@ -154,7 +156,7 @@ Hasil: `{ uploadToken, uploadUrl, contentType, videoBytes?, guideUploads: { "001
 
 Hasil commit: `{ ok, projectId, runId, url, eventCount, hasVideo, guideSteps, guideImages, guideMissingImages?, skema }`. `guideMissingImages` = gambar yang dirujuk langkah tetapi tidak diminta di `guideImages`, tidak di-PUT, terlalu besar, atau bukan WebP/JPEG; langkahnya tetap tersimpan dengan `image: null`. Ulangi `request_upload` (token baru) → PUT → commit bila ada gambar yang hilang.
 
-**Dari hasil `collect.py` lokal** (tanpa `REPLAY_URL`/`REPLAY_API_KEY`, file ditulis ke `<skill-dir>/recordings/<projectId>/<runId>/`):
+**Dari hasil `collect.py` lokal** (tanpa `REPLAY_URL`/`REPLAY_API_KEY`, atau unggahannya gagal, file ada di `<skill-dir>/recordings/<projectId>/<runId>/`):
 
 | File lokal | Dikirim sebagai |
 | --- | --- |

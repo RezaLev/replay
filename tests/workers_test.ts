@@ -24,7 +24,7 @@ import type {
 import { buildMigrationPlan } from '../scripts/migrate-to-r2.ts';
 import { groupBatches, type RunBatch } from '../shared/batch.ts';
 import { INIT_SWEEP_BATCH, PENDING_SWEEP_GRACE_MS, sweepExpiredUploads } from '../workers/lib/storage.ts';
-import { RECORDING_MAX_BYTES } from '../shared/guide.ts';
+import { GUIDE_MAX_IMAGE_BYTES, GUIDE_MAX_UPLOAD_IMAGES, RECORDING_MAX_BYTES } from '../shared/guide.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -1739,7 +1739,9 @@ test('presigned uploads: Content-Type/Content-Length signed, sizes validated at 
       await appWorker.fetch(new Request(`${base}/mcp`, { method: 'POST', headers: auth, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }), env)
     ).json()) as { result: { tools: { name: string; inputSchema: { properties: Record<string, unknown> } }[] } }).result.tools;
     const props = tools.find((t) => t.name === 'request_upload')!.inputSchema.properties;
-    assert.ok(props.videoBytes && props.guideImageBytes);
+    const { videoBytes, guideImages, guideImageBytes } = props as Record<string, { maximum?: number; maxItems?: number; additionalProperties?: { maximum: number } }>;
+    // the schema must allow what the server accepts: clients check their arguments against it
+    assert.deepEqual([videoBytes.maximum, guideImages.maxItems, guideImageBytes.additionalProperties?.maximum], [RECORDING_MAX_BYTES, GUIDE_MAX_UPLOAD_IMAGES, GUIDE_MAX_IMAGE_BYTES]);
     const viaMcp = await appWorker.fetch(
       new Request(`${base}/mcp`, {
         method: 'POST',

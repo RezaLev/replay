@@ -220,8 +220,38 @@ def local_project(project, root=None):
     (runs / 'project.json').write_text(json.dumps(project_meta, ensure_ascii=False),encoding='utf-8')
     return project_meta, runs
 
+def upload_gaps(reply, meta, video):
+    """What the server's commit reply does not prove it stored, in Indonesian; empty = the server has everything.
+    A field an older server does not send counts as a gap, so the local copy is kept."""
+    if not isinstance(reply, dict) or not reply.get('ok') or not reply.get('url'): return ['jawaban server']
+    guide, skema = meta.get('guide') or {}, meta.get('skema') or {}
+    steps = guide.get('steps') or []
+    images = {s.get('image') for s in steps} & set(meta.get('guideImages') or {})
+    checks = [('video', not video or reply.get('hasVideo') is True),
+              ('log', reply.get('eventCount') == len(meta.get('events') or [])),
+              ('skema', reply.get('skema') is True or not any(skema.get(k) for k in ('langkah', 'ekspektasi', 'bukti'))),
+              ('langkah panduan', not steps or reply.get('guideSteps') == len(steps)),
+              ('gambar panduan', not reply.get('guideMissingImages') and (not images or reply.get('guideImages') == len(images)))]
+    return [name for name, ok in checks if not ok]
+
+def drop_uploaded(folder, reply, meta, video):
+    """Delete the local copy of a recording the server provably has in full. Only in an installed kit (in the repo,
+    recordings/ is the app's own library), never with local notes, and not with REPLAY_KEEP_LOCAL=1."""
+    if kit_version() is None or os.environ.get('REPLAY_KEEP_LOCAL', '').strip().lower() not in ('', '0', 'false'): return False
+    gaps = upload_gaps(reply, meta, video)
+    if meta.get('annotations'): gaps.append('catatan lokal')
+    if gaps:
+        print(f'Replay: salinan lokal disimpan, belum terbukti ada di server: {", ".join(gaps)} -> {folder}', file=sys.stderr)
+        return False
+    try: shutil.rmtree(folder)
+    except OSError as err:
+        print(f'Replay: salinan lokal gagal dihapus ({err}) -> {folder}', file=sys.stderr)
+        return False
+    return True
+
 def save_run(folder, project_meta, meta, skema, guide, gimages, video):
-    """Write one recording to its local folder (video already there) and upload it when REPLAY_URL/REPLAY_API_KEY are set."""
+    """Write one recording to its local folder (video already there) and upload it when REPLAY_URL/REPLAY_API_KEY are set.
+    After a complete upload an installed kit deletes the folder again, see drop_uploaded."""
     try:
         previous=json.loads((folder/'run.json').read_text(encoding='utf-8'))
         if isinstance(previous.get('annotations'),dict):meta['annotations']=previous['annotations']
@@ -237,6 +267,7 @@ def save_run(folder, project_meta, meta, skema, guide, gimages, video):
             up = upload_remote(remote_url, remote_key, project_meta, meta, folder / video if video else None)
             if isinstance(up, dict) and up.get('url'):
                 print(f'Replay: terunggah -> {remote_url.rstrip("/")}{up["url"]}', file=sys.stderr)
+            drop_uploaded(folder, up, meta, video)
         except (OSError, urllib.error.URLError, ValueError, KeyError) as err:
             print(f'Replay: gagal unggah ke {remote_url} ({err}); tersimpan lokal.', file=sys.stderr)
     else:
@@ -282,5 +313,5 @@ def collect(report, project, title, root=None):
         save_run(folder, project_meta, meta, redact_values(skema,secrets), (trace or {}).get('guide'), (trace or {}).get('guideImages') or {}, video); count+=1
     return count
 if __name__=='__main__':
-    try: print(f'Replay: {collect(Path(sys.argv[1]).resolve(),Path(sys.argv[2]),sys.argv[3])} rekaman disimpan',file=sys.stderr)
+    try: print(f'Replay: {collect(Path(sys.argv[1]).resolve(),Path(sys.argv[2]),sys.argv[3])} rekaman diproses',file=sys.stderr)
     except (OSError,ValueError,KeyError,TypeError,IndexError) as e: print(f'Replay: gagal menyimpan hasil: {e}',file=sys.stderr);sys.exit(1)

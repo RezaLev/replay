@@ -33,7 +33,7 @@ node "<replay-dir>/scripts/run_appium_replay.mjs" --devices --project-root "<roo
 node "<replay-dir>/scripts/run_appium_replay.mjs" --title "Uji catat proyek" --project-root "$PWD" --device usb -- npm test
 ```
 
-Butuh Node.js 20+, Python 3.9+, **ffmpeg** (dengan ffprobe), Android SDK (`adb`), serta Appium + driver UiAutomator2 di `node_modules` proyek, di folder `e2e/`, atau global. `REPLAY_URL` dan `REPLAY_API_KEY` dari environment; tanpa keduanya hasil hanya disimpan lokal.
+Butuh Node.js 20+, Python 3.9+, **ffmpeg** (dengan ffprobe), Android SDK (`adb`), serta Appium + driver UiAutomator2 di `node_modules` proyek, di folder `e2e/`, atau global. `REPLAY_URL` dan `REPLAY_API_KEY` dari environment; tanpa keduanya hasil hanya disimpan lokal. Setelah unggahan terbukti lengkap, salinan lokalnya dihapus otomatis (`REPLAY_KEEP_LOCAL=1` untuk menyimpannya).
 
 Opsi lain sebelum `--` (lengkapnya `--help`):
 - `--avd <nama>`: emulator tertentu, bila ada lebih dari satu. Emulator dinyalakan khusus untuk tes, **read-only**, jadi data di dalamnya tidak berubah; emulator itu tidak boleh sedang terbuka. `--offline` memutus internetnya, `--show` menampilkan jendelanya.

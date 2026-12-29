@@ -145,6 +145,8 @@ node scripts/replay/run_playwright_replay.mjs \
 
 Tanpa `REPLAY_URL`/`REPLAY_API_KEY`, script tetap menyimpan rekaman **lokal** di folder `recordings/` dan bisa dibuka lewat `npm run dev`.
 
+Bila script dijalankan dari kit yang terpasang (folder skill dengan file `VERSION`), salinan lokal dihapus otomatis setelah server terbukti menyimpan rekamannya lengkap. Set `REPLAY_KEEP_LOCAL=1` untuk tetap menyimpannya.
+
 ## 5. Memproses report.json yang sudah ada
 
 ```sh

@@ -715,6 +715,57 @@ class BatchTest(unittest.TestCase):
         self.assertEqual((bodies[0]['batchId'], bodies[0]['batchLabel']), ('gh-1-1', 'CI'))
 
 
+class DropUploadedTest(unittest.TestCase):
+    """An installed kit deletes the local copy only when the server's reply proves it has the whole recording."""
+    REPLY = {'ok': True, 'url': '/recordings/p/r', 'eventCount': 1, 'hasVideo': True, 'guideSteps': 2, 'guideImages': 1, 'skema': True}
+
+    def save(self, reply=None, version='abc', env=None, notes=None, fail=False, **drop):
+        """Run save_run against a fake server; returns (local copy still there, stderr)."""
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d) / 'p' / 'r'; folder.mkdir(parents=True)
+            (folder.parent / 'project.json').write_text('{}'); (folder / 'video.webm').write_bytes(b'v')
+            if notes: (folder / 'run.json').write_text(json.dumps({'annotations': notes}))
+            other = folder.parent / 'lain'; other.mkdir()
+            reply = {**self.REPLY, **(reply or {})}
+            for k in drop.get('without', ()): reply.pop(k)
+            upload = mock.Mock(side_effect=collect.urllib.error.URLError('boom') if fail else None, return_value=reply)
+            meta = {'id': 'r', 'title': 't', 'events': [{'langkah': 'a'}]}
+            guide = {'v': 1, 'steps': [{'n': 1, 'text': 'a', 'image': '001.webp'}, {'n': 2, 'text': 'b', 'image': None}]}
+            err = io.StringIO()
+            env = {'REPLAY_URL': 'https://replay.example', 'REPLAY_API_KEY': 'rk_x', **(env or {})}
+            with mock.patch.dict(collect.os.environ, env, clear=True), mock.patch('sys.stderr', err), \
+                    mock.patch.object(collect, 'upload_remote', upload), mock.patch.object(collect, 'kit_version', lambda: version):
+                collect.save_run(folder, {'name': 'p', 'path': '/p'}, meta, {'langkah': ['a'], 'ekspektasi': []}, guide, {'001.webp': b'x'}, 'video.webm')
+            self.assertTrue(other.is_dir() and (folder.parent / 'project.json').is_file())  # never more than its own folder
+            return folder.is_dir(), err.getvalue()
+
+    def test_complete_upload_removes_the_local_copy(self):
+        kept, err = self.save()
+        self.assertFalse(kept); self.assertIn('terunggah -> https://replay.example/recordings/p/r', err)
+
+    def test_incomplete_or_unproven_upload_keeps_it_and_says_why(self):
+        for reply, why in (({'hasVideo': False}, 'video'), ({'eventCount': 0}, 'log'), ({'skema': False}, 'skema'), ({'guideSteps': 1}, 'langkah panduan'),
+                           ({'guideImages': 0}, 'gambar panduan'), ({'guideMissingImages': ['001.webp']}, 'gambar panduan'), ({'ok': False}, 'jawaban server')):
+            kept, err = self.save(reply)
+            self.assertTrue(kept, reply); self.assertIn(f'belum terbukti ada di server: {why} ->', err)
+        for field in self.REPLY:  # an older server that does not report a field proves nothing
+            self.assertTrue(self.save(without=(field,))[0], field)
+
+    def test_failed_upload_notes_opt_out_and_repo_keep_it(self):
+        self.assertTrue(self.save(fail=True)[0])
+        self.assertTrue(self.save(notes={'0': 'penting'})[0])
+        self.assertTrue(self.save(env={'REPLAY_KEEP_LOCAL': '1'})[0])
+        self.assertFalse(self.save(env={'REPLAY_KEEP_LOCAL': '0'})[0])
+        self.assertTrue(self.save(version=None)[0])  # run from the repo: recordings/ is the app's library
+
+    def test_deletion_error_does_not_break_the_upload(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(collect, 'kit_version', lambda: 'abc'), \
+                mock.patch.dict(collect.os.environ, {}, clear=True), mock.patch('sys.stderr', io.StringIO()) as err, \
+                mock.patch.object(collect.shutil, 'rmtree', side_effect=PermissionError('dipakai')):
+            self.assertFalse(collect.drop_uploaded(Path(d), {'ok': True, 'url': '/x', 'eventCount': 0}, {}, None))
+            self.assertIn('gagal dihapus (dipakai)', err.getvalue())
+
+
 class GuideUploadTest(unittest.TestCase):
     GUIDE = {'v': 1, 'steps': [{'n': 1, 'text': 'a', 'image': '001.webp'}, {'n': 2, 'text': 'b', 'image': '002.jpg'},
                                {'n': 3, 'text': 'c', 'image': '003.webp'}, {'n': 4, 'text': 'd', 'image': None}]}

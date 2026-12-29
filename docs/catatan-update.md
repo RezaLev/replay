@@ -1,5 +1,13 @@
 # Catatan update
 
+## 29 Desember 2026: salinan lokal dihapus setelah terunggah (kit `4771a13a91c2`)
+
+- **Rekaman yang sudah lengkap di server tidak lagi menumpuk di komputer.** Kit menghapus salinan lokalnya setelah jawaban server cocok dengan yang dikirim: video, jumlah log, skema, serta langkah dan gambar Panduan.
+- Salinan tetap disimpan bila unggahan gagal, belum terbukti lengkap (sebabnya dicetak), atau rekaman punya catatan lokal. `REPLAY_KEEP_LOCAL=1` mematikan penghapusan.
+- Rekaman lama dari unggahan sebelumnya tidak ikut dihapus. Rekaman di `recordings/` milik repo Replay sendiri juga tidak disentuh.
+- Batas di tool MCP `request_upload` disamakan dengan server: 500 MB per rekaman, 300 gambar, 1 MB per gambar.
+- Tidak ada migrasi database.
+
 ## 29 Desember 2026: rekaman aplikasi mobile Android (kit `dcadbd4b2562`)
 
 - **Tes Appium sekarang bisa direkam** dengan `run_appium_replay.mjs`: video layar HP, Timeline, Skema, dan Panduan bergambar, sama seperti tes web. Berlaku untuk aplikasi native, Flutter, dan React Native/Expo, dengan klien Appium bahasa apa pun.

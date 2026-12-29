@@ -15,7 +15,7 @@ import {
   validIds,
   readGuide,
 } from './storage.ts';
-import { guideOutline } from '../../shared/guide.ts';
+import { GUIDE_MAX_IMAGE_BYTES, GUIDE_MAX_UPLOAD_IMAGES, RECORDING_MAX_BYTES, guideOutline, mb } from '../../shared/guide.ts';
 import { httpError, jsonResponse, readBodyText, type ApiScope, type AuthCredential, type ProjectWithRuns } from './types.ts';
 
 const SUPPORTED_PROTOCOLS = new Set(['2025-03-26', '2024-11-05']);
@@ -190,19 +190,19 @@ const TOOLS = [
         videoBytes: {
           type: 'integer',
           minimum: 1,
-          maximum: 262144000,
-          description: 'Opsional, disarankan: ukuran video dalam byte. Dicek di awal (maks 500 MB bersama gambar Panduan) dan dikunci di uploadUrl — PUT harus berukuran persis ini.',
+          maximum: RECORDING_MAX_BYTES,
+          description: `Opsional, disarankan: ukuran video dalam byte. Dicek di awal (maks ${mb(RECORDING_MAX_BYTES)} bersama gambar Panduan) dan dikunci di uploadUrl — PUT harus berukuran persis ini.`,
         },
         guideImages: {
           type: 'array',
-          maxItems: 200,
+          maxItems: GUIDE_MAX_UPLOAD_IMAGES,
           items: { type: 'string', pattern: '^\\d{3}\\.(jpg|webp)$' },
-          description: 'Nama file gambar Panduan (mis. ["001.webp","002.webp"]); hasilnya guideUploadUrls {nama: URL PUT}. Hanya nama ini yang diterima saat commit. Maks 300 gambar, 1 MB/gambar, dan 500 MB bersama video.',
+          description: `Nama file gambar Panduan (mis. ["001.webp","002.webp"]); hasilnya guideUploadUrls {nama: URL PUT}. Hanya nama ini yang diterima saat commit. Maks ${GUIDE_MAX_UPLOAD_IMAGES} gambar, ${mb(GUIDE_MAX_IMAGE_BYTES)}/gambar, dan ${mb(RECORDING_MAX_BYTES)} bersama video.`,
         },
         guideImageBytes: {
           type: 'object',
-          additionalProperties: { type: 'integer', minimum: 1, maximum: 524288 },
-          description: 'Opsional, disarankan: ukuran tiap gambar dalam byte, mis. {"001.webp": 18234}. Kunci harus ada di guideImages; dicek di awal (1 MB/gambar, 500 MB bersama video) dan dikunci di URL PUT-nya.',
+          additionalProperties: { type: 'integer', minimum: 1, maximum: GUIDE_MAX_IMAGE_BYTES },
+          description: `Opsional, disarankan: ukuran tiap gambar dalam byte, mis. {"001.webp": 18234}. Kunci harus ada di guideImages; dicek di awal (${mb(GUIDE_MAX_IMAGE_BYTES)}/gambar, ${mb(RECORDING_MAX_BYTES)} bersama video) dan dikunci di URL PUT-nya.`,
         },
       },
       required: ['title'],

@@ -76,6 +76,7 @@ const MOBILE_FLAGS: [string, ReactNode][] = [
 const ENV_VARS: [string, ReactNode][] = [
   ['REPLAY_URL', <>Alamat server Replay, mis. <code>https://replay.example.com</code>.</>],
   ['REPLAY_API_KEY', <>API key <code>rk_…</code> dengan scope <code>write</code>. Tanpa <code>REPLAY_URL</code> dan key ini, hasil hanya disimpan lokal.</>],
+  ['REPLAY_KEEP_LOCAL', <>Setel <code>1</code> agar salinan lokal rekaman yang sudah terunggah tidak dihapus.</>],
   ['REPLAY_RECORD', <>Disetel <code>1</code> oleh wrapper. Pakai di <code>playwright.config.*</code> untuk menyalakan video &amp; trace.</>],
   ['GITHUB_ACTIONS, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT', <>Dibaca otomatis di GitHub Actions: semua rekaman satu run (termasuk shard matrix) masuk satu batch <code>gh-&lt;run id&gt;-&lt;attempt&gt;</code>.</>],
 ];
@@ -372,7 +373,7 @@ node <skill-dir>/scripts/run_playwright_replay.mjs --title "Uji checkout" --proj
         <p>Wrapper hanya menambahkan <code>--trace=on</code>, <code>--reporter=json</code>, dan <code>--output</code> bila Anda tidak memberikannya sendiri. Jangan ganti reporter ke selain <code>json</code>: tanpa report JSON tidak ada yang bisa diunggah. Kode keluar wrapper sama dengan kode keluar Playwright, jadi CI tetap merah saat tes gagal.</p>
         <h3>Environment</h3>
         <DocTable label="Environment variable" head={['Variabel', 'Isi']} rows={ENV_VARS.map(([v, d]) => [<span key="v" className="doc-stack">{v.split(', ').map(x => <code key={x}>{x}</code>)}</span>, d])} />
-        <p>Setiap rekaman yang terunggah mencetak <code>Replay: terunggah -&gt; &lt;url&gt;</code>. Tanpa <code>REPLAY_URL</code>/<code>REPLAY_API_KEY</code>, hasilnya disimpan lokal di <code>&lt;skill-dir&gt;/recordings/</code> dan dicetak sebagai <code>Replay: disimpan -&gt; &lt;folder&gt;</code>. Sudah punya <code>report.json</code>? Unggah langsung:</p>
+        <p>Setiap rekaman yang terunggah mencetak <code>Replay: terunggah -&gt; &lt;url&gt;</code>, lalu salinan lokalnya dihapus bila server terbukti menyimpannya lengkap. Yang gagal atau belum lengkap tetap ada di komputer. Tanpa <code>REPLAY_URL</code>/<code>REPLAY_API_KEY</code>, hasilnya disimpan lokal di <code>&lt;skill-dir&gt;/recordings/</code> dan dicetak sebagai <code>Replay: disimpan -&gt; &lt;folder&gt;</code>. Sudah punya <code>report.json</code>? Unggah langsung:</p>
         {code('bash', `python3 <skill-dir>/scripts/collect.py /path/ke/report.json /path/ke/repo "Judul pengujian"`)}
         <h3>Konfigurasi Playwright</h3>
         <p>Agar video &amp; trace terekam juga saat tes <strong>berhasil</strong>, atur <code>playwright.config.*</code> proyek Anda:</p>
