@@ -4,7 +4,7 @@ import { Icon, type IconName } from './icons.tsx';
 import { pref } from './pref.ts';
 import { LIBRARY_SEARCH_ID } from './librarySearch.ts';
 import { useDebounced } from './useDebounced.ts';
-import { formatDateTimeWib, formatRelDayTimeWib, formatTime, playerHeading, splitTitle, StatusBadge } from './utils.tsx';
+import { formatDateTimeWib, formatRelDayTimeWib, formatTime, markTall, playerHeading, splitTitle, StatusBadge } from './utils.tsx';
 import type { Project, RunSummary } from './types';
 
 // Shared recordings view (summary strip, status filter, search, sort, cards/list). Used by the signed-in Library and by the
@@ -55,7 +55,7 @@ function RecordingRow({ run, project, showOwner, onOpen, menuOpen, menu }: Recor
       <td className="lib-col-thumb">
         <span className="lib-thumb">
           {run.video && !run.deleted
-            ? <video src={`${run.video}#t=0.5`} muted preload="metadata" playsInline aria-hidden="true" />
+            ? <video src={`${run.video}#t=0.5`} muted preload="metadata" playsInline aria-hidden="true" onLoadedMetadata={markTall} />
             : <Icon name="library" size={16} />}
         </span>
       </td>
@@ -140,7 +140,7 @@ function CardThumb({ run, hovered }: { run: RunSummary; hovered: boolean }) {
   return (
     <div className={`lib-card-thumb${playing ? ' is-previewing' : ''}`} data-testid="card-thumb">
       {hasVideo
-        ? <video ref={ref} src={`${run.video}#t=0.5`} muted loop preload="metadata" playsInline aria-hidden="true" onTimeUpdate={onTime} />
+        ? <video ref={ref} src={`${run.video}#t=0.5`} muted loop preload="metadata" playsInline aria-hidden="true" onLoadedMetadata={markTall} onTimeUpdate={onTime} />
         : null}
       <span className="lib-card-play" aria-hidden="true"><Icon name="play" size={18} /></span>
       {hasDuration(run.duration) && (

@@ -1,5 +1,17 @@
 # Catatan update
 
+## 29 Desember 2026: rekaman aplikasi mobile Android (kit `dcadbd4b2562`)
+
+- **Tes Appium sekarang bisa direkam** dengan `run_appium_replay.mjs`: video layar HP, Timeline, Skema, dan Panduan bergambar, sama seperti tes web. Berlaku untuk aplikasi native, Flutter, dan React Native/Expo, dengan klien Appium bahasa apa pun.
+- **Setup menanyakan jenis pengujian dulu** (Web, Mobile, atau Desktop, boleh lebih dari satu) dan hanya memasang yang dipilih. Petunjuk mobile ada di skill terpisah `replay-mobile`. Perekam Desktop belum tersedia.
+- **Perangkat dipilih setiap kali menguji:** `--device emulator`, `wireless`, atau `usb`. Pilihan hanya diingat bila diminta (`--save-device`), per proyek di komputer itu.
+- Emulator dijalankan read-only, sehingga datanya tidak berubah. Di HP, aplikasi pembantu Appium yang dipasang sesi itu dihapus lagi setelah tes (`--keep-helpers` untuk membiarkannya).
+- Kolom rahasia ditutup di video dan gambar sebelum disimpan atau diunggah. Karena itu **ffmpeg wajib ada**; tanpa ffmpeg runner berhenti di awal.
+- Pemutar, thumbnail, dan Panduan menampilkan rekaman potret dengan utuh.
+- Rekaman web tidak berubah. Tidak ada migrasi database.
+
+Diuji di macOS dengan aplikasi Expo sungguhan, di emulator Android 15 dan HP Xiaomi Android 14 (USB dan wireless). Belum diuji: iOS, runner di Windows dan Linux, dan tes lebih dari 3 menit.
+
 ## 29 Desember 2026: batas unggah dinaikkan (kit `c79d6fef1415`)
 
 - **Satu rekaman boleh sampai 500 MB**, yaitu video dan gambar Panduan digabung (dulu video 250 MB dan semua gambar 6 MB). Tiap gambar boleh sampai 1 MB (dulu 512 KB), dan satu rekaman boleh punya 300 gambar (dulu 200).
@@ -88,7 +100,7 @@ Yang sudah diuji: Windows 10 Pro (Node 24.20, Python 3.13), macOS 15, Python 3.9
 - Rahasia yang tampil sebagai teks biasa di luar kolom isian perlu diberi atribut `data-replay-mask`.
 - Di Firefox blur mungkin tidak berfungsi sepenuhnya; rekam alur berisi data kartu di Chromium.
 
-## Rencana: rekaman mobile dan desktop (dicatat 28 Desember 2026, belum dikerjakan)
+## Rencana: rekaman mobile dan desktop (dicatat 28 Desember 2026; Android selesai 29 Desember 2026)
 
 Server dan player tidak terikat ke web: API upload hanya menerima video (webm/mp4), `events` berwaktu, dan `guide` (gambar + kotak elemen). Yang khusus Playwright hanya kit perekamnya, jadi yang ditambah adalah adapter perekam.
 
@@ -100,15 +112,11 @@ Server dan player tidak terikat ke web: API upload hanya menerima video (webm/mp
 | Desktop macOS | Appium + driver Mac2 | Dukungan rekam layar belum dipastikan. |
 | Android dan iOS, tes sederhana | Maestro | Perlu dicek apakah `commands.json` memuat posisi elemen. |
 
-**Arah yang disarankan:** satu plugin Appium (`appium-replay`) yang mencegat perintah: rekam layar saat sesi mulai; screenshot, posisi elemen, dan waktu sebelum tiap aksi; lalu buat `events` dan `guide` dan unggah lewat API yang ada. Status dan judul tes tetap diambil dari test runner.
+**Yang dipakai untuk Android:** proxy HTTP kecil di antara tes dan server Appium (`appium_proxy.mjs`), bukan plugin Appium. Proxy tidak perlu dipasang ke Appium dan tidak punya dependensi. Judul, langkah, dan status tes dilaporkan lewat perintah `replay: start|step|expect|end`.
 
-**Perubahan di Replay:** aksi tap, tekan lama, dan geser di `GuideAction`; player dan thumbnail untuk video potret; info perangkat (platform, nama, versi OS, versi aplikasi) beserta filternya; log logcat/syslog.
-
-**Bagian yang sulit:**
-- Kolom rahasia di aplikasi native tidak bisa diblur lewat halaman. Area kolomnya harus diblur dengan ffmpeg sebelum diunggah; wajib sejak versi pertama.
-- Request network perlu proxy (mis. mitmproxy) dan sertifikat di perangkat, dan gagal pada certificate pinning. Jadikan opsional.
-- iOS butuh Mac, termasuk di CI.
-
-**Urutan:** (1) fondasi di Replay, (2) Electron, (3) plugin Appium untuk Android, lalu iOS dan Windows, (4) Maestro bila perlu. Tukar 2 dan 3 bila kebutuhan utamanya mobile.
-
-**Belum diputuskan:** aplikasi pertama yang diuji dan teknologinya.
+**Belum dikerjakan:**
+- iOS: jalurnya sama, tetapi belum diuji dan butuh Mac, termasuk di CI.
+- Info perangkat (platform, nama, versi OS, versi aplikasi) beserta filternya di aplikasi web.
+- Katalog skenario untuk tes Appium.
+- Request network: perlu proxy (mis. mitmproxy) dan sertifikat di perangkat, dan gagal pada certificate pinning. Jadikan opsional.
+- Electron, aplikasi desktop Windows, lalu Maestro bila perlu.

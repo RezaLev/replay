@@ -51,7 +51,7 @@ export function highlightGeometry(step: GuideStep): {
     const w = Math.min(vp.w - x, step.box.w + pad * 2), h = Math.min(vp.h - y, step.box.h + pad * 2);
     if (w > 0 && h > 0) box = { x, y, w, h };
   }
-  const pointer = step.action === 'click' || step.action === 'dblclick' || step.action === 'hover';
+  const pointer = step.action === 'click' || step.action === 'dblclick' || step.action === 'hover' || step.action === 'longpress';
   const point = step.point && pointer ? step.point : null;
   return { box, point, ring: !box && !!point };
 }

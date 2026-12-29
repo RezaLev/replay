@@ -8,12 +8,15 @@
  *   guide/001.webp ...  -> screenshot per step: WebP rendered from the DOM snapshot at 2x
  *   guide/001.jpg  ...  -> or JPEG screencast frame (fallback / older recordings)
  *
+ * Mobile recordings (Appium) use the same files; the viewport is the phone's screen, usually portrait.
+ *
  * Coordinates: `box` and `point` are in page CSS pixels of the viewport
  * ({viewport.w, viewport.h}); the image covers the whole viewport, so the UI
  * positions the highlight with percentages (box.x / viewport.w * 100 ...).
  */
 
-export type GuideAction = 'click' | 'dblclick' | 'fill' | 'select' | 'check' | 'uncheck' | 'press' | 'hover' | 'upload' | 'goto';
+export type GuideAction = 'click' | 'dblclick' | 'fill' | 'select' | 'check' | 'uncheck' | 'press' | 'hover' | 'upload' | 'goto'
+  | 'longpress' | 'swipe'; // mobile (scripts/collect_mobile.py); a tap is 'click'
 
 export interface GuideBox { x: number; y: number; w: number; h: number }
 
@@ -96,7 +99,7 @@ export function imageMagicOk(name: string, b: Uint8Array): boolean {
   return b.length >= 4 && b[0] === 0xff && b[1] === 0xd8;
 }
 
-const ACTIONS: ReadonlySet<string> = new Set(['click', 'dblclick', 'fill', 'select', 'check', 'uncheck', 'press', 'hover', 'upload', 'goto']);
+const ACTIONS: ReadonlySet<string> = new Set(['click', 'dblclick', 'fill', 'select', 'check', 'uncheck', 'press', 'hover', 'upload', 'goto', 'longpress', 'swipe']);
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const str = (v: unknown, max: number): string | null => (typeof v === 'string' && v.trim() ? v.slice(0, max) : null);

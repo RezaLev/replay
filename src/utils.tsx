@@ -73,3 +73,8 @@ export function Dialog({ open, onClose, title, label, children }: DialogProps) {
   );
 }
 
+/** For previews: a phone recording is shown whole instead of cropped to the landscape frame (.is-tall). */
+export function markTall(e: React.SyntheticEvent<HTMLVideoElement | HTMLImageElement>) {
+  const el = e.currentTarget;
+  el.classList.toggle('is-tall', el instanceof HTMLVideoElement ? el.videoHeight > el.videoWidth : el.naturalHeight > el.naturalWidth);
+}

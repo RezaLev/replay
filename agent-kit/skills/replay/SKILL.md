@@ -1,13 +1,13 @@
 ---
 name: replay
-description: Rekam, unggah, cari, dan analisa rekaman pengujian Playwright (video, timeline langkah, Panduan bergambar, network request, console log) di server Replay melalui helper script atau MCP.
+description: Rekam, unggah, cari, dan analisa rekaman pengujian Playwright (web) dan Appium (aplikasi mobile Android) (video, timeline langkah, Panduan bergambar, network request, console log) di server Replay melalui helper script atau MCP.
 ---
 
 # Replay — Skill Pengujian & Debugging
 
-Gunakan skill ini saat pengguna meminta menjalankan pengujian Playwright untuk direkam ke Replay, mengunggah hasil tes UI, atau menganalisa kegagalan pengujian dari Replay.
+Gunakan skill ini saat pengguna meminta menjalankan pengujian Playwright atau Appium untuk direkam ke Replay, mengunggah hasil tes UI, atau menganalisa kegagalan pengujian dari Replay.
 
-**Jalur default untuk mengunggah adalah script** (`run_playwright_replay.mjs` / `collect.py`, bagian 1). Script itu otomatis mengisi semua yang dibutuhkan aplikasi: langkah Timeline, skema terbaca, **Panduan** (langkah + screenshot), waktu mulai, durasi, folder yang benar, dan batch. Unggah manual lewat MCP (bagian 2) hanya dipakai bila tidak ada Playwright trace atau script tidak bisa dijalankan, dan agent **wajib** mengisi sendiri semua field di checklist bagian 2. Rekaman yang diunggah manual tanpa field itu muncul tanpa jam mulai, di folder yang salah, tanpa batch, tanpa skema, dan tanpa Panduan.
+**Jalur default untuk mengunggah adalah script** (`run_playwright_replay.mjs` / `collect.py`, bagian 1; aplikasi mobile: skill `replay-mobile`). Script itu otomatis mengisi semua yang dibutuhkan aplikasi: langkah Timeline, skema terbaca, **Panduan** (langkah + screenshot), waktu mulai, durasi, folder yang benar, dan batch. Unggah manual lewat MCP (bagian 2) hanya dipakai bila tidak ada Playwright trace atau script tidak bisa dijalankan, dan agent **wajib** mengisi sendiri semua field di checklist bagian 2. Rekaman yang diunggah manual tanpa field itu muncul tanpa jam mulai, di folder yang salah, tanpa batch, tanpa skema, dan tanpa Panduan.
 
 ## 1. Jalur default: jalankan Playwright & unggah otomatis
 
@@ -77,6 +77,9 @@ python3 "<skill-dir>/scripts/import_scenarios.py" list.json /abs/path/ke/repo   
 
 Tanpa `REPLAY_URL`/`REPLAY_API_KEY` daftarnya dicetak dan disimpan ke `<skill-dir>/recordings/<projectId>/catalog.json`. Lewat MCP: tool **`import_scenarios`** (`projectName` + `projectPath` yang sama dengan unggahan rekaman, atau `projectId`; `scenarios: [{ title, file?, line?, langkah?, tags? }]`; `mode: replace|merge`). `title` harus persis format rekaman: `file › describe › nama tes` (maks 2.000 skenario per import).
 
+### 1c. Aplikasi mobile (Appium)
+Tes Appium untuk aplikasi Android punya skill sendiri, **`replay-mobile`** (folder di sebelah skill ini); scriptnya tetap di `<skill-dir>/scripts/`. Bila skill itu belum terpasang dan pengguna mau menguji aplikasi mobile, tawarkan memasangnya dari kit yang sama. Aplikasi desktop belum bisa direkam.
+
 ### Versi kit & cara memperbarui
 File `<skill-dir>/VERSION` berisi versi kit ini (hash isi kit). Server mengembalikan versi kit terbarunya sebagai `kitVersion` di respons `upload/init` dan di hasil MCP `request_upload` (juga `GET <REPLAY_URL>/api/replay/kit-version`, tanpa login). Bila berbeda, `collect.py` mencetak `Replay: kit agen Anda sudah usang …` beserta perintah unduh; unggahan tetap jalan. Agent yang mengunggah lewat MCP membandingkan `kitVersion` dengan isi `VERSION` sendiri. Bila usang, beri tahu pengguna lalu (dengan persetujuannya) perbarui kit:
 
@@ -84,6 +87,7 @@ File `<skill-dir>/VERSION` berisi versi kit ini (hash isi kit). Server mengembal
 curl -fsSL "$REPLAY_URL/replay-agent-kit.zip" -o /tmp/replay-agent-kit.zip
 rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit
 cp -R /tmp/replay-agent-kit/skills/replay/. "<skill-dir>/"   # <skill-dir> = folder skill ini
+[ -d "<skill-dir>-mobile" ] && cp -R /tmp/replay-agent-kit/skills/replay-mobile/. "<skill-dir>-mobile/"   # hanya bila skill mobile terpasang
 rm -rf /tmp/replay-agent-kit /tmp/replay-agent-kit.zip
 ```
 
@@ -94,6 +98,7 @@ curl.exe -fsSL "$env:REPLAY_URL/replay-agent-kit.zip" -o "$env:TEMP\replay-agent
 Remove-Item "$env:TEMP\replay-agent-kit" -Recurse -Force -ErrorAction SilentlyContinue
 Expand-Archive "$env:TEMP\replay-agent-kit.zip" "$env:TEMP\replay-agent-kit"
 Copy-Item "$env:TEMP\replay-agent-kit\skills\replay\*" "<skill-dir>" -Recurse -Force
+if (Test-Path "<skill-dir>-mobile") { Copy-Item "$env:TEMP\replay-agent-kit\skills\replay-mobile\*" "<skill-dir>-mobile" -Recurse -Force }
 Remove-Item "$env:TEMP\replay-agent-kit", "$env:TEMP\replay-agent-kit.zip" -Recurse -Force
 ```
 
@@ -141,7 +146,7 @@ Hasil: `{ uploadToken, uploadUrl, contentType, videoBytes?, guideUploads: { "001
 - `approximate`: `true` bila waktu langkah hanya perkiraan.
 - `skema`: `{ "langkah": string[], "ekspektasi": string[], "bukti": string | null }` (bukti = pesan error singkat untuk tes gagal).
 - `guide`: `{ "v": 1, "steps": [ ... ] }` **tanpa** `images` (gambar sudah di-PUT). Field per langkah:
-  - `n` nomor urut (1-based), `text` instruksi berbahasa Indonesia (wajib, maks 500), `action` `click|dblclick|fill|select|check|uncheck|press|hover|upload|goto`
+  - `n` nomor urut (1-based), `text` instruksi berbahasa Indonesia (wajib, maks 500), `action` `click|dblclick|longpress|swipe|fill|select|check|uncheck|press|hover|upload|goto`
   - `waktu` ISO waktu aksi (jam yang sama dengan `events[].waktu`), `url` URL halaman, `pageTitle` judul halaman atau `null`
   - `image` nama file yang di-PUT (`"001.webp"`) atau `null`
   - `viewport` `{w,h}` ukuran viewport (CSS px) yang ditangkap gambar; `box` `{x,y,w,h}` kotak elemen target dan `point` `{x,y}` titik klik dalam CSS px viewport itu (boleh `null`)

@@ -188,6 +188,7 @@
 .gd-shot { position: relative; width: 100%; line-height: 0; }
 .gd-shot img { display: block; width: 100%; height: auto; user-select: none; }
 .gd-crop { position: relative; width: 100%; overflow: hidden; line-height: 0; }
+.gd-shot.is-tall, .gd-crop.is-tall { width: min(100%, 340px); margin: 0 auto; }
 .gd-crop-inner { position: absolute; }
 .gd-hl {
   position: absolute; box-sizing: border-box; border: 2px solid var(--primary); border-radius: 6px; pointer-events: none;
@@ -253,10 +254,11 @@ dialog.gd-lightbox::backdrop { background: rgb(24 16 48 / .6); }
 .vh-layer { position: absolute; z-index: 1; pointer-events: none; overflow: hidden; opacity: 0; }
 .vh-layer.on { opacity: 1; transition: opacity .08s linear; }
 .vh-chip {
-  position: absolute; max-width: 70%; display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 9px 4px 5px; border-radius: 999px;
+  position: absolute; box-sizing: border-box; max-width: 70%; display: inline-flex; gap: 6px; align-items: baseline; padding: 4px 9px 4px 5px; border-radius: 999px;
   background: rgb(24 16 48 / .82); color: #fff; font-size: 12px; line-height: 1.35; box-shadow: 0 2px 8px rgb(0 0 0 / .3);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
 }
+.vh-chip.is-tall { white-space: normal; border-radius: 12px; font-size: 11px; }
 .vh-chip b { flex: none; min-width: 18px; padding: 0 4px; border-radius: 999px; background: var(--primary); text-align: center; font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .vh-layer { transition: none; } }
 

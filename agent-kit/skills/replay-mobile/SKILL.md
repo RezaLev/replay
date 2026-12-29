@@ -1,0 +1,94 @@
+---
+name: replay-mobile
+description: Jalankan dan rekam pengujian aplikasi mobile Android (native, Flutter, React Native/Expo) dengan Appium ke Replay, di emulator, HP wireless, atau HP lewat kabel. Pakai saat pengguna minta menguji, merekam, atau membuat tes untuk aplikasi HP.
+---
+
+# Replay Mobile — Pengujian Aplikasi Android
+
+Hasilnya sama dengan tes web: video, Timeline, Skema, dan Panduan bergambar, di folder repo yang sama. Skill ini memakai script di skill **`replay`** yang harus terpasang di sebelahnya; `<replay-dir>` di bawah adalah folder skill itu. Verifikasi unggahan, MCP, dan debugging ada di `SKILL.md` skill `replay`.
+
+## 1. Tanyakan perangkatnya setiap kali akan menguji (wajib)
+
+Sebelum menjalankan tes, lihat yang tersedia dan pilihan yang tersimpan:
+
+```sh
+node "<replay-dir>/scripts/run_appium_replay.mjs" --devices --project-root "<root repo>"
+```
+
+- **Ada pilihan tersimpan untuk proyek ini:** pakai itu tanpa bertanya, dan sebutkan ke pengguna perangkat mana yang dipakai.
+- **Pengguna sudah menyebut perangkatnya di permintaan ini:** pakai itu.
+- **Selain itu, tanyakan** (pakai alat tanya-jawab bila ada), sertakan perangkat yang sedang tersambung:
+
+| Pilihan | Opsi | Yang perlu diketahui pengguna |
+| --- | --- | --- |
+| Emulator | `--device emulator` | Data aman karena semua perubahan dibuang. Butuh sekitar 8,5 GB disk dan 6-7 GB RAM; perlu dipasang bila belum ada |
+| HP wireless | `--device wireless` | Ringan dan tanpa kabel. HP dan komputer harus satu Wi-Fi; tes gagal bila sambungan putus |
+| HP kabel | `--device usb` | Ringan dan paling stabil untuk HP |
+
+**Jangan menebak dan jangan menyimpan pilihan atas inisiatif sendiri.** Hanya bila pengguna minta pilihannya diingat ("selalu pakai emulator", "simpan pilihan ini"), tambahkan `--save-device`. Pilihan disimpan per proyek di komputer ini (`~/.replay/preferences.json`), bukan di repo. `--forget-device` melupakannya, dan opsi perangkat yang ditulis langsung selalu menang atas yang tersimpan. Runner berhenti dengan pesan "perangkat belum dipilih" bila tidak ada keduanya; itu tanda untuk bertanya, bukan untuk memilih sendiri.
+
+## 2. Jalankan
+
+```sh
+node "<replay-dir>/scripts/run_appium_replay.mjs" --title "Uji catat proyek" --project-root "$PWD" --device usb -- npm test
+```
+
+Butuh Node.js 20+, Python 3.9+, **ffmpeg** (dengan ffprobe), Android SDK (`adb`), serta Appium + driver UiAutomator2 di `node_modules` proyek, di folder `e2e/`, atau global. `REPLAY_URL` dan `REPLAY_API_KEY` dari environment; tanpa keduanya hasil hanya disimpan lokal.
+
+Opsi lain sebelum `--` (lengkapnya `--help`):
+- `--avd <nama>`: emulator tertentu, bila ada lebih dari satu. Emulator dinyalakan khusus untuk tes, **read-only**, jadi data di dalamnya tidak berubah; emulator itu tidak boleh sedang terbuka. `--offline` memutus internetnya, `--show` menampilkan jendelanya.
+- `--udid <id>`: perangkat tertentu, bila ada lebih dari satu.
+- `--appium-url <url>`: pakai server Appium yang sudah berjalan.
+- `--pause <ms>`: lama outline elemen tampil sebelum tiap aksi (bawaan 400). `--no-mask`: jangan tutup kolom rahasia.
+- `--keep-helpers`: Appium memasang 3 aplikasi pembantu di HP (Appium Settings, UiAutomator2 Server, dan paket tesnya), cukup sekali berapa pun jumlah tesnya. Setelah tes, runner menghapus yang dipasang sesi itu dan membiarkan yang sudah ada sebelumnya. Opsi ini membiarkan semuanya.
+- `--appium-log <file>`: simpan log Appium bila sesi gagal dibuat. Log itu berisi nilai yang diketik tes; jangan dibagikan.
+
+## 3. Keamanan data di HP (wajib sebelum tes di HP)
+
+Tes di HP berjalan di data asli. Sebelum menjalankannya:
+1. Periksa apakah tes memasang ulang aplikasi atau mengosongkan datanya (`appium:app`, `fullReset`, sesi tanpa `noReset`). Hampir semua tes Appium begitu.
+2. Bila ya dan aplikasinya sudah terpasang di HP, **jangan jalankan**. Tawarkan versi uji dengan `applicationId` lain (mis. akhiran `.uji`), yang terpasang berdampingan dengan data sendiri, atau minta pengguna memastikan datanya boleh hilang.
+3. Minta pengguna menyalakan **Jangan Ganggu**, supaya notifikasi pribadi tidak ikut terekam.
+
+Tes yang dijalankan di emulator dari runner menerima `REPLAY_DISPOSABLE=1`: tanda bahwa data aplikasi boleh dihapus. Sebaiknya helper tes menolak menghapus data tanpa tanda itu.
+
+## 4. Menyiapkan perangkat
+
+**Emulator.** Bila `--devices` menulis "belum ada", minta izin pengguna dulu (sekitar 8,5 GB), lalu dengan Android command-line tools:
+
+```sh
+sdkmanager "platform-tools" "emulator" "system-images;android-35;google_apis;arm64-v8a"   # komputer Intel/AMD: x86_64
+avdmanager create avd -n replay -k "system-images;android-35;google_apis;arm64-v8a" -d pixel_7
+```
+
+**HP wireless** (Android 11+): aktifkan Opsi pengembang > Wireless debugging, pilih **Pair device with pairing code**, lalu `adb pair <ip:port pairing>` dan `adb connect <ip:port utama>`. Port utama ada di halaman utama Wireless debugging, berbeda dari port pairing, dan bisa berubah setiap kali fitur itu dinyalakan ulang. Tes tidak boleh mematikan Wi-Fi HP.
+
+**HP kabel:** aktifkan USB debugging, sambungkan dengan kabel data, dan setujui permintaan di layar HP.
+
+**Xiaomi/Redmi/POCO** (kabel maupun wireless): aktifkan juga **Instal via USB** dan **USB debugging (Setelan keamanan)**.
+
+## 5. Menulis tes
+
+Bila belum ada tes Appium, tawarkan folder `e2e/` dengan `package.json` sendiri (`appium`, `appium-uiautomator2-driver`, `webdriverio`), supaya dependensi aplikasinya tidak berubah.
+
+Tes menerima `APPIUM_URL` (juga `APPIUM_HOST`, `APPIUM_PORT`) dan `REPLAY_RECORD=1`; klien Appium **harus** tersambung ke alamat itu. Dengan `--avd`, tes juga menerima `REPLAY_DISPOSABLE=1`: tanda bahwa data aplikasi boleh dihapus.
+
+**Laporkan judul, langkah, dan hasil** dengan perintah `execute` berikut (dijawab proxy, hanya ada saat `REPLAY_RECORD=1`):
+
+```js
+const lapor = (perintah, isi) => process.env.REPLAY_RECORD === '1' ? driver.execute(`replay: ${perintah}`, isi) : null;
+await lapor('start', { title: 'Mencatat proyek baru', file: 'proyek.test.mjs' });
+await lapor('step', { title: 'Isi data proyek' });              // sebelum tiap tahap
+await lapor('expect', { text: "Teks 'Rumah Budi' terlihat" });  // setelah tiap pemeriksaan
+await lapor('end', { status: 'passed' });                       // atau { status: 'failed', error: e.message }
+```
+
+Letakkan di helper/fixture tes, bukan di tiap tes, dan kirim `end` juga saat tes gagal (`try/catch`). Tanpa perintah ini satu sesi Appium menjadi satu rekaman, langkahnya dari ketukan dan ketikan saja, dan statusnya mengikuti kode keluar perintah tes.
+
+**Kolom rahasia** ditutup kotak abu-abu di video dan gambar, dan nilainya menjadi `••••`. Dikenali dari kolom bertipe password atau dari id, label, dan contoh isinya (kata sandi, PIN, OTP, CVV, token, …). Rahasia yang tampil sebagai teks biasa di layar **tidak** dikenali: pakai data dummy.
+
+**Data kosong tiap tes tanpa pasang ulang:** kapabilitas `appium:app` membuat Appium memasang ulang aplikasi di setiap sesi. Isi `appium:app` di sesi pertama saja; sesi berikutnya cukup `appium:appPackage` + `appium:appActivity`, dan Appium hanya mengosongkan datanya.
+
+## 6. Batasan
+
+Sudah diuji di emulator Android 15 dan HP Android 14 (USB dan wireless); iOS belum diuji. Request network tidak terekam. Katalog skenario tidak dibuat otomatis untuk tes Appium. Pada tes lebih dari 3 menit posisi langkah di video hanya perkiraan.

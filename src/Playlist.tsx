@@ -2,7 +2,7 @@ import React, { useEffect, useId, useMemo, useRef, useState } from 'react';
 import './styles/playlist.css';
 import { Icon } from './icons.tsx';
 import { pref } from './pref.ts';
-import { formatTime, splitTitle } from './utils.tsx';
+import { formatTime, markTall, splitTitle } from './utils.tsx';
 import type { ListKind } from './routes.ts';
 
 /**
@@ -267,9 +267,9 @@ function Thumb({ item, guideThumb, root }: { item: PlaylistItem; guideThumb?: Pl
 
   const dur = item.duration != null && Number.isFinite(item.duration) ? formatTime(Math.round(item.duration / 1000)) : null;
   let media: React.ReactNode = null;
-  if (inView && img) media = <img src={img} alt="" loading="lazy" onError={() => setImg(null)} />;
+  if (inView && img) media = <img src={img} alt="" loading="lazy" onLoad={markTall} onError={() => setImg(null)} />;
   else if (inView && img === null && item.video && !videoFailed) {
-    media = <video src={`${item.video}#t=1`} preload="metadata" muted playsInline tabIndex={-1} aria-hidden="true" onError={() => setVideoFailed(true)} />;
+    media = <video src={`${item.video}#t=1`} preload="metadata" muted playsInline tabIndex={-1} aria-hidden="true" onLoadedMetadata={markTall} onError={() => setVideoFailed(true)} />;
   }
   return (
     <span ref={ref} className={`pl-thumb${media ? '' : ' pl-thumb-empty'}`} aria-hidden="true">

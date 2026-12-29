@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
 import type { Project, RunSummary } from './types';
 import { useDebounced } from './useDebounced.ts';
+import { markTall } from './utils.tsx';
 
 // Loaded on demand: it carries a TypeScript parser that only importing needs.
 const ImportScenariosDialog = lazy(() => import('./ImportScenarios.tsx'));
@@ -151,7 +152,7 @@ export default function Report({ project, onOpen, onLog, reportUrl, canImport = 
                     </td>
                     {hasVideo && (
                       <td colSpan={2} className="report-preview">
-                        <video src={`${run.video}#t=0.5`} controls muted preload="metadata" playsInline aria-label={`Pratinjau video ${s.name}`} />
+                        <video src={`${run.video}#t=0.5`} controls muted preload="metadata" playsInline aria-label={`Pratinjau video ${s.name}`} onLoadedMetadata={markTall} />
                       </td>
                     )}
                   </tr>

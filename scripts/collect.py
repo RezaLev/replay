@@ -140,7 +140,7 @@ def warn_old_kit(server_version, base_url, local=None, out=None):
         get = f'  curl -fsSL "{base}/replay-agent-kit.zip" -o {tmp}.zip && rm -rf {tmp} && unzip -oq {tmp}.zip -d {tmp}'
     print(f'Replay: kit agen Anda sudah usang (versi {local}, server {server_version.strip()[:64]}). '
           f'Perbarui agar panduan & unggahan memakai versi terbaru:\n{get}\n'
-          f'  lalu salin isi skills/replay di {tmp} menimpa folder skill agen, tanpa menghapus folder recordings di dalamnya (lihat {base}/agent-setup.txt).',
+          f'  lalu salin isi skills/replay (dan skills/replay-mobile bila terpasang) di {tmp} menimpa folder skill agen, tanpa menghapus folder recordings di dalamnya (lihat {base}/agent-setup.txt).',
           file=out or sys.stderr)
     return True
 
@@ -220,6 +220,29 @@ def local_project(project, root=None):
     (runs / 'project.json').write_text(json.dumps(project_meta, ensure_ascii=False),encoding='utf-8')
     return project_meta, runs
 
+def save_run(folder, project_meta, meta, skema, guide, gimages, video):
+    """Write one recording to its local folder (video already there) and upload it when REPLAY_URL/REPLAY_API_KEY are set."""
+    try:
+        previous=json.loads((folder/'run.json').read_text(encoding='utf-8'))
+        if isinstance(previous.get('annotations'),dict):meta['annotations']=previous['annotations']
+    except (OSError,ValueError):pass
+    (folder/'run.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8')
+    skema['v']=1; meta['skema']=skema
+    (folder/'skema.json').write_text(json.dumps(skema,ensure_ascii=False,indent=2),encoding='utf-8')
+    write_guide(folder, guide, gimages)
+    if guide: meta['guide'] = guide; meta['guideImages'] = gimages
+    remote_url, remote_key = os.environ.get('REPLAY_URL'), os.environ.get('REPLAY_API_KEY')
+    if remote_url and remote_key:
+        try:
+            up = upload_remote(remote_url, remote_key, project_meta, meta, folder / video if video else None)
+            if isinstance(up, dict) and up.get('url'):
+                print(f'Replay: terunggah -> {remote_url.rstrip("/")}{up["url"]}', file=sys.stderr)
+        except (OSError, urllib.error.URLError, ValueError, KeyError) as err:
+            print(f'Replay: gagal unggah ke {remote_url} ({err}); tersimpan lokal.', file=sys.stderr)
+    else:
+        # Local mode: the folder holds run.json, skema.json, guide.json, guide/*, video.* (see SKILL.md 2c).
+        print(f'Replay: disimpan -> {folder}', file=sys.stderr)
+
 def collect(report, project, title, root=None):
     data = json.loads(report.read_text(encoding='utf-8')); evidence = report.parent.resolve(); project = project.resolve()
     project_meta, runs = local_project(project, root)
@@ -252,34 +275,11 @@ def collect(report, project, title, root=None):
         # values typed into secret fields (trace_capture.secret_values) are masked in every other text too
         secrets=(trace or {}).get('secretValues') or []
         events=redact_values(events,secrets)
-        annotations=None
-        try:
-            previous=json.loads((folder/'run.json').read_text(encoding='utf-8'))
-            if isinstance(previous.get('annotations'),dict):annotations=previous['annotations']
-        except (OSError,ValueError):pass
         meta={'id':run_id,'projectId':project_id,'title':name,'reportTitle':title,'batchId':batch_id,'batchLabel':batch_label,'status':attempt.get('status','unknown'),'startedAt':attempt.get('startTime'),'duration':attempt.get('duration'),'approximate':inferred,'videoStart':trace.get('videoStart') if trace else None,'video':f'/replay-files/{project_id}/{run_id}/{video}' if video else None,'events':events}
-        if annotations:meta['annotations']=annotations
-        (folder/'run.json').write_text(json.dumps(meta,ensure_ascii=False,indent=2),encoding='utf-8'); count+=1
         skema=dict((trace or {}).get('skema') or {'langkah':[],'ekspektasi':[]})
         errs=attempt.get('errors') or []
         skema['bukti']=plain_error(errs[0].get('message','')) if errs and attempt.get('status') in ('failed','timedOut') else None
-        skema=redact_values(skema,secrets)
-        skema['v']=1; meta['skema']=skema
-        (folder/'skema.json').write_text(json.dumps(skema,ensure_ascii=False,indent=2),encoding='utf-8')
-        guide = (trace or {}).get('guide'); gimages = (trace or {}).get('guideImages') or {}
-        write_guide(folder, guide, gimages)
-        if guide: meta['guide'] = guide; meta['guideImages'] = gimages
-        remote_url, remote_key = os.environ.get('REPLAY_URL'), os.environ.get('REPLAY_API_KEY')
-        if remote_url and remote_key:
-            try:
-                up = upload_remote(remote_url, remote_key, project_meta, meta, folder / video if video else None)
-                if isinstance(up, dict) and up.get('url'):
-                    print(f'Replay: terunggah -> {remote_url.rstrip("/")}{up["url"]}', file=sys.stderr)
-            except (OSError, urllib.error.URLError, ValueError, KeyError) as err:
-                print(f'Replay: gagal unggah ke {remote_url} ({err}); tersimpan lokal.', file=sys.stderr)
-        else:
-            # Local mode: the folder holds run.json, skema.json, guide.json, guide/*, video.* (see SKILL.md 2c).
-            print(f'Replay: disimpan -> {folder}', file=sys.stderr)
+        save_run(folder, project_meta, meta, redact_values(skema,secrets), (trace or {}).get('guide'), (trace or {}).get('guideImages') or {}, video); count+=1
     return count
 if __name__=='__main__':
     try: print(f'Replay: {collect(Path(sys.argv[1]).resolve(),Path(sys.argv[2]),sys.argv[3])} rekaman disimpan',file=sys.stderr)

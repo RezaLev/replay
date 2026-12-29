@@ -8,6 +8,7 @@ const SECTION_HEADINGS = [
   'API key',
   'Dengan AI agent (paling mudah)',
   'Menjalankan Playwright secara manual',
+  'Aplikasi mobile (Android)',
   'Import skenario',
   'Otomatis dari CI/CD (tanpa AI agent)',
   'Membaca hasil',
@@ -42,14 +43,14 @@ test('panduan: isi lengkap, daftar isi, salin kode, FAQ, dan tampilan ponsel', a
 
   await test.step('Daftar isi menggulir ke bagian Berbagi & hak akses', async () => {
     await toc.getByRole('button', { name: 'Berbagi & hak akses' }).click();
-    await expect(page.getByRole('heading', { level: 2, name: '8. Berbagi & hak akses' })).toBeInViewport();
+    await expect(page.getByRole('heading', { level: 2, name: '9. Berbagi & hak akses' })).toBeInViewport();
     await expect(toc.getByRole('button', { name: 'Berbagi & hak akses' })).toHaveAttribute('aria-current', 'location');
   });
 
   await test.step('Daftar isi menggulir ke bagian terakhir dan tetap menandainya', async () => {
     const last = toc.getByRole('button', { name: 'Tips & pemecahan masalah' });
     await last.click();
-    await expect(page.getByRole('heading', { level: 2, name: '10. Tips & pemecahan masalah' })).toBeInViewport();
+    await expect(page.getByRole('heading', { level: 2, name: '11. Tips & pemecahan masalah' })).toBeInViewport();
     await page.waitForTimeout(1200); // after the smooth scroll settles the observer must not move the highlight away
     await expect(last).toHaveAttribute('aria-current', 'location');
   });

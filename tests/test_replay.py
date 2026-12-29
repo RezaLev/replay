@@ -1,17 +1,22 @@
 import base64
+import contextlib
 import io
 import json
 import os
+import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import zipfile
 from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts'))
 import collect
+import collect_mobile
 import trace_capture
 import localize
 import build_kit
@@ -194,6 +199,8 @@ class BuildKitTest(unittest.TestCase):
                     'skills/replay/scripts/trace_capture.py',
                     'skills/replay/scripts/localize.py',
                     'skills/replay/scripts/run_playwright_replay.mjs',
+                    'skills/replay-mobile/SKILL.md',
+                    'skills/replay/scripts/device_choice.mjs',
                     'mcp/mcp-config.example.json',
                     'ci/github-actions-replay.yml',
                     'rules/AGENTS-replay-snippet.md',
@@ -204,8 +211,16 @@ class BuildKitTest(unittest.TestCase):
 
     def test_agent_setup_lists_every_script_in_the_zip(self):
         setup = (Path(build_kit.ROOT) / 'public' / 'agent-setup.txt').read_text(encoding='utf-8')
-        for _, arcname, _ in build_kit.EXTRA_FILES:
-            self.assertIn(Path(arcname).name, setup)
+        scripts = [p.name for p in (Path(build_kit.KIT_DIR) / 'skills/replay/scripts').iterdir() if p.is_file()]
+        for name in [Path(arcname).name for _, arcname, _ in build_kit.EXTRA_FILES] + scripts:
+            self.assertIn(name, setup)
+
+    def test_setup_asks_what_to_test_and_mobile_asks_the_device(self):
+        setup = (Path(build_kit.ROOT) / 'public' / 'agent-setup.txt').read_text(encoding='utf-8')
+        self.assertLess(setup.index('mau menguji apa? (wajib)'), setup.index('## Langkah 1'))  # before anything is installed
+        mobile = (Path(build_kit.KIT_DIR) / 'skills/replay-mobile/SKILL.md').read_text(encoding='utf-8')
+        for option in ('--device emulator', '--device wireless', '--device usb', '--save-device', '--forget-device', '--devices'):
+            self.assertIn(option, mobile)
 
 
 class LocalizeTest(unittest.TestCase):
@@ -457,6 +472,99 @@ class FakeNode:
         out = self.stdout if self.stdout is not None else json.dumps({'boxes': self.boxes, 'images': paths,
                                                                       'prints': {k: base64.b64encode(v).decode() for k, v in self.prints.items()}})
         return subprocess.CompletedProcess(cmd, 0, stdout=out, stderr='')
+
+
+def _screenrecord(path, first_frame_ms, device_ahead_ms, size='360x800', seconds=2):
+    """An mp4 like Android's screenrecord writes: with the device time of its frames at the end."""
+    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', f'color=white:s={size}:d={seconds}:r=30', '-pix_fmt', 'yuv420p', str(path)], check=True)
+    boot = 5_000_000_000
+    offset = int((first_frame_ms + device_ahead_ms) * 1e6) - boot
+    path.write_bytes(path.read_bytes() + b'#VV1NSC0PET1ME2#' + struct.pack('<IQIQ', 2, offset, 1, boot))
+
+
+class MobileTest(unittest.TestCase):
+    T0 = 1_798_507_600_000
+
+    def test_step_texts(self):
+        edit, view = 'android.widget.EditText', 'android.view.ViewGroup'
+        for action, text in (
+            ({'kind': 'click', 'box': {}, 'el': {'cls': view, 'desc': '\uf1b1, Proyek'}}, 'Ketuk **Proyek**'),
+            ({'kind': 'click', 'el': {'cls': 'android.widget.Button', 'desc': 'Simpan'}}, 'Ketuk tombol **Simpan**'),
+            ({'kind': 'click', 'el': {'cls': 'android.widget.TextView', 'text': 'Network'}}, 'Ketuk **Network**'),
+            ({'kind': 'click', 'el': {'cls': view}, 'locator': {'using': '-android uiautomator', 'value': 'new UiSelector().textContains("Budi")'}}, 'Ketuk **Budi**'),
+            ({'kind': 'click', 'el': {'cls': view}, 'locator': {'using': 'xpath', 'value': '//*[@content-desc="Hapus"]'}}, 'Ketuk **Hapus**'),
+            ({'kind': 'fill', 'value': 'Rumah', 'el': {'cls': edit, 'text': 'Misal: x', 'hint': 'Misal: x', 'above': 'Nama Proyek *'}}, "Isi kolom **Nama Proyek** dengan 'Rumah'"),
+            ({'kind': 'fill', 'value': 'Rumah', 'el': {'cls': edit, 'hint': 'Cari proyek...'}}, "Isi kolom **Cari proyek** dengan 'Rumah'"),
+            ({'kind': 'fill', 'value': '1234', 'secret': True, 'el': {'cls': edit, 'hint': 'PIN'}}, f"Isi kolom **PIN** dengan '{localize.MASK}'"),
+            ({'kind': 'fill', 'value': 'a', 'el': {'cls': 'XCUIElementTypeTextField', 'desc': 'Email'}}, "Isi kolom **Email** dengan 'a'"),
+            ({'kind': 'swipe', 'from': {'x': 5, 'y': 900}, 'to': {'x': 9, 'y': 100}}, 'Geser layar ke atas'),
+            ({'kind': 'swipe', 'direction': 'left'}, 'Geser layar ke kiri'),
+            ({'kind': 'click', 'from': {'x': 1, 'y': 2}}, 'Ketuk layar'),
+            ({'kind': 'back'}, 'Tekan tombol **Kembali** di HP'), ({'kind': 'key', 'value': '66'}, 'Tekan tombol **Enter**'),
+            ({'kind': 'find', 'locator': {'using': 'accessibility id', 'value': 'Lunas'}}, '**Lunas** tidak ditemukan di layar'),
+        ):
+            self.assertEqual(collect_mobile.action_text(action), text)
+
+    def test_clear_before_fill_and_repeated_tries_are_left_out(self):
+        box = {'x': 1, 'y': 1, 'w': 1, 'h': 1}
+        acts = [{'kind': 'clear', 'box': box}, {'kind': 'fill', 'box': box}, {'kind': 'click', 'failed': True}, {'kind': 'click'}, {'kind': 'clear', 'box': box}]
+        self.assertEqual([a['kind'] for a in collect_mobile.tidy_actions(acts)], ['fill', 'click', 'clear'])
+
+    def test_proxy_uses_the_same_secret_pattern(self):
+        js = (Path(build_kit.KIT_DIR) / 'skills/replay/scripts/appium_proxy.mjs').read_text(encoding='utf-8')
+        self.assertIn(f'SECRET = /{localize.SECRET_EL.pattern}/i;', js)
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'butuh ffmpeg')
+    def test_recording_with_video_steps_and_covered_secret(self):
+        t = self.T0; secret = {'x': 20, 'y': 100, 'w': 300, 'h': 40}
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'in' / '001'; src.mkdir(parents=True)
+            _screenrecord(src / 'video.mp4', t + 100, -850)
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=white:s=360x800', '-frames:v', '1', str(src / '001.png')], check=True)
+            shutil.copy(src / '001.png', src / '002.png')
+            vp = {'w': 360, 'h': 800}
+            raw = {'title': 'Masuk', 'file': 'masuk.test.mjs', 'status': 'failed', 'error': 'element ("x") still not displayed after 3000ms', 'startedAt': t, 'recStart': t + 400,
+                   'clockOffset': -850, 'endedAt': t + 4100, 'steps': [{'t': t + 200, 'title': 'Isi PIN 4321'}], 'expects': [{'t': t, 'text': 'Halaman terbuka'}],
+                   'actions': [{'kind': 'fill', 't': t + 1100, 'seen': t + 600, 'value': '4321', 'secret': True, 'el': {'cls': 'android.widget.EditText', 'hint': 'PIN'}, 'box': secret, 'viewport': vp, 'image': '001.png', 'masks': [secret], 'step': 1},
+                               {'kind': 'find', 't': t + 3100, 'failed': True, 'locator': {'using': 'accessibility id', 'value': 'Beranda'}, 'viewport': vp, 'image': '002.png', 'masks': [], 'step': 1}],
+                   'masks': [{'from': t + 600, 'to': t + 1600, 'box': secret}], 'logs': [{'t': t + 1200, 'level': 'error', 'message': 'gagal 4321'}]}
+            (src / 'raw.json').write_text(json.dumps(raw), encoding='utf-8')
+            with contextlib.redirect_stderr(io.StringIO()), unittest.mock.patch.dict(os.environ):
+                os.environ.pop('REPLAY_URL', None)
+                self.assertEqual(collect_mobile.collect_mobile(src.parent, Path(d) / 'app', 'Uji', root=Path(d) / 'rec'), 1)
+            run = next((Path(d) / 'rec').glob('*/*/run.json')).parent
+            meta, guide, skema = (json.loads((run / f).read_text(encoding='utf-8')) for f in ('run.json', 'guide.json', 'skema.json'))
+            # the first frame's own time, not the moment recording was asked for
+            self.assertEqual((meta['videoStart'], meta['approximate']), (trace_capture.iso(t + 100), False))
+            self.assertEqual((meta['title'], meta['status'], meta['duration']), ('masuk.test.mjs › Masuk', 'failed', 4100))
+            self.assertNotIn('4321', json.dumps([meta, guide, skema]))
+            self.assertEqual(skema['bukti'], 'Beranda tidak ditemukan di layar (3 detik)')
+            self.assertEqual(skema['ekspektasi'], ['Halaman terbuka'])
+            fill, miss = guide['steps']
+            self.assertEqual((fill['image'], fill['outline'], fill['group']), ('001.jpg', 500, f'Isi PIN {localize.MASK}'))
+            self.assertTrue(miss['failed'])
+            info = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=duration', '-of', 'csv=p=0', str(run / 'video.mp4')], capture_output=True, text=True).stdout
+            self.assertAlmostEqual(float(info), 4.0, delta=.1)  # the still end of the test is in the video too
+
+            def grey(file, at=None):
+                """Brightness of the middle of the secret field."""
+                seek = ['-ss', str(at)] if at is not None else []
+                return subprocess.run(['ffmpeg', '-v', 'error', *seek, '-i', str(file), '-frames:v', '1', '-vf', 'crop=20:10:160:115,scale=1:1,format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout[0]
+            self.assertLess(grey(run / 'video.mp4', 1.0), 200)
+            self.assertGreater(grey(run / 'video.mp4', 3.0), 230)
+            self.assertLess(grey(run / 'guide' / '001.jpg'), 200)
+
+    def test_without_ffmpeg_the_raw_video_is_never_kept(self):
+        with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, {'PATH': ''}):
+            os.environ.pop('REPLAY_URL', None)
+            src = Path(d) / 'in' / '001'; src.mkdir(parents=True)
+            (src / 'video.mp4').write_bytes(b'x')
+            (src / 'raw.json').write_text(json.dumps({'title': 'a', 'startedAt': 1, 'endedAt': 2, 'recStart': 1, 'actions': []}), encoding='utf-8')
+            with contextlib.redirect_stderr(io.StringIO()):
+                collect_mobile.collect_mobile(src.parent, Path(d) / 'app', 'Uji', root=Path(d) / 'rec')
+            run = next((Path(d) / 'rec').glob('*/*/run.json'))
+            self.assertFalse((run.parent / 'video.mp4').exists())
+            self.assertIsNone(json.loads(run.read_text(encoding='utf-8'))['video'])
 
 
 class GuideBoxesTest(unittest.TestCase):

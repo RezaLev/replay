@@ -32,14 +32,15 @@ export function Highlight({ step, showDot = true }: { step: GuideStep; showDot?:
 function Shot({ step, src, zoom = false, children }: { step: GuideStep; src: string; zoom?: boolean; children?: React.ReactNode }) {
   const vp = step.viewport;
   const zm = zoom && vp ? guideZoom(step) : null;
-  const inner = <div className="gd-shot" style={vp ? { aspectRatio: `${vp.w} / ${vp.h}` } : undefined}>
+  const tall = zoom && vp && vp.h > vp.w ? ' is-tall' : ''; // a phone screen: not as wide as the text
+  const inner = <div className={`gd-shot${zm ? '' : tall}`} style={vp ? { aspectRatio: `${vp.w} / ${vp.h}` } : undefined}>
     <img src={src} alt={step.text} loading="lazy" decoding="async" width={vp?.w} height={vp?.h} draggable={false} />
     <Highlight step={step} showDot={!zm} />
     {children}
   </div>;
   if (!zm || !vp) return inner;
   // The inner shot is laid out z× larger (not CSS-scaled) so borders stay crisp; percentages of the crop box.
-  return <div className="gd-crop" style={{ aspectRatio: `${vp.w} / ${vp.h}` }}>
+  return <div className={`gd-crop${tall}`} style={{ aspectRatio: `${vp.w} / ${vp.h}` }}>
     <div className="gd-crop-inner" style={{ width: `${zm.z * 100}%`, left: `${(-zm.left / vp.w) * zm.z * 100}%`, top: `${(-zm.top / vp.h) * zm.z * 100}%` }}>
       {inner}
     </div>
