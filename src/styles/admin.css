@@ -266,6 +266,9 @@ select.ui-input { appearance: auto; }
 .doc-steps { padding-left: 0; list-style: none; counter-reset: doc-step; display: grid; gap: 10px; }
 .doc-steps li { position: relative; margin: 0 !important; padding: 12px 14px 12px 52px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); counter-increment: doc-step; }
 .doc-steps li::before { content: counter(doc-step); position: absolute; left: 14px; top: 12px; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 999px; background: var(--primary); color: var(--primary-foreground); font-size: 13px; font-weight: 700; }
+.log-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 8px; color: var(--muted-foreground); font-size: 13px; }
+.log-version { color: var(--foreground); font: 700 13px var(--mono); }
+.log-current { padding: 1px 8px; border-radius: 999px; background: var(--primary-soft); color: var(--primary-strong); font-size: 12px; font-weight: 600; }
 .doc-glossary { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 10px 0 8px; }
 .doc-term:last-child:nth-child(odd) { grid-column: 1 / -1; }
 .doc-term { padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); }

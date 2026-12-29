@@ -13,6 +13,7 @@ export type AppRoute =
   | { view: 'settings' }
   | { view: 'admin' }
   | { view: 'guide' }
+  | { view: 'changelog' }
   /** list: which list the Player shows (opened from the folder's Batch / Skema tab); none otherwise. */
   | { view: 'player'; projectId: string; runId: string; list?: ListKind }
   | { view: 'demo' };
@@ -22,6 +23,7 @@ export function parseRoute(pathname: string, search = ''): AppRoute {
   if (path === '/settings') return { view: 'settings' };
   if (path === '/admin') return { view: 'admin' };
   if (path === '/panduan') return { view: 'guide' };
+  if (path === '/changelog') return { view: 'changelog' };
   if (path === '/archive') return { view: 'library', tab: 'archive', folderId: null };
   if (path === '/trash') return { view: 'library', tab: 'trash', folderId: null };
   if (path === '/demo') return { view: 'demo' };
@@ -39,6 +41,7 @@ export function routePath(route: AppRoute): string {
   if (route.view === 'settings') return '/settings';
   if (route.view === 'admin') return '/admin';
   if (route.view === 'guide') return '/panduan';
+  if (route.view === 'changelog') return '/changelog';
   if (route.view === 'demo') return '/demo';
   if (route.view === 'player') return `/recordings/${route.projectId}/${route.runId}${route.list ? `?${LIST_PARAM}=${route.list}` : ''}`;
   if (route.folderId) return `/folders/${route.folderId}`;

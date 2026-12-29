@@ -107,3 +107,20 @@ python3 scripts/collect.py test-results/report.json "$PWD" "E2E lokal"
 ```
 
 `collect.py` hanya membaca video/trace yang berada di bawah folder `report.json`. Jika report ditaruh di tempat lain, arahkan `E2E_OUTPUT_DIR` ke subfolder dari tempat itu.
+
+## 7. Merilis versi
+
+Nomor versi ada di `package.json` dan tampil di sidebar. Isi halaman Changelog diambil dari `CHANGELOG.md`.
+
+1. Pilih nomornya: fitur baru menaikkan angka tengah (1.9.0 → 1.10.0), perbaikan menaikkan angka terakhir (1.9.0 → 1.9.1), dan perubahan yang butuh tindakan pengguna menaikkan angka pertama.
+2. Tulis bagian baru di atas `CHANGELOG.md`: `## 1.10.0 (2026-12-31): Judul`, lalu poin-poinnya. Bila kit berubah, tambahkan baris ``Kit `<versi>` `` dengan nilai dari `shared/kitVersion.ts`.
+3. Naikkan nomornya, commit, lalu beri tag di commit itu:
+
+```sh
+npm version 1.10.0 --no-git-tag-version
+git commit -am "release: 1.10.0"
+git tag -a v1.10.0 -m "Replay 1.10.0"
+git push origin main v1.10.0
+```
+
+`npm test` gagal bila nomor di `package.json`, `package-lock.json`, dan bagian teratas `CHANGELOG.md` berbeda.

@@ -1114,6 +1114,7 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
 .sb-link.active, .sb-folder.active { font-weight: 600; }
 .sb-link.active .icon { color: var(--primary); }
 .sb-count { font-family: var(--mono); font-weight: 600; }
+.sb-version { flex: none; margin-left: auto; color: var(--muted-foreground); font: 500 11.5px var(--mono); }
 /* section labels ("Folder saya", "Admin", …) are small caps headings */
 .sb-section, .sb-parent { color: var(--muted-foreground); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
 .sb-section { margin: 16px 12px 2px; height: 24px; opacity: .85; }

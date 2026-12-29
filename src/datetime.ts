@@ -10,6 +10,9 @@ const hm = (d: Date, seconds: boolean) =>
 /** Calendar day number in WIB (days since epoch). */
 const wibDay = (d: Date) => Date.parse(`${ymdFmt.format(d)}T00:00:00Z`) / 86400000;
 
+/** Calendar day (YYYY-MM-DD), e.g. "23 Des 2026". */
+export const formatDay = (ymd: string): string => dayFmt.format(new Date(`${ymd}T00:00:00+07:00`));
+
 /** Start date + time in WIB, e.g. "23 Des 2026 · 08:12:03 WIB". */
 export const formatDateTimeWib = (value?: string | null): string => {
   if (!valid(value)) return 'Waktu tidak tersedia';

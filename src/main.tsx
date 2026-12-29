@@ -10,6 +10,7 @@ import Player, { type PlayerProps } from './Player.tsx';
 import HistoryModal from './HistoryModal.tsx';
 import Settings from './Settings.tsx';
 import Guide from './Guide.tsx';
+import Changelog from './Changelog.tsx';
 import Sidebar from './Sidebar.tsx';
 import { pref } from './pref.ts';
 import { PageTitle } from './TopBar.tsx';
@@ -256,6 +257,7 @@ function App() {
     if (route.view === 'settings') document.title = `${appName} — Profil & pengaturan`;
     else if (route.view === 'admin') document.title = `${appName} — Manajemen pengguna`;
     else if (route.view === 'guide') document.title = `${appName} — Panduan`;
+    else if (route.view === 'changelog') document.title = `${appName} — Changelog`;
     else if (route.view === 'demo') document.title = `${appName} — Contoh rekaman`;
     else if (route.view === 'player') document.title = recording ? `${appName} — ${recording.title}` : `${appName} — Rekaman`;
     else if (route.folderId) {
@@ -392,11 +394,13 @@ function App() {
     settingsActive: route.view === 'settings',
     adminActive: route.view === 'admin',
     guideActive: route.view === 'guide',
+    changelogActive: route.view === 'changelog',
     onSelect: (p: Project) => navigate({ view: 'library', tab: 'recordings', folderId: p.id }),
     onShowAll: () => navigate({ view: 'library', tab: 'recordings', folderId: null }),
     onSettings: () => navigate({ view: 'settings' }),
     onAdmin: () => navigate({ view: 'admin' }),
     onGuide: () => navigate({ view: 'guide' }),
+    onChangelog: () => navigate({ view: 'changelog' }),
     onLogout: logout,
     onAddFolder: () => setFolderModal({ action: 'create' }),
     onFolderAction: (action: 'rename' | 'delete' | 'share', project: Project) => setFolderModal({ action, project }),
@@ -469,6 +473,7 @@ function App() {
         {route.view === 'settings' && <Settings user={authUser} onNotify={showToast} />}
         {route.view === 'admin' && <Admin user={authUser} onNotify={showToast} />}
         {route.view === 'guide' && <Guide onNotify={showToast} />}
+        {route.view === 'changelog' && <Changelog />}
         {(route.view === 'player' || route.view === 'demo') && (
           <div className="player-col rp-page">
             {recordingLoading ? (

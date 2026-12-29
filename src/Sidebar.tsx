@@ -3,6 +3,7 @@ import { Icon } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
 import type { AuthUser, Project } from './types';
 import { useBrandName } from './brand.ts';
+import { version as APP_VERSION } from '../package.json';
 
 interface SidebarProps {
   projects?: Project[];
@@ -12,6 +13,7 @@ interface SidebarProps {
   onSettings?: () => void;
   onAdmin?: () => void;
   onGuide?: () => void;
+  onChangelog?: () => void;
   onLogout?: () => void;
   onAddFolder?: () => void;
   onFolderAction?: (action: 'rename' | 'delete' | 'share', project: Project) => void;
@@ -19,6 +21,7 @@ interface SidebarProps {
   settingsActive?: boolean;
   adminActive?: boolean;
   guideActive?: boolean;
+  changelogActive?: boolean;
   user?: AuthUser | null;
   /** Desktop icon-rail mode (64px). Ignored on mobile, which keeps the drawer. */
   collapsed?: boolean;
@@ -51,7 +54,7 @@ function LogoutDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm
   </UiDialog>;
 }
 
-export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
+export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onChangelog, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, changelogActive = false, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
   const appName = useBrandName();
   const [menu, setMenu] = useState<FolderMenuState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -172,7 +175,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
       <hr className="sb-divider" />
       <div className="sb-scroll" onScroll={() => menu && setMenu(null)}>
         <nav className="sb-nav" aria-label="Navigasi utama">
-          <button type="button" aria-label="Semua rekaman" data-tip="Semua rekaman" className={`sb-link${(homeActive ?? (!selected && !settingsActive && !adminActive && !guideActive)) ? ' active' : ''}`} onClick={() => { close(); onShowAll?.(); }}>
+          <button type="button" aria-label="Semua rekaman" data-tip="Semua rekaman" className={`sb-link${(homeActive ?? (!selected && !settingsActive && !adminActive && !guideActive && !changelogActive)) ? ' active' : ''}`} onClick={() => { close(); onShowAll?.(); }}>
             <Icon name="library" size={15} /><span>Semua rekaman</span><small className="sb-count" aria-hidden="true">{totalRuns}</small>
           </button>
         </nav>
@@ -222,6 +225,9 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
         </button>}
         {onSettings && <button type="button" aria-label="Pengaturan" data-tip="Pengaturan" className={`sb-link${settingsActive ? ' active' : ''}`} onClick={() => { close(); onSettings(); }}>
           <Icon name="settings" size={15} /><span>Pengaturan</span>
+        </button>}
+        {onChangelog && <button type="button" aria-label={`Changelog, versi ${APP_VERSION}`} data-tip={`Changelog · v${APP_VERSION}`} className={`sb-link${changelogActive ? ' active' : ''}`} onClick={() => { close(); onChangelog(); }}>
+          <Icon name="sparkles" size={15} /><span>Changelog</span><small className="sb-version">v{APP_VERSION}</small>
         </button>}
       </nav>
       <div className="sb-me-wrap">

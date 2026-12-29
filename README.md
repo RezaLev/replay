@@ -6,6 +6,7 @@ Aplikasi web untuk memutar dan membagikan rekaman pengujian web (Playwright) dan
 - **Prompt setup AI Agent (Skill, MCP, Script, CI):** [public/agent-setup.txt](public/agent-setup.txt) (GitHub: [agent-setup.txt](https://github.com/RezaLev/replay/blob/main/public/agent-setup.txt) · Raw: [raw](https://raw.githubusercontent.com/RezaLev/replay/main/public/agent-setup.txt))
 - **Starter Kit Bundle (`.zip`):** [public/replay-agent-kit.zip](public/replay-agent-kit.zip) (atau `<REPLAY_URL>/replay-agent-kit.zip`)
 - **Arsitektur & roadmap:** [docs/plan.md](docs/plan.md)
+- **Perubahan tiap versi:** [CHANGELOG.md](CHANGELOG.md) · **Kebutuhan untuk merekam:** [docs/kebutuhan-rekam.md](docs/kebutuhan-rekam.md)
 
 ---
 

@@ -28,7 +28,7 @@ psql "$E2E_PG_ADMIN_URL" -v ON_ERROR_STOP=1 -q \
   -c "CREATE DATABASE \"$E2E_DB\"" >&2
 
 if [[ ! -f dist/index.html || -n "${E2E_BUILD:-}" ]] ||
-   [[ -n "$(find src shared index.html login.html share.html public agent-kit -newer dist/index.html -type f 2>/dev/null | head -1)" ]]; then
+   [[ -n "$(find src shared index.html login.html share.html public agent-kit CHANGELOG.md package.json -newer dist/index.html -type f 2>/dev/null | head -1)" ]]; then
   echo "[e2e] build dist/"
   npm run build >&2
 fi
