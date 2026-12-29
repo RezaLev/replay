@@ -1,5 +1,11 @@
 # Catatan update
 
+## 29 Desember 2026: Panduan mobile dilengkapi (tanpa kit baru)
+
+- Bagian **Aplikasi mobile** di halaman Panduan sekarang memuat perbandingan emulator, HP wireless, dan HP kabel, serta langkah menyiapkan masing-masing.
+- Ada 5 tanya jawab mobile baru: HP tidak terdeteksi, ffmpeg tidak ditemukan, aplikasi pembantu Appium, aplikasi dipasang ulang, dan rekaman yang tidak muncul.
+- `README.md` menjelaskan cara merekam aplikasi Android.
+
 ## 29 Desember 2026: salinan lokal dihapus setelah terunggah (kit `4771a13a91c2`)
 
 - **Rekaman yang sudah lengkap di server tidak lagi menumpuk di komputer.** Kit menghapus salinan lokalnya setelah jawaban server cocok dengan yang dikirim: video, jumlah log, skema, serta langkah dan gambar Panduan.

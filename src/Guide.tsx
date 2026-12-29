@@ -61,6 +61,12 @@ const RUNNER_FLAGS: [string, ReactNode][] = [
   ['-- <argumen>', <>Semua setelah <code>--</code> diteruskan apa adanya ke <code>playwright test</code> (file spec, <code>--project</code>, <code>--grep</code>, dll.).</>],
 ];
 
+const MOBILE_DEVICES: [string, ReactNode, ReactNode][] = [
+  ['Emulator', <>Data aman: semua perubahan dibuang setelah tes. Tidak butuh HP, dan kondisinya sama di setiap tes.</>, <>Paling berat: sekitar 8,5 GB disk dan 6–7 GB RAM. Perilaku khas merek HP tertentu tidak terlihat.</>],
+  ['HP wireless', <>Ringan untuk komputer, tanpa kabel, dan diuji di HP sungguhan.</>, <>Harus satu Wi-Fi, dan tes gagal bila sambungan putus. Port bisa berubah setiap kali wireless debugging dinyalakan ulang.</>],
+  ['HP kabel', <>Ringan untuk komputer dan paling stabil untuk HP sungguhan.</>, <>HP harus tetap tersambung kabel data selama tes. Tes berjalan di data asli HP, sama seperti wireless.</>],
+];
+
 const MOBILE_FLAGS: [string, ReactNode][] = [
   ['--device <jenis>', <><code>emulator</code>, <code>wireless</code> (HP lewat Wi-Fi), atau <code>usb</code> (HP lewat kabel). Wajib dipilih, kecuali sudah disimpan.</>],
   ['--save-device', <>Ingat pilihan perangkat ini untuk proyek ini, di komputer Anda. <code>--forget-device</code> melupakannya.</>],
@@ -403,6 +409,35 @@ use: {
         <SectionTitle n={5}>Aplikasi mobile (Android)</SectionTitle>
         <p>Tes Appium untuk aplikasi Android (native, Flutter, React Native/Expo) direkam lewat <code>run_appium_replay.mjs</code> di kit yang sama. Hasilnya sama dengan web: video layar HP, langkah, Skema, dan Panduan bergambar.</p>
         <p>Yang dibutuhkan: Node.js 20+, Python 3.9+, <strong>ffmpeg</strong>, Android SDK, emulator atau HP Android, serta Appium dan driver UiAutomator2 di proyek Anda.</p>
+        <h3>Pilih perangkat</h3>
+        <DocTable label="Perbandingan perangkat mobile" head={['Perangkat', 'Kelebihan', 'Kekurangan']} rows={MOBILE_DEVICES} />
+        <p>Untuk mulai, pakai <strong>HP kabel</strong> bila punya HP Android, atau <strong>emulator</strong> bila tes mengosongkan data aplikasi. Agent menanyakannya setiap kali akan menguji; minta “simpan pilihan ini” bila tidak mau ditanya lagi untuk proyek tersebut.</p>
+        <h3>Siapkan emulator</h3>
+        <p>Cukup sekali. Butuh Android command-line tools dan Java 17. Untuk komputer Intel/AMD, ganti <code>arm64-v8a</code> dengan <code>x86_64</code>.</p>
+        {code('bash', `sdkmanager "platform-tools" "emulator" "system-images;android-35;google_apis;arm64-v8a"
+avdmanager create avd -n replay -k "system-images;android-35;google_apis;arm64-v8a" -d pixel_7`)}
+        <p>Emulator tidak perlu dibuka dulu. Runner menyalakannya sendiri, dan emulator itu tidak boleh sedang terbuka.</p>
+        <h3>Siapkan HP</h3>
+        <p>Aktifkan <strong>Opsi pengembang</strong> dulu: buka Setelan → Tentang ponsel, lalu ketuk <strong>Nomor build</strong> 7 kali (di Xiaomi: <strong>Versi OS</strong> atau <strong>Versi MIUI</strong>).</p>
+        <p><strong>Lewat kabel:</strong></p>
+        <ol className="doc-list">
+          <li>Di Opsi pengembang, nyalakan <strong>USB debugging</strong>.</li>
+          <li>Sambungkan HP dengan kabel data, bukan kabel yang hanya mengisi daya.</li>
+          <li>Buka kunci HP dan setujui permintaan yang muncul di layarnya.</li>
+        </ol>
+        <p><strong>Lewat Wi-Fi</strong> (Android 11 ke atas, HP dan komputer di Wi-Fi yang sama):</p>
+        <ol className="doc-list">
+          <li>Di Opsi pengembang, nyalakan dan buka <strong>Wireless debugging</strong>.</li>
+          <li>Pilih <strong>Pair device with pairing code</strong>, lalu jalankan <code>adb pair</code> dengan alamat dan kode yang tampil. Bila memakai Android Studio, Anda juga bisa memindai QR dari Device Manager → <strong>Pair Devices Using Wi-Fi</strong>.</li>
+          <li>Kembali ke halaman utama Wireless debugging, lalu jalankan <code>adb connect</code> dengan alamat di sana. Port-nya berbeda dari port pairing.</li>
+        </ol>
+        {code('bash', `adb pair 192.168.1.20:37123      # alamat di jendela kode pairing
+adb connect 192.168.1.20:41555   # alamat di halaman utama Wireless debugging`)}
+        <p><strong>Xiaomi, Redmi, dan POCO</strong> (kabel maupun Wi-Fi): nyalakan juga <strong>Instal via USB</strong> dan <strong>USB debugging (Setelan keamanan)</strong>.</p>
+        <p>Periksa hasilnya. Perangkat yang siap akan tampil di daftar:</p>
+        {code('bash', `node <skill-dir>/scripts/run_appium_replay.mjs --devices --project-root "$PWD"`)}
+        <Callout tone="warn" icon="lock">Tes di HP berjalan di data asli. Bila tes memasang ulang atau mengosongkan aplikasi, pakai versi uji dengan <code>applicationId</code> lain supaya data di aplikasi asli tidak hilang. Nyalakan juga Jangan Ganggu agar notifikasi pribadi tidak ikut terekam.</Callout>
+        <h3>Jalankan dan rekam</h3>
         {code('bash', `export REPLAY_URL="${origin}"
 export REPLAY_API_KEY="rk_…"
 
@@ -411,7 +446,6 @@ node <skill-dir>/scripts/run_appium_replay.mjs \\
   --project-root "$PWD" \\
   --device usb \\
   -- npm test`)}
-        <p>Agent menanyakan perangkatnya setiap kali akan menguji: <strong>emulator</strong>, <strong>HP wireless</strong>, atau <strong>HP kabel</strong>. Minta “simpan pilihan ini” bila tidak mau ditanya lagi untuk proyek tersebut.</p>
         <DocTable label="Opsi runner mobile" head={['Opsi', 'Fungsi']} rows={MOBILE_FLAGS.map(([f, d]) => [<code key="f">{f}</code>, d])} />
         <h3>Menghubungkan tes</h3>
         <p>Sambungkan klien Appium ke alamat di <code>APPIUM_URL</code>, lalu laporkan judul, langkah, dan hasil tes. Cukup sekali di helper tes:</p>
@@ -423,8 +457,6 @@ await driver.execute('replay: end', { status: 'passed' }); // atau { status: 'fa
         <p>Tanpa perintah itu, satu sesi Appium menjadi satu rekaman dan langkahnya diambil dari ketukan serta ketikan saja.</p>
         <ul className="doc-list">
           <li>Kolom rahasia (kata sandi, PIN, OTP, token, …) ditutup kotak abu-abu di video dan gambar. Rahasia yang tampil sebagai teks biasa tidak dikenali, jadi pakai data dummy.</li>
-          <li>HP sungguhan bisa lewat kabel USB atau wireless debugging. Nyalakan Jangan Ganggu agar notifikasi tidak ikut terekam.</li>
-          <li>Bila tes mengosongkan data aplikasi, pakai versi uji dengan <code>applicationId</code> lain agar data di aplikasi asli tidak hilang.</li>
           <li>Sudah diuji di emulator dan HP Android; iOS belum diuji.</li>
           <li>Request network tidak terekam, dan katalog skenario tidak dibuat otomatis.</li>
           <li>Pada tes lebih dari 3 menit, posisi langkah di video hanya perkiraan.</li>
@@ -620,6 +652,21 @@ curl -H "Authorization: Bearer rk_…" ${origin}/api/replay/projects
           </Faq>
           <Faq q="Unggahan ditolak karena ukuran">
             <p>Batas per rekaman: video dan gambar Panduan ≤ 500 MB gabungan, tiap gambar ≤ 1 MB (maks 300 langkah), maks 2.000 event. Server juga menolak unggahan baru saat penyimpanan hampir penuh (bawaan 9,5 GB); cek di <strong>Pengaturan → Penyimpanan</strong>.</p>
+          </Faq>
+          <Faq q="Mobile: HP tidak terdeteksi">
+            <p>Jalankan <code>adb devices</code>. Bila tertulis <code>unauthorized</code>, buka kunci HP dan setujui permintaan USB debugging. Bila HP tidak muncul lewat kabel, coba kabel data lain dan pastikan USB debugging menyala. Bila tidak muncul lewat Wi-Fi, jalankan lagi <code>adb connect</code> dengan port terbaru dari halaman utama Wireless debugging.</p>
+          </Faq>
+          <Faq q="Mobile: muncul “ffmpeg tidak ditemukan”">
+            <p>ffmpeg wajib ada karena dipakai untuk menutup kolom rahasia dan mengolah video. Pasang dengan <code>brew install ffmpeg</code> (macOS), <code>winget install ffmpeg</code> (Windows), atau <code>apt install ffmpeg</code> (Linux), lalu buka terminal baru.</p>
+          </Faq>
+          <Faq q="Mobile: ada aplikasi Appium muncul di HP">
+            <p>Appium memasang 3 aplikasi pembantu untuk mengendalikan layar, cukup sekali berapa pun jumlah tesnya. Runner menghapus yang dipasangnya setelah tes selesai. Bila ada yang tertinggal, runner mencetak namanya; hapus dengan <code>adb uninstall &lt;nama&gt;</code>.</p>
+          </Faq>
+          <Faq q="Mobile: aplikasi dipasang ulang di setiap tes">
+            <p>Itu terjadi bila kapabilitas <code>appium:app</code> diisi di setiap sesi. Isi di sesi pertama saja. Sesi berikutnya cukup <code>appium:appPackage</code> dan <code>appium:appActivity</code>, sehingga Appium hanya mengosongkan datanya.</p>
+          </Faq>
+          <Faq q="Mobile: tes selesai tapi tidak ada rekaman">
+            <p>Pesan “tidak ada sesi Appium yang terekam” berarti tes tersambung langsung ke server Appium, bukan lewat runner. Ubah klien Appium di tes agar memakai alamat dari <code>APPIUM_URL</code>.</p>
           </Faq>
           <Faq q="Bagaimana menjaga data tetap aman?">
             <p>Jalankan di staging dengan data dummy. Replay menyensor field rahasia di langkah, network, console, dan teks Panduan, tetapi video dan gambar Panduan merekam layar apa adanya. Jangan bagikan link publik untuk rekaman yang berisi data nyata.</p>

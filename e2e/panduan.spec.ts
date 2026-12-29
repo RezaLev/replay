@@ -39,6 +39,13 @@ test('panduan: isi lengkap, daftar isi, salin kode, FAQ, dan tampilan ponsel', a
     await expect(page.getByRole('region', { name: 'Tool MCP' }).getByRole('rowheader', { name: 'import_scenarios' })).toBeAttached();
   });
 
+  await test.step('Panduan mobile memuat perbandingan dan cara menyiapkan perangkat', async () => {
+    const devices = page.getByRole('region', { name: 'Perbandingan perangkat mobile' });
+    for (const name of ['Emulator', 'HP wireless', 'HP kabel']) await expect(devices.getByRole('rowheader', { name })).toBeAttached();
+    for (const name of ['Siapkan emulator', 'Siapkan HP']) await expect(page.getByRole('heading', { level: 3, name })).toBeAttached();
+    await expect(page.locator('details.doc-faq', { hasText: 'Mobile: HP tidak terdeteksi' })).toBeAttached();
+  });
+
   const toc = page.getByRole('navigation', { name: 'Di halaman ini' });
 
   await test.step('Daftar isi menggulir ke bagian Berbagi & hak akses', async () => {
