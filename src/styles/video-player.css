@@ -76,6 +76,8 @@
   .vp.is-full .vp-legend { display: inline-flex; order: -1; margin: 0; }
   .vp.is-full .vp-time { flex: 1; }
 }
+/* 320px phones: previous/next + fullscreen still fit */
+@container (max-width: 320px) { .vp-controls { gap: 0; } .vp-btn { min-width: 32px; padding: 0 6px; } }
 
 /* ---- fullscreen: fills the window ---- */
 html.vp-lock, html.vp-lock body { overflow: hidden; }

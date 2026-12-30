@@ -202,7 +202,6 @@ select.ui-input { appearance: auto; }
 .set-storage .adm-storage-row small { font-family: var(--mono); font-size: 12px; }
 @media (max-width: 900px) {
   .adm-page { padding: 24px 16px 40px; }
-  .set-section { grid-template-columns: 1fr; gap: 16px; }
 }
 
 /* ---------- v7 redesign: Panduan docs page ---------- */
@@ -231,6 +230,7 @@ select.ui-input { appearance: auto; }
 .doc-page .adm-doc-body > section { padding: 32px 0 8px; border-top: 1px solid var(--border); scroll-margin-top: 24px; }
 .doc-page .adm-doc-body > section:first-child { border-top: 0; }
 .doc-page .adm-doc h2 { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; font-size: 21px; font-weight: 700; letter-spacing: -.015em; }
+.doc-page-single .adm-doc h2 { display: block; } /* no number tile; titles may hold inline code */
 .doc-num { display: grid; place-items: center; flex: none; width: 30px; height: 30px; border-radius: 10px; background: var(--primary-soft); color: var(--primary-strong); font-size: 14px; font-weight: 700; }
 .doc-page .adm-doc p { color: color-mix(in oklch, var(--foreground) 75%, var(--muted-foreground)); font-size: 15px; line-height: 1.7; }
 .doc-callout { display: flex; gap: 12px; padding: 14px 16px; border-radius: 12px; font-size: 13.5px !important; line-height: 1.55 !important; }
@@ -303,12 +303,14 @@ select.ui-input { appearance: auto; }
 .doc-end { height: 1px; }
 .doc-stack { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 @media (max-width: 1100px) {
+  .set-section { grid-template-columns: 1fr; gap: 16px; } /* the API key table does not fit beside the 280px column */
   .doc-page { grid-template-columns: minmax(0, 780px); justify-content: center; }
   .doc-toc { display: none; }
 }
 @media (max-width: 700px) {
   .doc-paths { grid-template-columns: 1fr; }
   .doc-glossary { grid-template-columns: 1fr; }
+  .doc-page .adm-doc :is(p, li) code { white-space: normal; overflow-wrap: anywhere; }
   .doc-page .adm-copy .adm-inline-row { flex-wrap: wrap; }
   .doc-page .adm-copy .ui-input { flex: 1 1 100%; min-width: 0; }
 }

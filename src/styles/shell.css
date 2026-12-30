@@ -1002,7 +1002,8 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
 .page-head-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .page-title { margin: 0; color: var(--foreground); font: 650 30px/1.2 var(--font); letter-spacing: -.025em; overflow-wrap: anywhere; }
 .page-sub { margin: 6px 0 0; max-width: 70ch; color: var(--muted-foreground); font-size: 15px; line-height: 1.5; }
-.page-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: none; margin-left: auto; }
+/* may shrink, so the buttons wrap instead of pushing the page wider than a phone screen */
+.page-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; flex: 0 1 auto; min-width: 0; margin-left: auto; }
 .page-back {
   display: inline-grid; place-items: center; flex: none; width: 32px; height: 32px; margin-top: 2px;
   border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text-2); cursor: pointer;
@@ -1023,7 +1024,7 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
 }
 .page-head-compact .page-back:hover, .page-head-compact .page-actions .record-manage:hover, .page-head-compact .page-actions .record-manage.open { background: var(--accent); color: var(--foreground); }
 .page-head-compact .heading-menu-wrap { display: inline-flex; }
-.page-head-compact .page-actions { flex-wrap: nowrap; margin-left: 0; }
+.page-head-compact .page-actions { flex: none; flex-wrap: nowrap; margin-left: 0; }
 .adm-page > .page-head { margin-bottom: 24px; }
 @media (max-width:900px) {
   .page-title { font-size: 26px; }
