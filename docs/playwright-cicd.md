@@ -25,7 +25,7 @@ Video dan gambar Panduan diunggah **langsung ke R2** lewat presigned PUT URL, ja
 
 ## Prasyarat
 
-1. **API key Replay** — buat di web Replay: **Profil & pengaturan → API keys**. Scope minimal `read,write` (`share` hanya jika CI perlu membuat link publik). Simpan key (`rk_…`) — hanya ditampilkan sekali.
+1. **API key Replay** — buat di web Replay: **Pengaturan → API keys**. Scope minimal `read,write` (`share` hanya jika CI perlu membuat link publik). Simpan key (`rk_…`) — hanya ditampilkan sekali.
 2. **Helper script** — ada dua opsi:
    - Unduh `replay-agent-kit.zip` dari `https://<REPLAY_URL>/replay-agent-kit.zip` (atau dari `public/replay-agent-kit.zip` di repo ini), atau
    - Copy langsung dari folder `agent-kit/skills/replay/` di repository ini.

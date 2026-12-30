@@ -22,4 +22,4 @@ Aturan singkat untuk agent:
 3. Alur lengkap untuk klien: import katalog skenario → jalankan tes → unggah (`collect.py`). Runner melakukan ketiganya; tanpa runner pakai `import_scenarios.py` atau MCP `import_scenarios` dengan `projectPath` yang sama.
 4. Selalu verifikasi dari hasil `commit_recording` (`eventCount`, `hasVideo`, `guideSteps`/`guideImages`, tanpa `guideMissingImages`, `skema`) lalu `get_recording` (`includeEvents: false`: `startedAt`, `batchId`, `video`, `panduan`), dan laporkan ke pengguna bila ada yang hilang.
 
-Dokumentasi integrasi Playwright CI/CD lengkap (GitHub Actions, GitLab CI, troubleshooting, keamanan) ada di [`docs/playwright-cicd.md`](../docs/playwright-cicd.md) dan versi interaktif di halaman **Panduan** (`/panduan`) pada aplikasi web.
+CI lain (GitLab, Jenkins, dll.): langkahnya sama dengan `ci/github-actions-replay.yml`. Setel `REPLAY_URL` dan `REPLAY_API_KEY` sebagai variabel rahasia, unduh dan ekstrak zip kit, lalu jalankan wrapper dengan `--project-root` berisi root repo. Panduan lengkap ada di halaman **Panduan** (`/panduan`) pada aplikasi web.

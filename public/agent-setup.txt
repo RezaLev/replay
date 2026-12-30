@@ -30,7 +30,7 @@ Sebelum mengunduh atau memasang apa pun, tanyakan ke pengguna **jenis aplikasi y
 ## Langkah 1 — Kumpulkan konfigurasi dengan aman
 Jika belum diberikan pengguna atau diset di environment:
 1. Minta pengguna **`REPLAY_URL`** (contoh hosted: `https://replay-app.<subdomain>.workers.dev`, atau lokal: `http://127.0.0.1:5173`).
-2. Minta pengguna **`REPLAY_API_KEY`** (`rk_...` dari menu **Profil & pengaturan → API keys** di web Replay; scope minimal `read,write`, tambah `share` hanya jika agent boleh membuat link publik).
+2. Minta pengguna **`REPLAY_API_KEY`** (`rk_...` dari menu **Pengaturan → API keys** di web Replay; scope minimal `read,write`, tambah `share` hanya jika agent boleh membuat link publik).
 3. Jangan pernah menaruh `REPLAY_API_KEY` ke file yang ter-commit ke Git (`.gitignore` / env lokal / user-level config saja).
 
 ## Langkah 2 — Unduh & ekstrak Replay Agent Starter Kit (`.zip`)

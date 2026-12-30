@@ -112,7 +112,7 @@ Salin seluruh isi `skills/replay/` (termasuk `VERSION`), jangan hanya satu scrip
 
 ### Punya MCP tapi tidak punya `REPLAY_API_KEY`?
 Script butuh API key, MCP tidak memberikannya. Pilihan, urut dari yang terbaik:
-1. Minta pengguna membuat API key (**Profil & pengaturan → API keys**, scope `read,write`) dan menaruhnya di environment, lalu jalankan jalur default.
+1. Minta pengguna membuat API key (**Pengaturan → API keys**, scope `read,write`) dan menaruhnya di environment, lalu jalankan jalur default.
 2. Jalankan script **tanpa** `REPLAY_URL`/`REPLAY_API_KEY` sehingga hasilnya tersimpan lokal, lalu unggah file-file itu lewat MCP persis seperti di bagian 2c. Ini jalur paling andal untuk agent yang hanya punya MCP. Dalam mode lokal `collect.py` mencetak satu baris per rekaman: `Replay: disimpan -> <folder>`; setiap `<folder>` itu satu rekaman untuk diunggah.
 
 ## 2. Unggah manual lewat MCP (tanpa trace / tanpa script)

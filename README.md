@@ -52,7 +52,7 @@ npm run share       # jalankan server share lokal + Cloudflare Tunnel (mode loka
 
 Cara termudah memasang Replay ke proyek lain (baik untuk AI coding agent maupun GitHub Actions CI):
 
-1. Buat API key di **Profil & pengaturan → API keys**.
+1. Buat API key di **Pengaturan → API keys**.
 2. Berikan tautan prompt ini ke AI agent Anda (bersama `REPLAY_URL` dan `REPLAY_API_KEY`) — agent akan otomatis mengunduh `replay-agent-kit.zip`, memasang MCP HTTP, menyalin skill & script capture Playwright, serta menyesuaikan `playwright.config`:
    - **GitHub:** `https://github.com/RezaLev/replay/blob/main/public/agent-setup.txt`
    - **Raw:** `https://raw.githubusercontent.com/RezaLev/replay/main/public/agent-setup.txt`

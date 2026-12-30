@@ -276,7 +276,7 @@ function App() {
     else document.title = `${appName} — Semua rekaman`;
   }, [route, projects, recording, appName]);
 
-  const gs = useGettingStarted(projects, Boolean(authUser));
+  const gs = useGettingStarted(projects, Boolean(authUser), route.view === 'guide');
   useEffect(() => { if (route.view === 'player') markStep('player'); }, [route.view]);
   useEffect(() => { if (folderModal?.action === 'share') markStep('share'); }, [folderModal]);
   /** Navigate, then scroll to a section once the page has rendered. */
@@ -289,7 +289,13 @@ function App() {
   const skemaFolder = projects.find(p => !p.recordingsOnly && p.runs.length);
   const gsActions = {
     settings: () => goTo({ view: 'settings' }, 'settings-api-keys'),
-    guide: (section?: string) => (section ? goTo({ view: 'guide' }, section) : navigate({ view: 'guide' })),
+    guide: (section?: string) => {
+      navigate({ view: 'guide' });
+      if (!section) return;
+      // Guide scrolls to the hash when it mounts, or on this event when it is already open.
+      history.replaceState(null, '', `#${section}`);
+      window.dispatchEvent(new HashChangeEvent('hashchange'));
+    },
     latest: latestRun ? () => openRun(latestRun.p, latestRun.r) : null,
     skema: skemaFolder ? () => navigate({ view: 'library', tab: 'recordings', folderId: skemaFolder.id }) : null,
     share: ownFolders[0] ? () => setFolderModal({ action: 'share', project: ownFolders[0] }) : null,

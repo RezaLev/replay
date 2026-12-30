@@ -47,11 +47,15 @@ export function markStep(id: StepId) {
   window.dispatchEvent(new Event(EVENT));
 }
 
-export function useGettingStarted(projects: Project[], loggedIn: boolean) {
+/** quiet: the current page is being read (Panduan), so the panel does not open by itself there. */
+export function useGettingStarted(projects: Project[], loggedIn: boolean, quiet = false) {
   const [, bump] = useState(0);
   const [hasKey, setHasKey] = useState(false);
   const runs = projects.flatMap(p => p.runs);
   const [mode, setModeState] = useState<Mode | null>(() => pref.get(MODE_KEY) as Mode | null);
+  // On a quiet page an open panel stays minimized until the user opens it there; elsewhere it shows again.
+  const [openedHere, setOpenedHere] = useState(false);
+  useEffect(() => { if (!quiet) setOpenedHere(false); }, [quiet]);
 
   useEffect(() => {
     const on = () => { bump(n => n + 1); setModeState(pref.get(MODE_KEY) as Mode | null); };
@@ -77,18 +81,19 @@ export function useGettingStarted(projects: Project[], loggedIn: boolean) {
   };
   const count = Object.values(done).filter(Boolean).length;
   // First visit: open for a user without recordings; everyone else starts minimized.
-  const effective: Mode = mode ?? (runs.length ? 'min' : 'open');
-  const setMode = (m: Mode) => { pref.set(MODE_KEY, m); setModeState(m); };
+  const wanted: Mode = mode ?? (runs.length ? 'min' : 'open');
+  const effective: Mode = quiet && !openedHere && wanted === 'open' ? 'min' : wanted;
+  const setMode = (m: Mode) => { setOpenedHere(quiet); pref.set(MODE_KEY, m); setModeState(m); };
   const allDone = count === STEPS.length;
   /** "Tampilkan lagi" (Pengaturan): open the panel again, keeping the finished steps. */
   const reopen = () => { if (allDone) pref.set(SEEN_KEY, '1'); setMode('open'); };
   /** Completion screen: all steps done and not dismissed yet. */
   const finished = allDone && pref.get(SEEN_KEY) !== '1';
   const dismiss = () => { pref.set(SEEN_KEY, '1'); setMode('closed'); };
-  return { done, count, total: STEPS.length, mode: effective, setMode, empty: runs.length === 0, allDone, finished, reopen, dismiss };
+  return { done, count, total: STEPS.length, mode: effective, setMode, quiet, empty: runs.length === 0, allDone, finished, reopen, dismiss };
 }
 
-export default function GettingStarted({ done, count, total, mode, setMode, empty, allDone, finished, dismiss, actions }: ReturnType<typeof useGettingStarted> & { actions: StepActions }) {
+export default function GettingStarted({ done, count, total, mode, setMode, quiet, empty, allDone, finished, dismiss, actions }: ReturnType<typeof useGettingStarted> & { actions: StepActions }) {
   // Until the user picks a step, show the first one not done yet (done-state loads async, e.g. API keys).
   const [picked, setPicked] = useState<number | null>(null);
   const firstOpen = STEPS.findIndex(s => !done[s.id]);
@@ -98,9 +103,10 @@ export default function GettingStarted({ done, count, total, mode, setMode, empt
   const [confirming, setConfirming] = useState(false);
   const [noVideo, setNoVideo] = useState<Record<number, boolean>>({});
   // Nothing recorded yet: show the steps on every visit (page load), even if minimized or closed before.
-  useEffect(() => { if (empty && mode !== 'open') setMode('open'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const shown = useRef(false);
+  useEffect(() => { if (quiet || shown.current) return; shown.current = true; if (empty && mode !== 'open') setMode('open'); }, [quiet]); // eslint-disable-line react-hooks/exhaustive-deps
   // Just finished the last step: open once more to show the completion screen (unless already dismissed).
-  useEffect(() => { if (finished && mode === 'min') setMode('open'); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (finished && mode === 'min' && !quiet) setMode('open'); }, [finished, quiet]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (mode !== 'open') return;
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirming) setMode('min'); };
