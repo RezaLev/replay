@@ -44,6 +44,14 @@ export interface RunBatch {
   label: string | null;
   /** Earliest start among the batch's runs. */
   startedAt: string | null;
+  /**
+   * Latest moment the batch is known to have been running (ISO, UTC): the latest startedAt + duration, which is not
+   * necessarily the run that started last (parallel workers). Exact only when unknownEnds is 0; otherwise the batch
+   * ended at this time or later. null = no run has a known end.
+   */
+  endedAt: string | null;
+  /** Runs without a usable start or duration, so their end is unknown. */
+  unknownEnds: number;
   total: number;
   passed: number;
   failed: number;
@@ -55,6 +63,34 @@ export interface RunBatch {
 const byStart = (a: { startedAt: string | null }, b: { startedAt: string | null }) =>
   Number(!a.startedAt) - Number(!b.startedAt) || (a.startedAt || '').localeCompare(b.startedAt || '');
 
+/** ISO timestamp -> epoch ms, null when missing or unparsable. Uploaders may send any UTC offset, so compare instants, not strings. */
+const instant = (iso: string | null | undefined): number | null => {
+  const ms = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(ms) ? ms : null;
+};
+
+/** End of one run in epoch ms; null when its start or duration is missing or not a usable number. */
+function runEnd(start: number | null, duration: number | null | undefined): number | null {
+  if (start === null || typeof duration !== 'number' || !(duration >= 0)) return null;
+  const end = new Date(start + duration).getTime(); // NaN past the Date range (absurd durations)
+  return Number.isFinite(end) ? end : null;
+}
+
+/** Fills endedAt/unknownEnds from the batch's runs. */
+function setEnd(g: RunBatch): void {
+  let known = false;
+  let latest = -Infinity;
+  for (const r of g.runs) {
+    const start = instant(r.startedAt);
+    const end = runEnd(start, r.duration);
+    if (end === null) g.unknownEnds++;
+    else known = true;
+    // a run without a duration still proves that the batch was running when it started
+    latest = Math.max(latest, end ?? start ?? -Infinity);
+  }
+  g.endedAt = known ? new Date(latest).toISOString() : null;
+}
+
 /** Groups already access-filtered runs by batchId: batches newest first, "Tanpa batch" last. */
 export function groupBatches(runs: BatchRunInput[]): RunBatch[] {
   const groups = new Map<string | null, RunBatch>();
@@ -62,23 +98,27 @@ export function groupBatches(runs: BatchRunInput[]): RunBatch[] {
     const key = r.batchId || null;
     let g = groups.get(key);
     if (!g) {
-      g = { batchId: key, label: null, startedAt: null, total: 0, passed: 0, failed: 0, skipped: 0, runs: [] };
+      g = { batchId: key, label: null, startedAt: null, endedAt: null, unknownEnds: 0, total: 0, passed: 0, failed: 0, skipped: 0, runs: [] };
       groups.set(key, g);
     }
     if (!g.label && r.batchLabel) g.label = r.batchLabel;
     const startedAt = r.startedAt || null;
-    if (startedAt && (!g.startedAt || startedAt < g.startedAt)) g.startedAt = startedAt;
+    const start = instant(startedAt);
+    if (start !== null && start < (instant(g.startedAt) ?? Infinity)) g.startedAt = startedAt;
     g.total++;
     if (r.status === 'passed') g.passed++;
     else if (r.status === 'failed') g.failed++;
     else if (r.status === 'skipped') g.skipped++;
     g.runs.push({ runId: r.id, title: r.title, status: r.status, startedAt, duration: r.duration ?? null });
   }
-  for (const g of groups.values()) g.runs.sort(byStart);
+  for (const g of groups.values()) {
+    g.runs.sort(byStart);
+    setEnd(g);
+  }
   const unbatched = groups.get(null);
   groups.delete(null);
   const batches = [...groups.values()].sort(
-    (a, b) => Number(!a.startedAt) - Number(!b.startedAt) || (b.startedAt || '').localeCompare(a.startedAt || ''),
+    (a, b) => Number(!a.startedAt) - Number(!b.startedAt) || (instant(b.startedAt) ?? 0) - (instant(a.startedAt) ?? 0),
   );
   return unbatched ? [...batches, unbatched] : batches;
 }

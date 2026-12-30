@@ -362,7 +362,11 @@ select.ui-input { appearance: auto; }
 .public-link-actions .ui-field { flex: 1 1 140px; margin: 0; }
 
 /* ---------- batches (Batch tab) ---------- */
-.batch-time { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.batch-table .report-name { min-width: 150px; } /* the two time columns wrap before the name gets squeezed */
+.batch-time { font-variant-numeric: tabular-nums; }
+.batch-time .lib-sub { white-space: normal; }
+.batch-nowrap { white-space: nowrap; }
+.batch-time-label { display: none; color: var(--muted-foreground); font-size: 13px; } /* column names where the header row is hidden */
 .batch-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .batch-total { color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
 .batch-col-rate { width: 1%; white-space: nowrap; text-align: right; }
@@ -372,12 +376,29 @@ select.ui-input { appearance: auto; }
 .batch-run-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .batch-run-title .lib-title, .batch-run-title .lib-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .batch-run .batch-run-time { flex: none; color: var(--muted-foreground); }
-@media (max-width: 900px) {
+@media (min-width: 1500px) {
+  .batch-time { white-space: nowrap; }
+}
+@media (max-width: 1100px) {
   .batch-table .batch-col-rate { display: none; }
-  .batch-table .batch-time { white-space: normal; }
+}
+@media (max-width: 900px) {
+  .batch-table .report-name { min-width: 80px; }
+  .batch-time-label { display: block; }
+  .batch-play-all { width: 32px; padding: 0; justify-content: center; }
+  .batch-play-all .report-btn-label { display: none; } /* the button keeps its aria-label */
   .batch-total { display: none; }
   .batch-runs { padding-left: 16px; }
   .batch-run { flex-wrap: wrap; }
+}
+@media (max-width: 600px) {
+  /* phones: name, Mulai, Selesai and Hasil stack in the middle column, between the chevron and the play button */
+  .batch-table tr.batch-row > td { grid-column: 2; }
+  .batch-table tr.batch-row > td.report-col-chev { grid-column: 1; grid-row: 1; }
+  .batch-table tr.batch-row > td.lib-col-actions { grid-column: 3; grid-row: 1; }
+  .batch-table tr.batch-row > td.batch-col-rate { display: none; }
+  .batch-table tr.batch-row > td.batch-time { padding-left: 56px; } /* hanging label: a wrapped time stays aligned */
+  .batch-time-label { display: inline-block; width: 52px; margin-left: -56px; }
 }
 
 /* ---------- import skenario ---------- */

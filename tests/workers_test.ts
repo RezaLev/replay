@@ -1159,6 +1159,42 @@ test('batches: batchId/batchLabel travel init → commit (HTTP + MCP), are valid
   }
 });
 
+test('groupBatches: endedAt is the latest start + duration, and says when it is not exact', () => {
+  const run = (id: string, startedAt: string | null | undefined, duration: number | null | undefined, batchId: string | null = 'b') => ({ id, title: id, status: 'passed', startedAt, duration, batchId });
+  const only = (...runs: ReturnType<typeof run>[]) => {
+    const [g, ...rest] = groupBatches(runs);
+    assert.equal(rest.length, 0);
+    return { startedAt: g.startedAt, endedAt: g.endedAt, unknownEnds: g.unknownEnds };
+  };
+  const T0 = '2026-12-22T16:58:00.000Z';
+
+  // Parallel workers: the run that started first ends last (and past midnight WIB).
+  assert.deepEqual(only(run('late', '2026-12-22T16:59:00.000Z', 6000), run('long', T0, 185_000)), {
+    startedAt: T0, endedAt: '2026-12-22T17:01:05.000Z', unknownEnds: 0,
+  });
+  // Duration 0 (a skipped test) is a real duration.
+  assert.deepEqual(only(run('a', T0, 0)), { startedAt: T0, endedAt: T0, unknownEnds: 0 });
+
+  // Unusable durations are unknown, not 0; the known end stays as a lower bound.
+  for (const bad of [null, undefined, NaN, Infinity, -5, 1e300]) {
+    assert.deepEqual(only(run('a', T0, 4000), run('b', T0, bad)), { startedAt: T0, endedAt: '2026-12-22T16:58:04.000Z', unknownEnds: 1 }, String(bad));
+  }
+  // ...raised to the start of the run without a duration when that is later.
+  assert.deepEqual(only(run('a', T0, 4000), run('b', '2026-12-22T16:59:00.000Z', null)), { startedAt: T0, endedAt: '2026-12-22T16:59:00.000Z', unknownEnds: 1 });
+  // A run without a usable start counts as unknown and never affects the times.
+  for (const bad of [null, undefined, '', 'bukan tanggal']) {
+    assert.deepEqual(only(run('b', bad, 9_000_000), run('a', T0, 4000)), { startedAt: T0, endedAt: '2026-12-22T16:58:04.000Z', unknownEnds: 1 }, String(bad));
+  }
+  // No run has a known end: nothing to show.
+  assert.deepEqual(only(run('a', T0, null), run('b', '2026-12-22T16:59:00.000Z', null)), { startedAt: T0, endedAt: null, unknownEnds: 2 });
+  assert.deepEqual(only(run('a', null, 4000)), { startedAt: null, endedAt: null, unknownEnds: 1 });
+
+  // Different UTC offsets compare as instants: 00:30+07:00 on the 23rd is before 18:00Z on the 22nd.
+  const wib = '2026-12-23T00:30:00.000+07:00';
+  assert.deepEqual(only(run('utc', '2026-12-22T18:00:00.000Z', 1000), run('wib', wib, 1000)), { startedAt: wib, endedAt: '2026-12-22T18:00:01.000Z', unknownEnds: 0 });
+  assert.deepEqual(groupBatches([run('1', wib, 1000, 'older'), run('2', '2026-12-22T18:00:00.000Z', 1000, 'newer'), run('3', null, 1000, 'no-start'), run('4', T0, 1000, null)]).map((b) => b.batchId), ['newer', 'older', 'no-start', null]);
+});
+
 test('sharing with an unregistered email invites them (pending account + share + email), respecting registration rules', async () => {
   const mails: { to: string; subject: string; text: string }[] = [];
   let failMail = false;
