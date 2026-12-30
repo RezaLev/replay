@@ -130,6 +130,15 @@ CREATE TABLE IF NOT EXISTS scenario_catalog (
   PRIMARY KEY (project_id, title)
 );
 
+-- When Replay first saw each planned scenario ("Pertama tercatat" in the Skema tab). Kept apart from scenario_catalog
+-- because a replace import deletes and re-inserts the catalog rows; imports only ever add rows here.
+CREATE TABLE IF NOT EXISTS scenario_first_seen (
+  project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL,
+  first_seen_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, title)
+);
+
 CREATE TABLE IF NOT EXISTS shares (
   token_hash TEXT PRIMARY KEY,
   project_id TEXT NOT NULL,

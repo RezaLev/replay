@@ -24,6 +24,12 @@ export interface CatalogEntry {
   tags?: string[];
 }
 
+/** One moment Replay saw a scenario: an import of its title or a recorded run. */
+export interface Sighting {
+  title: string;
+  at: string | null | undefined;
+}
+
 export interface ScenarioRow extends SkemaInput {
   id: string; // ID-001
   name: string; // test title (last segment of title)
@@ -31,6 +37,8 @@ export interface ScenarioRow extends SkemaInput {
   hasil: Hasil;
   /** Catalog scenario that was never run: runId is '' (no replay/log), hasil 'skipped', langkah = planned steps. */
   notRun?: boolean;
+  /** Earliest known import or run (ISO), not when the test was written. null = unknown or not shown to this reader. */
+  firstSeenAt: string | null;
 }
 
 export interface ReportSummary {

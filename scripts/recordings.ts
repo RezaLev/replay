@@ -5,7 +5,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { randomBytes, createHash } from 'node:crypto';
 import { buildReport, cleanSkema } from '../shared/report/build.ts';
-import type { CatalogEntry, ReportData, SkemaInput } from '../shared/report/types.ts';
+import type { CatalogEntry, ReportData, Sighting, SkemaInput } from '../shared/report/types.ts';
 import { RUN_TITLE_MAX, cleanCatalog, cleanCatalogMode } from '../shared/report/catalog.ts';
 import { KIT_VERSION } from '../shared/kitVersion.ts';
 import {
@@ -870,18 +870,43 @@ export async function reportData(projectId: string): Promise<ReportData> {
       langkah: skema?.langkah ?? [], ekspektasi: skema?.ekspektasi ?? [], bukti: skema?.bukti ?? null, hasSkema: Boolean(skema),
     });
   }
-  return buildReport(projectId, project.name, inputs, await readLocalCatalog(projectId));
+  const sightings = [...project.runs.map((r) => ({ title: r.title, at: r.startedAt })), ...(await localFirstSeen(projectId))];
+  return buildReport(projectId, project.name, inputs, await readLocalCatalog(projectId), sightings);
+}
+
+const readLocalJson = async (projectId: string, name: string): Promise<Record<string, unknown> | null> =>
+  readFile(path.join(root, projectId, name), 'utf8').then((raw) => JSON.parse(raw) as Record<string, unknown> | null).catch(() => null);
+
+/**
+ * Dev-mode twin of scenario_first_seen: when each catalog title was first imported. Kept in catalog-first-seen.json
+ * because import_scenarios.py also rewrites catalog.json (with only a file-level importedAt), so titles that have no
+ * date yet are saved here on every report and before every import. The catalog is read first: an import saves the
+ * dates before it writes the catalog, so a new catalog is never paired with older dates.
+ */
+async function localFirstSeen(projectId: string): Promise<Sighting[]> {
+  const catalog = await readLocalJson(projectId, 'catalog.json');
+  const saved = (await readLocalJson(projectId, 'catalog-first-seen.json'))?.scenarios;
+  const dated = (v: unknown): v is string => typeof v === 'string' && Number.isFinite(Date.parse(v));
+  const known = new Map<string, string>();
+  for (const s of Array.isArray(saved) ? (saved as { title?: unknown; at?: unknown }[]) : []) {
+    if (typeof s?.title === 'string' && dated(s.at)) known.set(s.title, s.at);
+  }
+  const before = known.size;
+  const importedAt = catalog?.importedAt;
+  const scenarios = cleanCatalog(catalog?.scenarios);
+  if (dated(importedAt) && Array.isArray(scenarios)) {
+    for (const { title } of scenarios) if (!known.has(title)) known.set(title, importedAt);
+  }
+  const all = [...known].map(([title, at]) => ({ title, at }));
+  // A report must still load from a read-only folder: failing to save only means trying again next time.
+  if (known.size > before) await writeJsonAtomic(path.join(root, projectId, 'catalog-first-seen.json'), { v: 1, scenarios: all }).catch(() => {});
+  return all;
 }
 
 /** recordings/<projectId>/catalog.json, written by import_scenarios.py (local mode) or importScenarios() below. */
 async function readLocalCatalog(projectId: string): Promise<CatalogEntry[]> {
-  try {
-    const raw = JSON.parse(await readFile(path.join(root, projectId, 'catalog.json'), 'utf8')) as { scenarios?: unknown };
-    const clean = cleanCatalog(raw?.scenarios);
-    return Array.isArray(clean) ? clean : [];
-  } catch {
-    return [];
-  }
+  const clean = cleanCatalog((await readLocalJson(projectId, 'catalog.json'))?.scenarios);
+  return Array.isArray(clean) ? clean : [];
 }
 
 /** Dev-mode twin of catalogCounts() in workers/lib/storage.ts: catalog size + never-run scenarios per folder. */
@@ -933,6 +958,7 @@ export async function importScenarios(input: { projectId?: unknown; projectName?
   const incoming = new Set(scenarios.map((x) => x.title));
   const next = mode === 'replace' ? scenarios : [...before.filter((x) => !incoming.has(x.title)), ...scenarios];
   const removed = mode === 'replace' ? before.filter((x) => !incoming.has(x.title)).length : 0;
+  await localFirstSeen(projectId); // saves the current importedAt before it is overwritten
   await writeJsonAtomic(path.join(root, projectId, 'catalog.json'), { v: 1, importedAt: new Date().toISOString(), scenarios: next });
   invalidateLibrary();
   return { ok: true, projectId, url: `/folders/${projectId}`, mode, imported: scenarios.length, removed };

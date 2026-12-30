@@ -1,4 +1,4 @@
-import type { CatalogEntry, Hasil, ReportData, ReportSummary, ScenarioRow, SkemaInput } from './types.ts';
+import type { CatalogEntry, Hasil, ReportData, ReportSummary, ScenarioRow, Sighting, SkemaInput } from './types.ts';
 import { RUN_TITLE_MAX } from './catalog.ts';
 
 const ORDER: Record<Hasil, number> = { failed: 0, flaky: 1, skipped: 2, passed: 3 };
@@ -30,12 +30,14 @@ export function summarize(rows: { hasil: Hasil }[]): ReportSummary {
  * Group attempts by scenario title, keep the newest, mark flaky when an earlier attempt failed.
  * Catalog scenarios (Import skenario) without any attempt become "not run" rows (hasil 'skipped', no run);
  * a run without skema steps falls back to the catalog's planned steps.
+ * firstSeenAt is the earliest of `sightings`; callers pass none when the reader may not know it.
  */
 export function buildReport(
   projectId: string,
   projectName: string,
   inputs: SkemaInput[],
   catalog: CatalogEntry[] = [],
+  sightings: Sighting[] = [],
   now = new Date(),
 ): ReportData {
   const groups = new Map<string, SkemaInput[]>();
@@ -45,6 +47,16 @@ export function buildReport(
   const key = (title: string) => title.slice(0, RUN_TITLE_MAX);
   const planned = new Map(catalog.map((c) => [key(c.title), c]));
   const ran = new Set([...groups.keys()].map(key));
+  // Compared as numbers: startedAt comes from the uploader and may carry any UTC offset.
+  const firstSeen = new Map<string, number>();
+  for (const { title, at } of sightings) {
+    const ms = Date.parse(at || '');
+    if (Number.isFinite(ms)) firstSeen.set(key(title), Math.min(ms, firstSeen.get(key(title)) ?? Infinity));
+  }
+  const firstSeenAt = (title: string) => {
+    const ms = firstSeen.get(key(title));
+    return ms === undefined ? null : new Date(ms).toISOString();
+  };
   const rows: Omit<ScenarioRow, 'id'>[] = [];
   const split = (title: string) => {
     const parts = title.split(SEP);
@@ -57,14 +69,14 @@ export function buildReport(
     if (hasil === 'passed' && attempts.slice(1).some((a) => toHasil(a.status) === 'failed')) hasil = 'flaky';
     const plan = planned.get(key(title));
     const langkah = latest.langkah.length || !plan ? latest.langkah : plan.langkah;
-    rows.push({ ...latest, langkah, hasil, ...split(title) });
+    rows.push({ ...latest, langkah, hasil, firstSeenAt: firstSeenAt(title), ...split(title) });
   }
   for (const c of catalog) {
     if (ran.has(key(c.title))) continue;
     rows.push({
       runId: '', title: c.title, status: 'skipped', startedAt: null, duration: null,
       langkah: c.langkah, ekspektasi: [], bukti: null, hasSkema: false,
-      hasil: 'skipped', notRun: true, ...split(c.title),
+      hasil: 'skipped', notRun: true, firstSeenAt: firstSeenAt(c.title), ...split(c.title),
     });
   }
   rows.sort((a, b) => ORDER[a.hasil] - ORDER[b.hasil] || a.name.localeCompare(b.name));

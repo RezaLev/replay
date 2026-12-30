@@ -1,11 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import appWorker from '../workers/app.ts';
 import shareWorker from '../workers/share.ts';
 import type {
@@ -2187,7 +2187,7 @@ test('import skenario: 2000 scenarios go in a few multi-row INSERTs (≤ 100 bou
     const last = batches[batches.length - 1];
     const inserts = last.filter((s) => s.sql.includes('INSERT INTO scenario_catalog'));
     assert.equal(inserts.length, 80);
-    assert.ok(last.length <= 82, `${last.length} statements`);
+    assert.ok(last.length <= 83, `${last.length} statements`);
     assert.ok(last.every((s) => s.params <= 100));
     assert.ok(last.some((s) => s.sql.startsWith('DELETE FROM scenario_catalog')));
     const rows = sqlite.prepare('SELECT title, line, langkah, tags FROM scenario_catalog WHERE project_id = ? ORDER BY line').all(projectId) as { title: string; line: number; langkah: string; tags: string }[];
@@ -2208,6 +2208,144 @@ test('import skenario: 2000 scenarios go in a few multi-row INSERTs (≤ 100 bou
     assert.equal((sqlite.prepare('SELECT COUNT(*) AS n FROM scenario_catalog WHERE project_id = ?').get(projectId) as { n: number }).n, 2000);
   } finally {
     sqlite.close();
+  }
+});
+
+test('pertama tercatat: D1 upgrade keeps old rows; the date survives replace and merge, and recording-only shares do not get it', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const base = 'https://app.example.workers.dev';
+    const P = 'a'.repeat(16);
+    const OLD = '2026-12-10T00:00:00.000Z';
+    const [A, B, C, D] = ['a.spec.ts › A', 'a.spec.ts › B', 'a.spec.ts › C', 'a.spec.ts › D'];
+    const cookies: Record<string, string> = {};
+    for (const id of ['owner', 'folder', 'rec']) {
+      sqlite.prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', 'user', 'active', ?)").run(id, `${id}@example.com`, OLD);
+      sqlite.prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)').run(createHash('sha256').update(`tok-${id}`).digest('hex'), id, Date.now() + 3600_000);
+      cookies[id] = `replay_session=tok-${id}`;
+    }
+
+    // A database from before this feature: no scenario_first_seen, catalog rows with only imported_at.
+    sqlite.exec('DROP TABLE scenario_first_seen');
+    sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, 'P', '/p', 'owner', ?)").run(P, OLD);
+    for (const title of [A, B]) sqlite.prepare("INSERT INTO scenario_catalog (project_id, title, langkah, imported_at) VALUES (?, ?, '[\"x\"]', ?)").run(P, title, OLD);
+    const addRun = (id: string, title: string, startedAt: string, archivedAt: string | null = null, deletedAt: string | null = null) =>
+      sqlite.prepare("INSERT INTO runs (project_id, id, title, status, started_at, archived_at, deleted_at, created_at) VALUES (?, ?, ?, 'passed', ?, ?, ?, ?)").run(P, id.repeat(20), title, startedAt, archivedAt, deletedAt, startedAt);
+    addRun('1', B, '2026-12-05T00:00:00.000Z'); // recorded before its import
+    addRun('2', D, '2026-12-12T00:00:00.000Z'); // never imported
+    addRun('3', D, '2026-12-11T00:00:00.000Z', OLD); // archived: still dates D
+    addRun('4', D, '2026-12-01T00:00:00.000Z', null, OLD); // in the trash: does not
+    const catalogRows = () => sqlite.prepare('SELECT * FROM scenario_catalog ORDER BY title').all().map((r) => ({ ...r }));
+    const runCount = () => sqlite.prepare('SELECT COUNT(*) AS n FROM runs').get()?.n;
+    const beforeUpgrade = catalogRows();
+    const migration = await readFile(path.join(rootDir, 'workers', 'migrate-2026-12-30.sql'), 'utf8');
+    sqlite.exec(migration);
+    sqlite.exec(migration); // idempotent
+    assert.deepEqual(catalogRows(), beforeUpgrade);
+    assert.equal(runCount(), 4);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM scenario_first_seen WHERE first_seen_at = ?').get(OLD)?.n, 2);
+
+    const report = async (who: string) => {
+      const res = await appWorker.fetch(new Request(`${base}/api/replay/report?projectId=${P}`, { headers: { Cookie: cookies[who] } }), env);
+      assert.equal(res.status, 200);
+      const body = (await res.json()) as { scenarios: { title: string; firstSeenAt: string | null }[] };
+      return Object.fromEntries(body.scenarios.map((s) => [s.title, s.firstSeenAt]));
+    };
+    const imp = async (titles: string[], mode?: string) => {
+      const res = await appWorker.fetch(
+        new Request(`${base}/api/replay/scenarios/import`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Cookie: cookies.owner, Origin: base },
+          body: JSON.stringify({ projectId: P, mode, scenarios: titles.map((title) => ({ title })) }),
+        }),
+        env,
+      );
+      assert.equal(res.status, 200, await res.clone().text());
+      await new Promise((r) => setTimeout(r, 5)); // the next import gets a later timestamp
+    };
+    const old = { [A]: OLD, [B]: '2026-12-05T00:00:00.000Z', [D]: '2026-12-11T00:00:00.000Z' };
+    assert.deepEqual(await report('owner'), old);
+
+    // A new scenario gets the date of its first import; the known ones keep theirs.
+    const t0 = new Date().toISOString();
+    await imp([A, B, C]);
+    const first = await report('owner');
+    assert.ok(first[C]! >= t0 && first[C]! <= new Date().toISOString(), String(first[C]));
+    assert.deepEqual(first, { ...old, [C]: first[C] });
+
+    await imp([A, B, C]); // replace
+    assert.deepEqual(await report('owner'), first);
+    await imp([A, C], 'merge');
+    assert.deepEqual(await report('owner'), first);
+    const importedAt = sqlite.prepare('SELECT imported_at FROM scenario_catalog WHERE title = ?').get(C)?.imported_at;
+    assert.ok(String(importedAt) > first[C]!); // the catalog date did move
+    await imp([A, B]); // C is gone from the code for one import ...
+    assert.equal(C in (await report('owner')), false);
+    await imp([A, B, C]); // ... and comes back with its own date
+    assert.deepEqual(await report('owner'), first);
+
+    // Folder shares see the same dates; a recording-only share sees its run without one.
+    const share = sqlite.prepare("INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES (?, ?, ?, ?, ?, 'owner', ?)");
+    share.run('s1', 'folder', P, '', 'folder', OLD);
+    share.run('s2', 'recording', P, '2'.repeat(20), 'rec', OLD);
+    assert.deepEqual(await report('folder'), first);
+    assert.deepEqual(await report('rec'), { [D]: null });
+
+    const del = await appWorker.fetch(
+      new Request(`${base}/api/replay/projects/action`, { method: 'POST', headers: { 'Content-Type': 'application/json', Cookie: cookies.owner, Origin: base }, body: JSON.stringify({ action: 'delete', projectId: P }) }),
+      env,
+    );
+    assert.equal(del.status, 200);
+    assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM scenario_first_seen').get()?.n, 0);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test('pertama tercatat: dev mode keeps the date too, including an old catalog.json and the kit rewriting it', async () => {
+  // recordings.ts stores next to itself (../recordings): run a copy so the real recordings/ is never touched.
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'replay-dev-'));
+  try {
+    for (const dir of ['scripts', 'shared']) await cp(path.join(rootDir, dir), path.join(tmp, dir), { recursive: true });
+    await writeFile(path.join(tmp, 'package.json'), '{"type":"module"}');
+    const dev = (await import(pathToFileURL(path.join(tmp, 'scripts', 'recordings.ts')).href)) as typeof import('../scripts/recordings.ts');
+    const P = 'b'.repeat(16);
+    const OLD = '2026-12-10T00:00:00.000Z';
+    const [A, B, C, D] = ['a.spec.ts › A', 'a.spec.ts › B', 'a.spec.ts › C', 'a.spec.ts › D'];
+    const file = (name: string) => path.join(tmp, 'recordings', P, name);
+    const writeCatalog = (titles: string[], importedAt?: string) =>
+      writeFile(file('catalog.json'), JSON.stringify({ v: 1, importedAt, scenarios: titles.map((title) => ({ title, file: 'a.spec.ts', line: 1, langkah: [], tags: [] })) }));
+    await mkdir(file('1'.repeat(20)), { recursive: true });
+    await writeFile(file('project.json'), JSON.stringify({ id: P, name: 'P', path: '/p' }));
+    await writeFile(path.join(file('1'.repeat(20)), 'run.json'), JSON.stringify({ id: '1'.repeat(20), projectId: P, title: B, status: 'passed', startedAt: '2026-12-05T00:00:00.000Z', events: [] }));
+    const report = async () => Object.fromEntries((await dev.reportData(P)).scenarios.map((s) => [s.title, s.firstSeenAt]));
+    const imp = async (titles: string[], mode?: string) => {
+      await dev.importScenarios({ projectId: P, mode, scenarios: titles.map((title) => ({ title })) });
+      await new Promise((r) => setTimeout(r, 5));
+    };
+
+    // An old catalog.json: only a file-level importedAt. The first import after the upgrade must not lose it.
+    await writeCatalog([A, B], OLD);
+    const t0 = new Date().toISOString();
+    await imp([A, B, C]);
+    const first = await report();
+    assert.ok(first[C]! >= t0 && first[C]! <= new Date().toISOString(), String(first[C]));
+    assert.deepEqual(first, { [A]: OLD, [B]: '2026-12-05T00:00:00.000Z', [C]: first[C] });
+    await imp([A, B, C]); // replace
+    assert.deepEqual(await report(), first);
+    await imp([A, C], 'merge');
+    assert.deepEqual(await report(), first);
+
+    // The kit's local mode (import_scenarios.py) rewrites catalog.json by itself.
+    await writeCatalog([A, B, C, D], '2027-01-05T00:00:00.000Z');
+    assert.deepEqual(await report(), { ...first, [D]: '2027-01-05T00:00:00.000Z' });
+
+    // No date anywhere (importedAt missing) → unknown, and the report still loads.
+    await rm(file('catalog-first-seen.json'));
+    await writeCatalog([A, B]);
+    assert.deepEqual(await report(), { [A]: null, [B]: '2026-12-05T00:00:00.000Z' });
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
   }
 });
 
