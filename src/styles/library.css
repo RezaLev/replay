@@ -372,22 +372,32 @@ select.ui-input { appearance: auto; }
 .batch-chips { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .batch-total { color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
 .batch-col-rate { width: 1%; white-space: nowrap; text-align: right; }
-.batch-play-all { white-space: nowrap; }
+.batch-play-all { margin-left: 6px; white-space: nowrap; }
 .batch-runs { display: flex; flex-direction: column; gap: 2px; margin: 0; padding: 8px 16px 12px 56px; list-style: none; }
 .batch-run:disabled { cursor: default; opacity: .6; }
 .batch-run-title { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .batch-run-title .lib-title, .batch-run-title .lib-sub { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .batch-run .batch-run-time { flex: none; color: var(--muted-foreground); }
-@media (min-width: 1500px) {
+/* Widths beside the sidebar: e2e/batch.spec.ts checks that the table never gets wider than its section. */
+@media (min-width: 1560px) {
   .batch-time { white-space: nowrap; }
 }
-@media (max-width: 1200px) {
-  .batch-table .batch-col-rate { display: none; } /* below this the table is wider than the page beside the sidebar */
+@media (max-width: 1320px) {
+  .batch-play-all { width: 32px; padding: 0; justify-content: center; }
+  .batch-play-all .report-btn-label { display: none; } /* the button keeps its aria-label */
+}
+@media (max-width: 1240px) {
+  .batch-table .batch-col-rate { display: none; }
 }
 @media (max-width: 1100px) {
   .batch-table .report-name { min-width: 96px; }
-  .batch-play-all { width: 32px; padding: 0; justify-content: center; }
-  .batch-play-all .report-btn-label { display: none; } /* the button keeps its aria-label */
+}
+@media (min-width: 901px) and (max-width: 1040px) {
+  .batch-table th, .batch-table td { padding-inline: 8px; }
+  .batch-table td.lib-col-actions { white-space: normal; } /* the two buttons stack */
+  .batch-table .report-rerun { padding: 0 6px; gap: 4px; }
+  .batch-play-all { margin: 4px 0 0; }
+  .batch-table .report-name { min-width: 80px; }
 }
 @media (max-width: 900px) {
   .batch-time-label { display: block; }

@@ -27,16 +27,16 @@ test('batch: rekaman dikelompokkan per pemanggilan tes di tab Batch folder', asy
 
   const rows = page.getByTestId('batch-row');
 
-  await test.step('Buka tab Batch: 4 grup, terbaru di atas, "Tanpa batch" terakhir', async () => {
+  await test.step('Buka tab Batch: 4 grup, yang ada gagalnya di atas, lalu terbaru, "Tanpa batch" terakhir', async () => {
     const tab = page.getByRole('tab', { name: 'Batch', exact: true });
     await expect(tab).toHaveText(/Batch\s*3/);
     await tab.click();
     await expect(tab).toHaveAttribute('aria-selected', 'true');
     await expect(rows).toHaveCount(4);
-    await expect(rows.nth(0)).toContainText('Regresi sore');
-    await expect(rows.nth(0)).toContainText('22 Des 2026 · 23:58:30 WIB');
-    await expect(rows.nth(1)).toContainText('Regresi pagi');
-    await expect(rows.nth(1)).toContainText('22 Des 2026 · 08:00:00 WIB');
+    await expect(rows.nth(1)).toContainText('Regresi sore');
+    await expect(rows.nth(1)).toContainText('22 Des 2026 · 23:58:30 WIB');
+    await expect(rows.nth(0)).toContainText('Regresi pagi');
+    await expect(rows.nth(0)).toContainText('22 Des 2026 · 08:00:00 WIB');
     await expect(rows.nth(2)).toContainText('Regresi kemarin');
     await expect(rows.nth(3)).toContainText('Tanpa batch');
   });
@@ -44,9 +44,9 @@ test('batch: rekaman dikelompokkan per pemanggilan tes di tab Batch folder', asy
   await test.step('Kolom Selesai: akhir rekaman yang paling lama berjalan, termasuk lewat tengah malam', async () => {
     await expect(page.getByRole('columnheader', { name: 'Selesai', exact: true })).toBeVisible();
     const end = (i: number) => rows.nth(i).getByTestId('batch-end');
-    await expect(end(0)).toContainText('23 Des 2026 · 00:01:35 WIB'); // rekaman pertama selesai paling akhir
-    await expect(end(0)).not.toContainText('Setelah');
-    await expect(end(1)).toContainText('22 Des 2026 · 08:00:16 WIB');
+    await expect(end(1)).toContainText('23 Des 2026 · 00:01:35 WIB'); // rekaman pertama selesai paling akhir
+    await expect(end(1)).not.toContainText('Setelah');
+    await expect(end(0)).toContainText('22 Des 2026 · 08:00:16 WIB');
     // satu rekaman tanpa durasi: bukan waktu pasti
     await expect(end(2)).toContainText('Setelah 21 Des 2026 · 15:00:04 WIB');
     await expect(end(2)).toContainText('1 rekaman tanpa waktu selesai');
@@ -55,10 +55,10 @@ test('batch: rekaman dikelompokkan per pemanggilan tes di tab Batch folder', asy
   });
 
   await test.step('Hitungan berhasil/gagal/total per batch benar', async () => {
-    await expect(rows.nth(0).getByTestId('batch-counts')).toHaveText(/Berhasil 2\s*Gagal 0\s*Total 2/);
-    await expect(rows.nth(0)).toContainText('100%');
-    await expect(rows.nth(1).getByTestId('batch-counts')).toHaveText(/Berhasil 1\s*Gagal 1\s*Total 2/);
-    await expect(rows.nth(1)).toContainText('50%');
+    await expect(rows.nth(1).getByTestId('batch-counts')).toHaveText(/Berhasil 2\s*Gagal 0\s*Total 2/);
+    await expect(rows.nth(1)).toContainText('100%');
+    await expect(rows.nth(0).getByTestId('batch-counts')).toHaveText(/Berhasil 1\s*Gagal 1\s*Total 2/);
+    await expect(rows.nth(0)).toContainText('50%');
     await expect(rows.nth(3).getByTestId('batch-counts')).toHaveText(/Berhasil 1\s*Gagal 0\s*Total 1/);
   });
 
@@ -89,11 +89,13 @@ test('batch: rekaman dikelompokkan per pemanggilan tes di tab Batch folder', asy
 
   await test.step('Lebar tablet dan laptop kecil: tabel tidak melebihi halaman', async () => {
     const desktop = page.viewportSize()!;
-    for (const width of [901, 1024, 1101, 1201]) {
+    const wide: string[] = [];
+    for (const width of [901, 960, 1040, 1041, 1100, 1101, 1240, 1241, 1320, 1321, 1559, 1560]) {
       await page.setViewportSize({ width, height: 800 });
-      const overflow = await page.locator('.app-main').evaluate((el) => el.scrollWidth - el.clientWidth);
-      expect(overflow, `tabel Batch di ${width}px`).toBeLessThanOrEqual(0);
+      const over = await page.locator('.batch-table').evaluate((el) => Math.ceil(el.getBoundingClientRect().width - el.parentElement!.clientWidth));
+      if (over > 0) wide.push(`${width}px: +${over}`);
     }
+    expect(wide, 'tabel Batch lebih lebar dari bagiannya').toEqual([]);
     await page.setViewportSize(desktop);
   });
 
