@@ -379,14 +379,17 @@ select.ui-input { appearance: auto; }
 @media (min-width: 1500px) {
   .batch-time { white-space: nowrap; }
 }
-@media (max-width: 1100px) {
-  .batch-table .batch-col-rate { display: none; }
+@media (max-width: 1200px) {
+  .batch-table .batch-col-rate { display: none; } /* below this the table is wider than the page beside the sidebar */
 }
-@media (max-width: 900px) {
-  .batch-table .report-name { min-width: 80px; }
-  .batch-time-label { display: block; }
+@media (max-width: 1100px) {
+  .batch-table .report-name { min-width: 96px; }
   .batch-play-all { width: 32px; padding: 0; justify-content: center; }
   .batch-play-all .report-btn-label { display: none; } /* the button keeps its aria-label */
+}
+@media (max-width: 900px) {
+  .batch-time-label { display: block; }
+  .batch-table .report-name { min-width: 80px; }
   .batch-total { display: none; }
   .batch-runs { padding-left: 16px; }
   .batch-run { flex-wrap: wrap; }

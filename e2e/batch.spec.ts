@@ -87,6 +87,16 @@ test('batch: rekaman dikelompokkan per pemanggilan tes di tab Batch folder', asy
     await page.setViewportSize(desktop);
   });
 
+  await test.step('Lebar tablet dan laptop kecil: tabel tidak melebihi halaman', async () => {
+    const desktop = page.viewportSize()!;
+    for (const width of [901, 1024, 1101, 1201]) {
+      await page.setViewportSize({ width, height: 800 });
+      const overflow = await page.locator('.app-main').evaluate((el) => el.scrollWidth - el.clientWidth);
+      expect(overflow, `tabel Batch di ${width}px`).toBeLessThanOrEqual(0);
+    }
+    await page.setViewportSize(desktop);
+  });
+
   await test.step('Klik skenario yang gagal → Player membuka run itu', async () => {
     await scenarios.nth(1).click();
     await expect(page).toHaveURL(new RegExp(`/recordings/${a2.projectId}/${a2.runId}\\?daftar=batch$`));
