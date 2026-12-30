@@ -6,6 +6,7 @@ import { LIBRARY_SEARCH_ID } from './librarySearch.ts';
 import { useDebounced } from './useDebounced.ts';
 import { formatDateTimeWib, formatRelDayTimeWib, formatTime, markTall, playerHeading, splitTitle, StatusBadge } from './utils.tsx';
 import type { Project, RunSummary } from './types';
+import { byStatusThenCreated } from '../shared/runOrder.ts';
 
 // Shared recordings view (summary strip, status filter, search, sort, cards/list). Used by the signed-in Library and by the
 // read-only public folder viewer. It has no management code: the per-row menu is injected through `renderMenu`.
@@ -231,7 +232,7 @@ export default function RecordingsPanel({ entries, loading, error, onRefresh, on
   };
   const recordings = searched
     .filter(x => statusFilter === 'all' || x.run.status === statusFilter)
-    .sort((a, b) => sort === 'oldest' ? -byNewest(a, b) : sort === 'duration' ? (b.run.duration ?? -1) - (a.run.duration ?? -1) : byNewest(a, b));
+    .sort((a, b) => sort === 'oldest' ? -byNewest(a, b) : sort === 'duration' ? (b.run.duration ?? -1) - (a.run.duration ?? -1) : byStatusThenCreated(a.run, b.run)); // "Terbaru" = API order: by status, then newest created
 
   const stats = useMemo(() => {
     const passed = view.filter(x => x.run.status === 'passed').length;

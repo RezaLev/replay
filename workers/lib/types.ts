@@ -47,6 +47,8 @@ export interface RunRecord {
 }
 
 export interface RunSummary extends Omit<RunRecord, 'events' | 'share'> {
+  /** When Replay received the recording (list order: status, then this, newest first). */
+  createdAt?: string;
   eventCount?: number;
   noteCount?: number;
   shareVisibility?: 'public' | 'private';

@@ -23,6 +23,7 @@ import {
   type GuideUpload,
 } from '../shared/guide.ts';
 import { normalizeRunStatus } from '../shared/status.ts';
+import { byStatusThenCreated } from '../shared/runOrder.ts';
 import { buildRunHistory, type RunHistory } from '../shared/history.ts';
 import { INVALID_BATCH_MESSAGE, parseBatch } from '../shared/batch.ts';
 import { errCode, httpError, type ProjectMeta, type ProjectWithRuns, type RunRecord, type RunSummary } from './types.ts';
@@ -53,9 +54,12 @@ export async function library(): Promise<ProjectWithRuns[]> {
       for (const run of await readdir(path.join(root, id))) {
         if (!RUN.test(run)) continue;
         try {
-          const { events, share, ...summary } = JSON.parse(await readFile(path.join(root, id, run, 'run.json'), 'utf8')) as RunRecord;
+          const file = path.join(root, id, run, 'run.json');
+          const { events, share, ...summary } = JSON.parse(await readFile(file, 'utf8')) as RunRecord;
+          const born = await stat(file).catch(() => null); // local mode has no created_at: use the file's creation time
           runs.push({
             ...summary,
+            ...(born ? { createdAt: new Date(born.birthtimeMs || born.mtimeMs).toISOString() } : {}),
             eventCount: Array.isArray(events) ? events.length : 0,
             noteCount: summary.annotations ? Object.keys(summary.annotations).length : 0,
             shareVisibility: share?.visibility === 'public' ? 'public' : 'private',
@@ -63,7 +67,7 @@ export async function library(): Promise<ProjectWithRuns[]> {
           });
         } catch {}
       }
-      runs.sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
+      runs.sort(byStatusThenCreated);
       const trash: RunSummary[] = [];
       for (const run of await readdir(path.join(root, '.trash', id)).catch(() => [] as string[])) {
         if (!RUN.test(run)) continue;

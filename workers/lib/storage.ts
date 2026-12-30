@@ -19,6 +19,7 @@ import {
   type GuideUpload,
 } from '../../shared/guide.ts';
 import { normalizeRunStatus } from '../../shared/status.ts';
+import { RUN_ORDER_SQL } from '../../shared/runOrder.ts';
 import { KIT_VERSION } from '../../shared/kitVersion.ts';
 import { HISTORY_LIMIT, toAttempt, type RunHistory } from '../../shared/history.ts';
 import { INVALID_BATCH_MESSAGE, parseBatch } from '../../shared/batch.ts';
@@ -192,6 +193,7 @@ interface ProjectRow {
 }
 
 interface RunRow {
+  created_at?: string;
   project_id: string;
   id: string;
   title: string;
@@ -264,6 +266,7 @@ function rowToRunSummary(
     ...(row.batch_label ? { batchLabel: row.batch_label } : {}),
     status: row.status,
     ...(row.started_at ? { startedAt: row.started_at } : {}),
+    ...(row.created_at ? { createdAt: row.created_at } : {}),
     ...(row.duration !== null && row.duration !== undefined ? { duration: Number(row.duration) } : {}),
     approximate: Boolean(row.approximate),
     videoStart: row.video_start ?? null,
@@ -408,7 +411,7 @@ async function libraryRaw(db: D1Database, actor: AccessActor): Promise<ProjectWi
           `SELECT r.*, s.visibility AS share_visibility, s.expires_at AS share_expires_at
            FROM runs r
            LEFT JOIN shares s ON s.project_id = r.project_id AND s.run_id = r.id
-           ORDER BY r.started_at DESC, r.created_at DESC`,
+           ORDER BY ${RUN_ORDER_SQL}`,
         )
         .all<RunRow>(),
     ]);
@@ -470,7 +473,7 @@ async function libraryRaw(db: D1Database, actor: AccessActor): Promise<ProjectWi
          LEFT JOIN users u ON u.id = p.owner_user_id
          LEFT JOIN shares s ON s.project_id = r.project_id AND s.run_id = r.id
          WHERE us.resource_type = 'recording' AND us.shared_with_user_id = ? AND r.deleted_at IS NULL AND p.owner_user_id != ?
-         ORDER BY r.started_at DESC, r.created_at DESC`,
+         ORDER BY ${RUN_ORDER_SQL}`,
       )
       .bind(actor.userId, actor.userId)
       .all<RunRow & { proj_name: string; proj_path: string; proj_owner_user_id: string | null; proj_owner_email: string | null }>(),
@@ -515,7 +518,7 @@ async function libraryRaw(db: D1Database, actor: AccessActor): Promise<ProjectWi
          FROM runs r
          LEFT JOIN shares s ON s.project_id = r.project_id AND s.run_id = r.id
          WHERE r.project_id IN (${placeholders})
-         ORDER BY r.started_at DESC, r.created_at DESC`,
+         ORDER BY ${RUN_ORDER_SQL}`,
       )
       .bind(...readableFolderIds)
       .all<RunRow>();
@@ -1762,8 +1765,8 @@ export async function lookupPublicProject(db: D1Database, token: string): Promis
 export async function publicProjectInfo(db: D1Database, projectId: string, projectName: string) {
   const { results } = await db
     .prepare(
-      `SELECT * FROM runs WHERE project_id = ? AND deleted_at IS NULL AND archived_at IS NULL
-       ORDER BY started_at DESC, created_at DESC`,
+      `SELECT * FROM runs r WHERE project_id = ? AND deleted_at IS NULL AND archived_at IS NULL
+       ORDER BY ${RUN_ORDER_SQL}`,
     )
     .bind(projectId)
     .all<RunRow>();

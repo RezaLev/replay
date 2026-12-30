@@ -13,6 +13,8 @@ export interface AuthUser {
 
 export interface RunSummary {
   id: string;
+  /** When Replay received the recording (list order: status, then this, newest first). */
+  createdAt?: string;
   projectId: string;
   title: string;
   reportTitle?: string;
