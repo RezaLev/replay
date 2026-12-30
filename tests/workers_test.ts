@@ -7,7 +7,7 @@ import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import appWorker from '../workers/app.ts';
-import shareWorker from '../workers/share.ts';
+import shareWorker, { SHARE_ROUTE_RE } from '../workers/share.ts';
 import type {
   D1Database,
   D1PreparedStatement,
@@ -2347,6 +2347,16 @@ test('pertama tercatat: dev mode keeps the date too, including an old catalog.js
     assert.deepEqual(await report(), { [A]: null, [B]: '2026-12-05T00:00:00.000Z' });
   } finally {
     await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('replay-app: every public share route reaches the worker instead of the single-page-app fallback', async () => {
+  const toml = await readFile(path.join(rootDir, 'workers', 'wrangler.app.toml'), 'utf8');
+  const first = JSON.parse(/^run_worker_first = (\[.*\])$/m.exec(toml)![1]) as string[];
+  const token = 'A'.repeat(43);
+  for (const p of [`/s/${token}`, `/p/${token}`, `/p/${token}/r/${'a'.repeat(20)}`, `/video/${token}`, `/guide/${token}/001.jpg`, `/api/shared/${token}`, `/api/public/${token}/report`]) {
+    assert.match(p, SHARE_ROUTE_RE);
+    assert.ok(first.some((r) => (r.endsWith('*') ? p.startsWith(r.slice(0, -1)) : p === r)), `${p} is missing from run_worker_first`);
   }
 });
 
