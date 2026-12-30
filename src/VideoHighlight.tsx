@@ -17,7 +17,7 @@ function chipPos(s: GuideStep): React.CSSProperties {
   const pct = (v: number) => `${v * 100}%`;
   const v: React.CSSProperties = c.side === 'above' ? { bottom: pct(c.y), marginBottom: c.gap } : { top: pct(c.y), marginTop: c.gap };
   // a phone screen is narrow: the label may use all of it (and wrap), but never leaves the frame
-  v.maxWidth = `min(${isTall(s) ? 100 : 70}%, calc(${pct(1 - c.x)} - 4px))`;
+  v.maxWidth = `min(${isTall(videoStep(s)) ? 100 : 70}%, calc(${pct(1 - c.x)} - 4px))`;
   return { ...v, ...(c.align === 'right' ? { right: pct(c.x) } : { left: pct(c.x) }) };
 }
 
@@ -83,6 +83,6 @@ export default function VideoHighlight({ videoRef, guide, origin }: { videoRef: 
   const rect: Rect = { left: frame.left, top: frame.top, width: frame.width * share.w, height: frame.height * share.h };
   return <div className={`vh-layer${on ? ' on' : ''}`} style={rect} aria-hidden="true" data-step={cur.n}>
     {!cur.outline && <Highlight step={videoStep(cur)} />}
-    <span className={`vh-chip${isTall(cur) ? ' is-tall' : ''}`} style={chipPos(cur)}><b>{cur.n}</b>{cur.text}</span>
+    <span className={`vh-chip${isTall(videoStep(cur)) ? ' is-tall' : ''}`} style={chipPos(cur)}><b>{cur.n}</b>{cur.text}</span>
   </div>;
 }

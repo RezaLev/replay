@@ -2,6 +2,20 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.12.0 (2026-12-30): Rekam aplikasi Windows
+
+Kit `54fed35b0a82`
+
+- **Aplikasi Windows asli bisa direkam:** WinForms, WPF, dan Win32, lewat Appium dengan `--windows --allow-screen`. Hasilnya sama dengan tes lain: video, langkah, Skema, dan Panduan bergambar.
+- **Hanya jendela aplikasi yang dites yang direkam**, walau tertutup jendela lain. Dialog, daftar pilihan, jendela kedua, dan jendela masuk yang terpisah ikut di video.
+- Kolom sandi, OTP, PIN, dan token ditutup di video dan gambar, seperti di Android dan Mac.
+- Selain driver Appium dan ffmpeg, tidak ada yang perlu dipasang. Sudah diuji di Windows 10; Windows 11 dan aplikasi Microsoft Store belum.
+- **Tes Android dari komputer Windows sudah diuji** di HP lewat USB.
+- **Server Appium tidak lagi tertinggal di Windows.** Dulu tiap tes Appium menyisakan satu proses `node` yang terus berjalan. Bila pernah merekam tes Android di Windows, restart komputer sekali untuk membersihkannya.
+- **Panduan agen mengingatkan soal isi otomatis di HP:** dialog "Simpan sandi" dari Google bisa memperlihatkan alamat Gmail Anda di video dan menghalangi tes berikutnya.
+- **Video aplikasi Mac lebih tajam:** lebarnya sekarang sampai 1280 piksel, dulu 720.
+- Untuk mendapatkannya, perbarui kit agen di proyek Anda.
+
 ## 1.11.1 (2026-12-30): Rekaman aplikasi Mac diperbaiki
 
 Kit `cfd90dccdd05`

@@ -99,3 +99,9 @@ test('outline drawn in the video: the label comes with it, also right after anot
   assert.equal(kept[0].outline, 400);
   assert.ok(!('outline' in kept[1]));
 });
+
+test('videoViewport: a video with more than the picture (all windows of a Windows app)', () => {
+  const s = step(1, 5, { viewport: { w: 400, h: 200 }, box: { x: 50, y: 50, w: 200, h: 24 }, videoBox: { x: 900, y: 700, w: 200, h: 24 }, videoViewport: { w: 1200, h: 800 } });
+  assert.deepEqual(highlightFrame(s, 600, 400), { x: 450, y: 350, w: 100, h: 12 });
+  assert.deepEqual(cleanGuide({ v: 1, steps: [s] })!.steps[0].videoViewport, { w: 1200, h: 800 });
+});

@@ -37,7 +37,7 @@ const sec = (iso: string | null | undefined, origin: number): number | null => {
 export function videoStep(s: GuideStep): GuideStep {
   const b = s.videoBox;
   if (b === undefined) return s;
-  return { ...s, box: b, point: b && s.point ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : null, videoBox: undefined };
+  return { ...s, viewport: s.videoViewport ?? s.viewport, box: b, point: b && s.point ? { x: b.x + b.w / 2, y: b.y + b.h / 2 } : null, videoBox: undefined };
 }
 
 /** Steps that can be highlighted in the video: in the video's page, with a viewport and a box or point. */
@@ -88,7 +88,7 @@ export function viewportInVideo(step: GuideStep, videoW: number, videoH: number)
   if (!videoW || !videoH) return { w: 1, h: 1 };
   const f = step.frame;
   if (f && f.w > 0 && f.h > 0) return { w: Math.min(1, f.w / videoW), h: Math.min(1, f.h / videoH) };
-  const vp = step.viewport;
+  const vp = videoStep(step).viewport;
   if (!vp) return { w: 1, h: 1 };
   const k = Math.min(1, videoW / vp.w, videoH / vp.h);
   // within a pixel of the whole frame: treat as exact (Playwright rounds sizes down to even numbers)
@@ -98,7 +98,7 @@ export function viewportInVideo(step: GuideStep, videoW: number, videoH: number)
 
 /** Element box of a step in video pixels (frame videoW x videoH), or null. */
 export function highlightFrame(step: GuideStep, videoW: number, videoH: number): { x: number; y: number; w: number; h: number } | null {
-  const vp = step.viewport, b = videoStep(step).box;
+  const { viewport: vp, box: b } = videoStep(step);
   if (!vp || !b) return null;
   const share = viewportInVideo(step, videoW, videoH);
   const kx = (videoW * share.w) / vp.w, ky = (videoH * share.h) / vp.h;

@@ -82,7 +82,7 @@ Tanpa `REPLAY_URL`/`REPLAY_API_KEY` daftarnya dicetak dan disimpan ke `<skill-di
 ### 1c. Aplikasi mobile dan desktop
 Tes Appium untuk aplikasi Android punya skill sendiri, **`replay-mobile`** (folder di sebelah skill ini); scriptnya tetap di `<skill-dir>/scripts/`. Bila skill itu belum terpasang dan pengguna mau menguji aplikasi mobile, tawarkan memasangnya dari kit yang sama.
 
-Aplikasi desktop juga punya skill sendiri, **`replay-desktop`**: aplikasi **Electron** direkam dengan `run_playwright_replay.mjs` seperti tes web, dan aplikasi **macOS asli** dengan `run_appium_replay.mjs --mac`. Aplikasi Windows asli belum bisa direkam.
+Aplikasi desktop juga punya skill sendiri, **`replay-desktop`**: aplikasi **Electron** direkam dengan `run_playwright_replay.mjs` seperti tes web, aplikasi **macOS asli** dengan `run_appium_replay.mjs --mac`, dan aplikasi **Windows asli** (WinForms, WPF, Win32) dengan `run_appium_replay.mjs --windows`.
 
 ### Versi kit & cara memperbarui
 File `<skill-dir>/VERSION` berisi versi kit ini (hash isi kit). Server mengembalikan versi kit terbarunya sebagai `kitVersion` di respons `upload/init` dan di hasil MCP `request_upload` (juga `GET <REPLAY_URL>/api/replay/kit-version`, tanpa login). Bila berbeda, `collect.py` mencetak `Replay: kit agen Anda sudah usang …` beserta perintah unduh; unggahan tetap jalan. Agent yang mengunggah lewat MCP membandingkan `kitVersion` dengan isi `VERSION` sendiri. Bila usang, beri tahu pengguna lalu (dengan persetujuannya) perbarui kit:

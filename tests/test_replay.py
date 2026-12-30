@@ -203,6 +203,8 @@ class BuildKitTest(unittest.TestCase):
                     'skills/replay/scripts/device_choice.mjs',
                     'skills/replay/scripts/mac_camera.mjs',
                     'skills/replay/scripts/mac_camera.swift',
+                    'skills/replay/scripts/win_camera.mjs',
+                    'skills/replay/scripts/win_camera.cs',
                     'skills/replay-desktop/SKILL.md',
                     'skills/replay/scripts/record_electron.cjs',
                     'mcp/mcp-config.example.json',
@@ -231,11 +233,11 @@ class BuildKitTest(unittest.TestCase):
         setup = (root / 'public' / 'agent-setup.txt').read_text(encoding='utf-8')
         desktop = (kit / 'skills/replay-desktop/SKILL.md').read_text(encoding='utf-8')
         self.assertNotIn('belum tersedia', setup)
-        self.assertIn('**Electron** atau **macOS asli**?', setup)
+        self.assertIn('**Electron**, **macOS asli**, atau **Windows asli**?', setup)
         for doc in (setup, desktop, (root / 'README.md').read_text(encoding='utf-8'), (root / 'src/Guide.tsx').read_text(encoding='utf-8')):
             self.assertNotIn('belum diuji di aplikasi sungguhan', doc); self.assertIn('--allow-screen', doc)
         runner = (kit / 'skills/replay/scripts/run_appium_replay.mjs').read_text(encoding='utf-8')
-        for option in ('--mac', '--allow-screen'):
+        for option in ('--mac', '--windows', '--allow-screen'):
             self.assertIn(option, desktop); self.assertIn(option, runner)
 
 
@@ -609,6 +611,45 @@ class MobileTest(unittest.TestCase):
             self.assertGreater(min(pixel(4.1, 95, 110)), 230)  # ... but not for a step in another window
             info = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=duration', '-of', 'csv=p=0', str(run / 'video.mp4')], capture_output=True, text=True).stdout
             self.assertAlmostEqual(float(info), 5.0, delta=.1)
+
+    def test_windows_step_texts(self):
+        for action, text in (
+            ({'kind': 'click', 'el': {'cls': 'Button', 'desc': 'Masuk'}}, 'Klik tombol **Masuk**'),
+            ({'kind': 'fill', 'value': 'x', 'el': {'cls': 'Edit', 'desc': '', 'above': 'Jumlah:', 'id': 'txt1'}}, "Isi kolom **Jumlah** dengan 'x'"),
+            ({'kind': 'click', 'el': {'cls': 'ComboBox', 'desc': '', 'above': 'Kategori'}, 'locator': {'using': 'accessibility id', 'value': 'cb1'}}, 'Klik pilihan **Kategori**'),
+            ({'kind': 'click', 'el': {'cls': 'ListItem', 'desc': 'Perjalanan'}}, 'Klik **Perjalanan**'),
+            ({'kind': 'click', 'el': {'cls': 'Text', 'desc': 'Nota 1'}}, 'Klik **Nota 1**'),
+            ({'kind': 'click', 'el': {'cls': 'TabItem', 'desc': 'Laporan'}}, 'Klik tab **Laporan**'),
+            ({'kind': 'key', 'value': 'Ctrl+S'}, 'Tekan tombol **Ctrl+S**'),
+        ):
+            self.assertEqual(collect_mobile.action_text(action, True), text)
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'butuh ffmpeg')
+    def test_windows_video_is_cut_to_the_windows_of_the_app(self):
+        t = self.T0; vp = {'w': 200, 'h': 100}
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'in' / '001'; src.mkdir(parents=True)
+            # a 640x360 monitor: black, with the app's white window at 100,50
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=black:s=640x360:d=3:r=15,drawbox=100:50:400:200:white:fill', '-pix_fmt', 'yuv420p', str(src / 'video.mp4')], check=True)
+            raw = {'platform': 'windows', 'viewport': {'w': 640, 'h': 360}, 'crop': {'x': 100, 'y': 50, 'w': 400, 'h': 200}, 'title': 'Isi', 'status': 'passed', 'startedAt': t, 'recStart': t, 'clockOffset': None, 'endedAt': t + 3000,
+                   'steps': [], 'expects': [], 'logs': [], 'masks': [{'from': t + 1500, 'to': t + 2500, 'box': {'x': 300, 'y': 200, 'w': 60, 'h': 20}}],
+                   'actions': [{'kind': 'click', 't': t + 1000, 'seen': t + 500, 'el': {'cls': 'Button', 'desc': 'Simpan'}, 'box': {'x': 20, 'y': 30, 'w': 60, 'h': 20}, 'videoBox': {'x': 320, 'y': 130, 'w': 60, 'h': 20}, 'viewport': vp, 'step': 0}]}
+            (src / 'raw.json').write_text(json.dumps(raw), encoding='utf-8')
+            with contextlib.redirect_stderr(io.StringIO()), unittest.mock.patch.dict(os.environ):
+                os.environ.pop('REPLAY_URL', None)
+                collect_mobile.collect_mobile(src.parent, Path(d) / 'app', 'Uji', root=Path(d) / 'rec')
+            run = next((Path(d) / 'rec').glob('*/*/run.json')).parent
+            step = json.loads((run / 'guide.json').read_text(encoding='utf-8'))['steps'][0]
+            self.assertEqual((step['box'], step['viewport']), ({'x': 20, 'y': 30, 'w': 60, 'h': 20}, vp))  # in the picture of its window
+            self.assertEqual((step['videoBox'], step['videoViewport']), ({'x': 220, 'y': 80, 'w': 60, 'h': 20}, {'w': 400, 'h': 200}))  # in the video
+            def pixel(at, x, y):
+                return tuple(subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(at), '-i', str(run / 'video.mp4'), '-frames:v', '1', '-vf', f'crop=2:2:{x}:{y},scale=1:1,format=rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout[:3])
+            info = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=width,height', '-of', 'csv=p=0', str(run / 'video.mp4')], capture_output=True, text=True).stdout.strip()
+            self.assertEqual(info, '400,200')
+            self.assertGreater(min(pixel(.2, 4, 4)), 230)
+            self.assertLess(pixel(.8, 216, 90)[1], 160)  # the outline, left of the button
+            self.assertGreater(min(pixel(1.3, 216, 90)), 230)
+            self.assertLess(max(pixel(2.0, 230, 160)), 200)  # the cover
 
     def test_without_ffmpeg_the_raw_video_is_never_kept(self):
         with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, {'PATH': ''}):

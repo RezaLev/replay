@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Runs mobile and native macOS tests (Appium, any client or language) and records them for Replay: starts an emulator if
+// Runs mobile, native macOS and native Windows tests (Appium, any client or language) and records them for Replay: starts an emulator if
 // asked, the Appium server, the recording proxy (appium_proxy.mjs) and the test command, then stores / uploads with collect_mobile.py.
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs';
@@ -9,9 +9,10 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startProxy, trackHelpers } from './appium_proxy.mjs';
 import { buildCamera, startCamera } from './mac_camera.mjs';
+import { buildWinCamera } from './win_camera.mjs';
 import { KINDS, connected, describeChoices, resolveChoice, saveChoice, savedChoice } from './device_choice.mjs';
 import { PYTHON_MISSING, findPython, runPython } from './python.mjs';
-import { cmdLine } from './spawn_command.mjs';
+import { cmdLine, killTree } from './spawn_command.mjs';
 
 const HELP = `Pemakaian: node run_appium_replay.mjs [opsi] -- <perintah tes>
 Contoh:    node run_appium_replay.mjs --title "Uji proyek baru" --device usb -- node --test e2e/
@@ -39,6 +40,9 @@ Aplikasi macOS asli (driver mac2):
   --allow-screen         pengguna setuju layar Mac ini direkam selama tes. Yang direkam hanya jendela aplikasi yang dites;
                          notifikasi dan aplikasi lain tidak ikut. Tanyakan setiap kali
 
+Aplikasi Windows asli (driver NovaWindows; WinForms, WPF, Win32):
+  --windows              tes berjalan di PC Windows ini, bukan di HP. Butuh --allow-screen, dengan arti yang sama
+
 Perintah tes menerima REPLAY_RECORD=1 dan APPIUM_URL (juga APPIUM_HOST, APPIUM_PORT); sambungkan klien Appium ke sana.`;
 
 function parseArgs(argv) {
@@ -53,6 +57,7 @@ function parseArgs(argv) {
     else if (a === '--no-mask') o.mask = false;
     else if (a === '--keep-helpers') o.keepHelpers = true;
     else if (a === '--mac') o.mac = true;
+    else if (a === '--windows') o.windows = true;
     else if (a === '--allow-screen') o.allowScreen = true;
     else if (a === '--save-device') o.saveDevice = true;
     else if (a === '--forget-device') o.forgetDevice = true;
@@ -69,7 +74,7 @@ function parseArgs(argv) {
 
 const opt = parseArgs(process.argv.slice(2));
 const scriptDir = path.dirname(fileURLToPath(import.meta.url));
-const win = process.platform === 'win32';
+const win = process.platform === 'win32', desktop = opt.mac || opt.windows;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 class Stop extends Error {}
 
@@ -142,6 +147,31 @@ Bila pengguna setuju, jalankan lagi dengan --mac --allow-screen.`);
   }
 }
 
+/** Recording a Windows app: only on Windows, and only when the user agreed. */
+function checkWindows() {
+  if (!win) throw new Stop('--windows hanya bisa dijalankan di Windows.');
+  if (opt.mac || opt.avd || opt.udid || opt.device) throw new Stop('--windows tidak bisa dipakai bersama --mac, --avd, --udid, atau --device.');
+  if (!opt.command.length) { console.error(HELP); process.exit(2); }
+  if (!opt.allowScreen) {
+    throw new Stop(`layar PC ini akan direkam selama tes, jadi tanyakan dulu ke pengguna:
+  - yang direkam hanya jendela aplikasi yang dites; notifikasi dan aplikasi lain tidak ikut
+  - PC ini tidak bisa dipakai selama tes: tes menggerakkan mouse dan mengetik sendiri
+Bila pengguna setuju, jalankan lagi dengan --windows --allow-screen.`);
+  }
+}
+
+/** The program that films the windows of the tested Windows app. */
+async function winCamera(dir) {
+  let c;
+  try { c = startCamera(buildWinCamera(dir), ['ffmpeg']); } catch (e) { throw new Stop(`perekam layar tidak bisa disiapkan. Butuh Windows 10 ke atas.\n${e.message}`); }
+  const { ok, error } = await c.ask('check');
+  if (ok) return c;
+  await c.close();
+  throw new Stop(error === 'layar'
+    ? 'tidak ada layar yang bisa direkam. Buka kunci Windows, lalu jalankan perintah ini dari desktop pengguna yang sedang masuk (bukan lewat SSH atau service).'
+    : `perekam layar tidak bisa dijalankan (${error}).`);
+}
+
 /** The program that films the app's window, once it may do so. */
 async function macCamera(dir) {
   let c;
@@ -212,7 +242,7 @@ function findAppium() {
 
 async function startAppium() {
   const found = findAppium();
-  if (!found) throw new Stop(`Appium tidak ditemukan. Pasang di folder tes: npm i -D appium ${opt.mac ? 'appium-mac2-driver' : 'appium-uiautomator2-driver'}`);
+  if (!found) throw new Stop(`Appium tidak ditemukan. Pasang di folder tes: npm i -D ${opt.windows ? '' : 'appium '}${opt.mac ? 'appium-mac2-driver' : opt.windows ? 'appium@3 appium-novawindows-driver' : 'appium-uiautomator2-driver'}`);
   const port = await freePort(4723, 4823);
   let output = '';
   const child = start(found.cmd, ['--address', '127.0.0.1', '--port', String(port), '--log-level', opt.appiumLog ? 'warn:debug' : 'warn', ...(opt.appiumLog ? ['--log', path.resolve(opt.appiumLog), '--log-timestamp'] : [])], {
@@ -257,7 +287,8 @@ function run(command, env) {
 }
 
 try {
-  if (opt.mac) checkMac();
+  if (opt.windows) checkWindows();
+  else if (opt.mac) checkMac();
   else chooseDevice();
 } catch (e) {
   console.error(`Replay: ${e.message}`);
@@ -282,7 +313,7 @@ async function cleanUp() {
   await camera?.close();
   if (appium && appium.exitCode === null && appium.signalCode === null) {
     const ended = new Promise((ok) => appium.once('exit', ok));
-    appium.kill();
+    killTree(appium);
     await Promise.race([ended, sleep(5000)]);
   }
   if (removeHelpers) {
@@ -298,19 +329,19 @@ async function cleanUp() {
   }
   rmSync(tmp, { recursive: true, force: true, maxRetries: 3 });
 }
-for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { interrupted = true; test?.kill(sig); cleanup().finally(() => process.exit(130)); });
+for (const sig of ['SIGINT', 'SIGTERM']) process.on(sig, () => { interrupted = true; if (test) killTree(test, sig); cleanup().finally(() => process.exit(130)); });
 
 try {
   const udid = opt.avd ? await startEmulator(tmp) : opt.udid;
   // an emulator of ours is thrown away anyway; a device that stays should be left as it was
-  if (sdk && !opt.mac && !opt.avd && !opt.keepHelpers) {
+  if (sdk && !desktop && !opt.avd && !opt.keepHelpers) {
     const online = devices(), id = udid ? online.find((d) => d === udid) : online.length === 1 ? online[0] : null;
     if (id) removeHelpers = trackHelpers((...args) => adb(['-s', id, ...args]));
     else if (!udid && online.length > 1) console.error('Replay: ada beberapa perangkat Android, jadi aplikasi pembantu Appium tidak akan dihapus setelah tes. Pilih perangkatnya dengan --udid.');
   }
-  if (opt.mac) camera = await macCamera(tmp);
+  if (desktop) camera = await (opt.mac ? macCamera(tmp) : winCamera(tmp));
   const target = opt.appiumUrl?.replace(/\/$/, '') || await startAppium();
-  proxy = await startProxy({ target, outDir: tmp, udid, pause: opt.pause, mask: opt.mask, camera, deviceClock: async () => (opt.mac ? null : deviceClock(udid)) });
+  proxy = await startProxy({ target, outDir: tmp, udid, pause: opt.pause, mask: opt.mask, camera, deviceClock: async () => (desktop ? null : deviceClock(udid)) });
   exitCode = await run(opt.command, {
     ...process.env, REPLAY_RECORD: '1', APPIUM_URL: `http://127.0.0.1:${proxy.port}`, APPIUM_HOST: '127.0.0.1', APPIUM_PORT: String(proxy.port),
     ...(emulator ? { REPLAY_DISPOSABLE: '1' } : {}),

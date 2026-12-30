@@ -21,7 +21,7 @@ export function buildCamera(dir) {
  *   Never rejects: recording must not break a test.
  */
 export function startCamera(program, args = []) {
-  const child = spawn(program, args, { stdio: ['pipe', 'pipe', 'ignore'] }), waiting = [];
+  const child = spawn(program, args, { stdio: ['pipe', 'pipe', 'ignore'], windowsHide: true }), waiting = [];
   let gone = false;
   const ended = new Promise((ok) => {
     const end = () => { gone = true; for (const w of waiting.splice(0)) w({ ok: false, error: 'perekam layar berhenti' }); ok(); };

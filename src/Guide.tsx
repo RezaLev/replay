@@ -327,6 +327,7 @@ export default function Guide({ onNotify }: GuideProps) {
           [<strong key="m">Mobile (Android)</strong>, <>Skill <code>replay</code> + <code>replay-mobile</code>, Appium, ffmpeg, dan Android SDK. Emulator hanya bila Anda memilihnya.</>],
           [<strong key="e">Desktop: Electron</strong>, <>Skill <code>replay</code> + <code>replay-desktop</code> dan Playwright.</>],
           [<strong key="n">Desktop: macOS asli</strong>, <>Skill <code>replay</code> + <code>replay-desktop</code>, Appium, ffmpeg, dan Xcode.</>],
+          [<strong key="w">Desktop: Windows asli</strong>, <>Skill <code>replay</code> + <code>replay-desktop</code>, Appium, dan ffmpeg.</>],
         ]} />
         <h3>Yang dipasang agent</h3>
         <ul className="doc-list">
@@ -471,10 +472,11 @@ await driver.execute('replay: end', { status: 'passed' }); // atau { status: 'fa
       {/* 6 ------------------------------------------------------------------------------------------------ */}
       <section id="guide-desktop">
         <SectionTitle n={6}>Aplikasi desktop</SectionTitle>
-        <p>Cara merekam tergantung pada jenis aplikasinya. Aplikasi Windows asli (WPF, WinForms) belum bisa direkam.</p>
+        <p>Cara merekam tergantung pada jenis aplikasinya. Aplikasi macOS asli hanya bisa dites di Mac, dan aplikasi Windows asli hanya di Windows.</p>
         <DocTable label="Jenis aplikasi desktop" head={['Jenis', 'Alat', 'Status']} rows={[
           [<strong key="e">Electron</strong>, <>Playwright</>, <>Sudah diuji di macOS dan Windows. Linux belum diuji.</>],
           [<strong key="n">macOS asli</strong>, <>Appium + driver Mac2</>, <>Sudah diuji di macOS 15 (Apple silicon).</>],
+          [<strong key="w">Windows asli</strong>, <>Appium + driver NovaWindows</>, <>Sudah diuji di Windows 10 (WinForms, WPF, Win32). Aplikasi Microsoft Store belum diuji.</>],
         ]} />
         <h3>Electron</h3>
         <p>Tes yang memakai <code>_electron.launch()</code> tidak perlu diubah. Siapkan Playwright 1.64 ke atas dan Chromium-nya, lalu jalankan dengan wrapper yang sama seperti tes web:</p>
@@ -502,6 +504,14 @@ node <skill-dir>/scripts/run_appium_replay.mjs \\
   -- npm test`)}
         <p><code>--allow-screen</code> berarti Anda setuju layar Mac direkam selama tes. Yang direkam hanya jendela aplikasi yang dites; notifikasi dan aplikasi lain tidak ikut. Jangan memakai Mac selama tes, karena tes menggerakkan mouse dan mengetik sendiri.</p>
         <p>Isi kapabilitas <code>appium:bundleId</code>, dan hubungkan tes dengan perintah <code>replay: …</code> yang sama seperti di bagian 5. Request network tidak terekam.</p>
+        <h3>Windows asli</h3>
+        <p>Yang dibutuhkan: Windows 10 ke atas, ffmpeg, Appium 3, dan driver NovaWindows di folder tes. Jalankan dari PowerShell di desktop yang sedang masuk, bukan lewat SSH:</p>
+        {code('powershell', `npm i -D appium@3 appium-novawindows-driver webdriverio
+
+node <skill-dir>\\scripts\\run_appium_replay.mjs --windows --allow-screen \`
+  --title "Uji aplikasi kas" --project-root "$PWD" -- npm test`)}
+        <p>Arti <code>--allow-screen</code> sama seperti di Mac: hanya jendela aplikasi yang dites yang direkam, dan PC tidak bisa dipakai selama tes. Isi kapabilitas <code>appium:app</code> dengan path lengkap file <code>.exe</code>.</p>
+        <p>Video menampilkan semua jendela aplikasi, termasuk dialog dan jendela kedua. Bila aplikasi memakai jendela masuk yang terpisah, panggil <code>driver.switchToWindow(&apos;judul jendela&apos;)</code> setelah masuk.</p>
       </section>
 
       {/* 7 ------------------------------------------------------------------------------------------------ */}
@@ -711,6 +721,9 @@ curl -H "Authorization: Bearer rk_…" ${origin}/api/replay/projects
           </Faq>
           <Faq q="Desktop: tes Electron selesai tapi tanpa video">
             <p>Pastikan Playwright 1.64 ke atas dan <code>npx playwright install chromium</code> sudah dijalankan, karena perekam videonya ikut di sana. Runner mencetak alasannya di terminal, diawali <code>Replay:</code>.</p>
+          </Faq>
+          <Faq q="Desktop: muncul “tidak ada layar yang bisa direkam” di Windows">
+            <p>Windows sedang terkunci, atau perintahnya dijalankan lewat SSH atau service. Buka kunci layarnya, lalu jalankan dari terminal di desktop pengguna yang sedang masuk.</p>
           </Faq>
           <Faq q="Bagaimana menjaga data tetap aman?">
             <p>Jalankan di staging dengan data dummy. Replay menyensor field rahasia di langkah, network, console, dan teks Panduan, tetapi video dan gambar Panduan merekam layar apa adanya. Jangan bagikan link publik untuk rekaman yang berisi data nyata.</p>

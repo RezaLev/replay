@@ -9,10 +9,13 @@ from localize import MASK, plain_error
 from trace_capture import _redact as redact_values, iso, scrub
 
 VIDEO_WIDTH = 720         # phones record at 1080+ px wide; this stays readable and well under the upload limit
+DESKTOP_WIDTH = 1280      # a window on a computer has smaller text
+DESKTOP = ('mac', 'windows')
 OUTLINE = 600             # ms the outline of the next target shows in the video at most
 OUTLINE_COLOR = '0x6d3be8'
 COVER = '0x9ca3af'        # solid cover over secret fields
 ROLE = [(re.compile(p), r) for p, r in (
+    (r'^ComboBox$', 'pilihan'), (r'^(Edit|Document)$', 'kolom'), (r'^Hyperlink$', 'tautan'), (r'^TabItem$', 'tab'),  # Windows
     (r'PopUpButton', 'pilihan'), (r'MenuItem|MenuBarItem', 'menu'), (r'Link$', 'tautan'),
     (r'EditText|TextField|TextView$|SearchField|ComboBox', 'kolom'), (r'CheckBox', 'kotak centang'), (r'Switch|Toggle', 'sakelar'),
     (r'RadioButton', 'pilihan'), (r'Spinner|Picker', 'pilihan'), (r'Button$', 'tombol'), (r'Image', 'gambar'))]
@@ -42,18 +45,18 @@ def element_name(a):
     """(words, name) of the target, e.g. ('kolom', 'Nama Proyek')."""
     el = a.get('el') or {}
     role = next((r for p, r in ROLE if p.search(el.get('cls') or '')), '')
-    if el.get('cls') in ('android.widget.TextView', 'XCUIElementTypeStaticText'):
+    if el.get('cls') in ('android.widget.TextView', 'XCUIElementTypeStaticText', 'Text'):
         role = ''
     hint = clean_text(el.get('hint')).rstrip(' .\u2026:')  # "Cari proyek..."
     text = clean_text(el.get('text'))
     if role == 'kolom':  # its text is what was typed (or the placeholder), not its name
         name = clean_text(el.get('desc')) or clean_text(el.get('above')).rstrip(' :*') or hint or locator_text(a.get('locator'))
     else:
-        name = clean_text(el.get('desc')) or text or locator_text(a.get('locator'))
+        name = clean_text(el.get('desc')) or text or clean_text(el.get('above')).rstrip(' :*') or locator_text(a.get('locator'))
     return role, name or clean_text(str(el.get('id') or '').rsplit('/', 1)[-1])
 
 
-def action_text(a, mac=False):
+def action_text(a, desktop=False):
     """Indonesian sentence for an action; names are wrapped in ** like the web steps."""
     role, name = element_name(a)
     el = ' '.join(x for x in (role, f'**{name}**' if name else '') if x) or 'elemen'
@@ -73,7 +76,7 @@ def action_text(a, mac=False):
     if kind == 'key': return f"Tekan tombol **{KEYS.get(value, value)}**"
     if kind == 'open': return f'Buka aplikasi {value}'.strip()
     if kind == 'link': return f'Buka tautan {scrub(value)}'
-    tap = 'Klik' if mac else 'Ketuk'
+    tap = 'Klik' if desktop else 'Ketuk'
     verb = {'dblclick': f'{tap} dua kali', 'longpress': 'Tekan lama', 'clear': 'Kosongkan', 'rightclick': 'Klik kanan', 'hover': 'Arahkan kursor ke', 'drag': 'Geser'}.get(kind, tap)
     return f"{verb} {'layar' if el == 'elemen' and not a.get('box') else el}"
 
@@ -145,18 +148,25 @@ def render_video(src, out, raw, actions, start):
     if not enc: return False
     end = max(0.0, (raw['endedAt'] - start) / 1000)
     vf = ['fps=25', f'tpad=stop_mode=clone:stop_duration={max(0.0, end - length):.3f}']
-    if raw.get('platform') == 'mac':  # secret fields were last looked at then
+    desktop = raw.get('platform') in DESKTOP
+    if desktop:  # secret fields were last looked at then
         vf.append(f'trim=end={max(.1, end):.3f}')
     vp = raw.get('viewport') or next((a['viewport'] for a in raw['actions'] if a.get('viewport')), None)
     k = vw / vp['w'] if vp else 1
     fits = lambda v: bool(v) and abs(v['w'] / v['h'] - vw / vh) < .02  # not while the phone is turned
     for m in raw.get('masks') or []:
         vf.append(_box(m['box'], k, COVER, 'fill', 4, ((m['from'] - start) / 1000 - .1, (m['to'] - start) / 1000 + .1)))
+    crop = raw.get('crop')
+    thick = max(4, round(crop['w'] / 200)) if crop else max(6, round(vw / 150))
     for a in actions:
-        if a.get('outline') and fits(a.get('viewport')):
+        box = a.get('videoBox') or (fits(a.get('viewport')) and a.get('box'))
+        if a.get('outline') and box:
             t = (a['t'] - start) / 1000
-            vf.append(_box(a['box'], k, OUTLINE_COLOR, max(6, round(vw / 150)), 6, (t - a['outline'] / 1000, t)))
-    vf.append(f'scale={min(vw, VIDEO_WIDTH) // 2 * 2}:-2')
+            vf.append(_box(box, k, OUTLINE_COLOR, thick, 6, (t - a['outline'] / 1000, t)))
+    if crop:  # the whole monitor was filmed: keep the part with the app's windows
+        vf.append(f"crop={min(vw - crop['x'], crop['w']) // 2 * 2}:{min(vh - crop['y'], crop['h']) // 2 * 2}:{crop['x']}:{crop['y']}")
+        vw = crop['w']
+    vf.append(f'scale={min(vw, DESKTOP_WIDTH if desktop else VIDEO_WIDTH) // 2 * 2}:-2')
     r = _ffmpeg('-i', src, '-map', '0:v:0', '-vf', ','.join(vf), *enc, '-pix_fmt', 'yuv420p', '-g', '50', '-movflags', '+faststart', out)
     if r.returncode: print(f'Replay: video tidak bisa diproses ffmpeg ({(r.stderr.strip().splitlines() or [r.returncode])[-1]}).', file=sys.stderr)
     return r.returncode == 0 and out.stat().st_size > 0
@@ -183,7 +193,7 @@ def build(folder, raw, video_out):
     start = exact = None
     if src.is_file() and raw.get('recStart'):
         exact = first_frame_ms(src, raw.get('clockOffset'))
-        if raw.get('platform') == 'mac': exact = raw['recStart']  # mac_camera says when its first frame was made
+        if raw.get('platform') in DESKTOP: exact = raw['recStart']  # mac_camera / win_camera says when its first frame was made
         start = exact if exact is not None else raw['recStart']
     prev = 0
     for a in actions:  # the target was measured at `seen`; before that (or before the previous action) it may have been elsewhere
@@ -195,15 +205,18 @@ def build(folder, raw, video_out):
         jobs = {a['image']: pool.submit(render_image, folder / a['image'], a['viewport'], a.get('masks')) for a in actions if a.get('image')}
         pictures = {k: j.result() for k, j in jobs.items()}
     images, guide = {}, []
-    texts = [action_text(a, raw.get('platform') == 'mac') for a in actions]
+    texts = [action_text(a, raw.get('platform') in DESKTOP) for a in actions]
     for a, text in zip(actions, texts):
         n = len(guide) + 1; data = pictures.get(a.get('image')); name = f'{n:03d}.jpg' if data else None
         if data: images[name] = data
         box = a.get('box'); at = a.get('from') or (box and {'x': box['x'] + box['w'] / 2, 'y': box['y'] + box['h'] / 2})
         group = steps[a['step'] - 1]['title'] if a.get('step') else None
+        shown = a.get('videoBox'); crop = raw.get('crop')
+        if shown and crop: shown = {**shown, 'x': shown['x'] - crop['x'], 'y': shown['y'] - crop['y']}
         guide.append({'n': n, 'text': text.replace('**', ''), 'action': a['kind'] if a['kind'] in ('click', 'dblclick', 'fill', 'longpress', 'swipe') else 'press',
                       'waktu': iso(a['t']), 'url': None, 'pageTitle': None, 'image': name, 'viewport': a.get('viewport'), 'box': box, 'point': at or None,
                       **({'group': group} if group else {}), **({'failed': True} if a.get('failed') else {}), **({'inVideo': False} if a.get('inVideo') is False else {}),
+                      **({'videoBox': shown, 'videoViewport': {'w': crop['w'], 'h': crop['h']}} if shown and crop and has_video else {}),
                       **({'outline': a['outline'], 'boxUntil': iso(a['t'])} if a.get('outline') and has_video else {})})
     listed = [{'langkah': s['title'], 'waktu': iso(s['t'])} for s in steps] or [{'langkah': g['text'], 'waktu': g['waktu']} for g in guide]
     logs = [{'type': 'console', 'level': x['level'], 'message': x['message'], 'waktu': iso(x['t'])} for x in raw.get('logs') or []]

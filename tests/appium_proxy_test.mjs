@@ -7,8 +7,9 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
-import { appLogs, coverBetween, labelAbove, labelBefore, readGesture, readKeys, screenTexts, startProxy, trackHelpers } from '../agent-kit/skills/replay/scripts/appium_proxy.mjs';
+import { appLogs, coverBetween, labelAbove, labelBefore, readGesture, readKeys, screenTexts, startProxy, trackHelpers, readTyping, readWinKeys } from '../agent-kit/skills/replay/scripts/appium_proxy.mjs';
 import { buildCamera, startCamera } from '../agent-kit/skills/replay/scripts/mac_camera.mjs';
+import { buildWinCamera } from '../agent-kit/skills/replay/scripts/win_camera.mjs';
 
 const KEY = 'element-6066-11e4-a52e-4f735466cecf';
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]), Buffer.from([0, 0, 4, 56, 0, 0, 9, 96]), Buffer.alloc(8)]);
@@ -368,4 +369,184 @@ test('macOS: typed keys and field labels', () => {
   assert.deepEqual(readKeys(['XCUIKeyboardKeyReturn']), { kind: 'key', value: 'Return' });
   const box = { x: 300, y: 300, w: 300, h: 24 };
   assert.equal(labelBefore([{ text: 'Nama', box: { x: 200, y: 302, w: 80, h: 20 } }, { text: 'Lain', box: { x: 200, y: 340, w: 80, h: 20 } }], box), 'Nama');
+});
+
+// ---------- Windows (NovaWindows driver), against a stand-in for the driver and for the camera ----------
+// The driver counts from the window's corner (100, 50); the invisible border makes the visible window start at (107, 50).
+const PC_ELEMENTS = {
+  masuk: { rect: { x: 407, y: 400, width: 100, height: 30 }, name: 'Button', Name: 'Masuk', AutomationId: 'masuk' },
+  sandi: { rect: { x: 207, y: 200, width: 300, height: 24 }, name: 'Edit', Name: 'Kata sandi', IsPassword: 'True' },
+  kode: { rect: { x: 207, y: 250, width: 300, height: 24 }, name: 'Edit', AutomationId: 'txt2' },
+  token: { rect: { x: 900, y: 700, width: 200, height: 24 }, name: 'Edit', Name: 'Token API' },
+};
+const PC_SOURCE = '<Window Name="Kas" x="0" y="0" width="814" height="607"><Text Name="Kode OTP" x="107" y="252" width="80" height="20" /><Edit Name="" x="207" y="250" width="300" height="24" /></Window>';
+
+async function pc(t, options = {}) {
+  const calls = [], state = { window: '0x000a01', at: { x: 100, y: 50, width: 814, height: 607 }, windows: [{ x: 107, y: 50, w: 800, h: 600 }], active: null, hidden: [], scale: 1 };
+  const server = http.createServer(async (req, res) => {
+    let text = '';
+    for await (const c of req) text += c;
+    const body = text ? JSON.parse(text) : undefined, route = req.url.replace(/^\/session\/w1/, '');
+    calls.push({ method: req.method, route, body });
+    const send = (value, status = 200) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify({ value })); };
+    if (req.url === '/session') return send({ sessionId: 'w1', capabilities: { platformName: 'Windows', app: 'C:\\Uji\\Kas.exe' } });
+    if (route === '/window' && req.method === 'GET') return send(state.window);
+    if (route === '/window/rect') return send(state.at);
+    if (route === '/element') return PC_ELEMENTS[body.value] ? send({ [KEY]: body.value }) : send({ error: 'no such element', message: 'x' }, 404);
+    if (route === '/element/active') return state.active ? send({ [KEY]: state.active }) : send({ error: 'no such element', message: 'x' }, 404);
+    const m = /^\/element\/(\w+)\/(rect|name|attribute\/(.+))$/.exec(route);
+    if (m?.[3] === 'IsOffscreen') return send(state.hidden.includes(m[1]) ? 'True' : 'False');
+    if (m) return send(m[3] ? PC_ELEMENTS[m[1]][m[3]] ?? '' : PC_ELEMENTS[m[1]][m[2]]);
+    if (route === '/source') return send(PC_SOURCE);
+    return send(null);
+  });
+  await new Promise((ok) => server.listen(0, '127.0.0.1', ok));
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'proxy-win-')), camera = [], said = [];
+  const ask = async (cmd, o) => {
+    camera.push({ cmd, ...o });
+    if (cmd === 'look') {
+      if (!state.windows.length) return { ok: false, error: 'jendela tidak ditemukan' };
+      const k = state.scale;
+      return { ok: true, rect: state.windows[0], windows: state.windows, outer: { x: state.at.x * k, y: state.at.y * k, w: state.at.width * k, h: state.at.height * k }, screen: { x: 0, y: 0, w: 1920, h: 1080 } };
+    }
+    if (cmd !== 'stop') fs.writeFileSync(o.file, cmd === 'shot' ? PNG : 'mp4');
+    return { ok: true, ...(cmd === 'start' ? { start: Date.now() } : {}) };
+  };
+  const proxy = await startProxy({ target: `http://127.0.0.1:${server.address().port}`, outDir, pause: 0, camera: { ask }, log: (x) => said.push(x), ...options });
+  t.after(async () => { await proxy.close(); server.closeAllConnections(); server.close(); fs.rmSync(outDir, { recursive: true, force: true }); });
+  const send = (method, url, body) => fetch(`http://127.0.0.1:${proxy.port}${url}`, { method, body: body && JSON.stringify(body) }).then((r) => r.json());
+  await send('POST', '/session', { capabilities: { alwaysMatch: { platformName: 'Windows', 'appium:app': 'C:\\Uji\\Kas.exe' } } });
+  const run = (script, ...args) => send('POST', '/session/w1/execute/sync', { script, args: args.length ? args : [{}] });
+  return { calls, state, camera, said, run, find: (value) => send('POST', '/session/w1/element', { using: 'accessibility id', value }),
+    s: (method, route, body) => send(method, `/session/w1${route}`, body),
+    raw: () => JSON.parse(fs.readFileSync(path.join(outDir, '001', 'raw.json'), 'utf8')) };
+}
+
+test('Windows: positions count from the visible window, the video is cut to it, secrets are covered', async (t) => {
+  const { calls, camera, run, find, s, raw } = await pc(t);
+  await run('replay: start', { title: 'Masuk' });
+  await find('sandi');
+  await s('POST', '/element/sandi/value', { text: 'Rahasia7' });
+  await find('kode');
+  await s('POST', '/element/kode/value', { text: '112233' });
+  await find('masuk');
+  await s('POST', '/element/masuk/click', {});
+  await run('replay: end', { status: 'passed' });
+  const r = raw(), [sandi, kode, masuk] = r.actions;
+  assert.deepEqual([r.platform, r.viewport, r.crop, r.logs, r.device.app], ['windows', { w: 1920, h: 1080 }, { x: 107, y: 50, w: 800, h: 600 }, [], 'Kas']);
+  assert.deepEqual([sandi.secret, kode.secret, kode.el.above, masuk.el.cls, masuk.el.desc], [true, true, 'Kode OTP', 'Button', 'Masuk']);
+  assert.deepEqual([masuk.box, masuk.viewport, masuk.videoBox], [{ x: 400, y: 400, w: 100, h: 30 }, { w: 800, h: 600 }, { x: 507, y: 450, w: 100, h: 30 }]);
+  assert.deepEqual(masuk.masks, [{ x: 200, y: 200, w: 300, h: 24 }, { x: 200, y: 250, w: 300, h: 24 }]);
+  assert.ok(r.masks.length && r.masks.every((m) => m.box.x === 307), JSON.stringify(r.masks)); // in the video: from the monitor's corner
+  assert.deepEqual(camera.filter((c) => c.cmd !== 'look').map((c) => c.cmd), ['start', 'shot', 'shot', 'shot', 'stop']);
+  assert.ok(!calls.some((c) => /\/se\/log|screenshot|recording/.test(c.route))); // the driver would show the whole screen
+});
+
+test('Windows: another window of the app is in the video, its steps are pictured there', async (t) => {
+  const { state, run, find, s, raw } = await pc(t);
+  await run('replay: start', { title: 'Dua jendela' });
+  state.windows = [state.windows[0], { x: 950, y: 700, w: 400, h: 200 }];
+  await find('token');
+  await s('POST', '/element/token/value', { text: 'tok-1' });
+  await run('replay: end', { status: 'passed' });
+  const r = raw(), [a] = r.actions;
+  assert.deepEqual([a.viewport, a.box, a.videoBox, a.inVideo, a.secret], [{ w: 400, h: 200 }, { x: 50, y: 50, w: 200, h: 24 }, { x: 1000, y: 750, w: 200, h: 24 }, undefined, true]);
+  assert.deepEqual(r.crop, { x: 107, y: 50, w: 1243, h: 850 }); // both windows
+});
+
+test('Windows: a secret field that is hidden in place is covered until then and no longer', async (t) => {
+  const { state, run, find, s, raw } = await pc(t);
+  await run('replay: start', { title: 'Masuk' });
+  await find('kode');
+  await s('POST', '/element/kode/value', { text: '112233' });
+  state.hidden = ['kode']; // WinForms: the position of a hidden field stays
+  await find('masuk');
+  await s('POST', '/element/masuk/click', {});
+  await s('POST', '/element/masuk/click', {});
+  state.hidden = [];
+  await s('POST', '/element/masuk/click', {});
+  await run('replay: end', { status: 'passed' });
+  const r = raw();
+  assert.deepEqual(r.actions.map((a) => a.masks.length), [1, 0, 0, 1]);
+  assert.deepEqual(r.masks.map((m) => m.box.w), [300, 1e5, 300, 300]); // until it was hidden; the way back may lead over the whole line; there again
+
+  const odd = await pc(t); // an app that calls a field hidden while someone types in it is not believed
+  odd.state.hidden = ['kode'];
+  await odd.run('replay: start', { title: 'Masuk' });
+  await odd.find('kode');
+  await odd.s('POST', '/element/kode/value', { text: '112233' });
+  await odd.find('masuk');
+  await odd.s('POST', '/element/masuk/click', {});
+  await odd.run('replay: end', { status: 'passed' });
+  assert.deepEqual(odd.raw().actions.map((a) => a.masks.length), [1, 1]);
+});
+
+test('Windows: a driver that counts in scaled pixels (125%)', async (t) => {
+  const { state, run, find, s, raw } = await pc(t);
+  state.scale = 1.25;
+  state.windows = [{ x: 134, y: 63, w: 1000, h: 750 }];
+  await run('replay: start', { title: 'Skala' });
+  await find('masuk');
+  await s('POST', '/element/masuk/click', {});
+  await run('replay: end', { status: 'passed' });
+  const { box } = raw().actions[0];
+  assert.deepEqual([box.w, box.h, Math.round(box.x), Math.round(box.y)], [125, 37.5, 500, 500]);
+});
+
+test('Windows: nothing is recorded without consent, or without a window of one app', { timeout: 30000 }, async (t) => {
+  const no = await pc(t, { camera: null });
+  await no.run('replay: start', { title: 'x' });
+  await no.find('masuk');
+  await no.s('POST', '/element/masuk/click', {});
+  await no.run('replay: end', { status: 'passed' });
+  assert.throws(() => no.raw());
+  assert.match(no.said.join(), /--windows/);
+  const gone = await pc(t);
+  gone.state.windows = [];
+  await gone.run('replay: start', { title: 'x' });
+  await gone.run('replay: end', { status: 'passed' });
+  assert.equal(gone.raw().recStart, null);
+  assert.ok(!gone.camera.some((c) => c.cmd === 'start'));
+});
+
+test('Windows: typed keys, mouse actions on elements, and what they are called', async (t) => {
+  const key = (value, up) => ({ type: up ? 'keyUp' : 'keyDown', value }), typing = (...actions) => readTyping([{ type: 'key', actions }]);
+  assert.deepEqual(typing(key('4'), key('4', 1), key('2'), key('2', 1)), { kind: 'fill', value: '42' });
+  assert.deepEqual(typing(key('\uE009'), key('s'), key('s', 1), key('\uE009', 1)), { kind: 'key', value: 'Ctrl+s' });
+  assert.deepEqual(typing(key('\uE007'), key('\uE007', 1)), { kind: 'key', value: 'Enter' });
+  assert.equal(readTyping([{ type: 'pointer', actions: [] }]), null);
+  assert.deepEqual(readWinKeys([{ virtualKeyCode: 17, down: true }, { virtualKeyCode: 83 }, { virtualKeyCode: 17, down: false }]), { kind: 'key', value: 'Ctrl+S' });
+  assert.deepEqual(readWinKeys([{ text: 'nota' }, { pause: 5 }]), { kind: 'fill', value: 'nota' });
+  assert.deepEqual(readWinKeys({ virtualKeyCode: 116 }), { kind: 'key', value: 'F5' });
+  assert.equal(readWinKeys([{ pause: 5 }]), null);
+  const on = { type: 'pointerMove', x: 0, y: 0, origin: { [KEY]: 'nama' } }, down = { type: 'pointerDown', button: 0 }, up = { type: 'pointerUp', button: 0 };
+  const mouse = (...actions) => readGesture([{ type: 'pointer', actions }]);
+  assert.deepEqual([mouse(on, down, up), mouse(on, down, up, down, up), mouse(on, { ...down, button: 2 }, up), mouse(on), mouse(on, down, { ...on, x: 5 }, up)].map((g) => [g.kind, g.element]),
+    [['click', 'nama'], ['dblclick', 'nama'], ['rightclick', 'nama'], ['hover', 'nama'], ['drag', 'nama']]);
+
+  const { state, run, find, s, raw } = await pc(t);
+  await run('replay: start', { title: 'Ketik' });
+  await find('kode');
+  state.active = 'kode';
+  await s('POST', '/actions', { actions: [{ type: 'key', actions: [key('7'), key('7', 1), key('8'), key('8', 1)] }] });
+  state.active = null;
+  await run('windows: keys', { actions: [{ text: 'entah' }] });
+  await run('windows: click', { x: 207, y: 150 });
+  await s('POST', '/actions', { actions: [{ type: 'pointer', actions: [{ type: 'pointerMove', x: 107, y: 100 }, down, up] }] });
+  await run('windows: setValue', { [KEY]: 'kode' }, '99');
+  await run('windows: launchApp', {});
+  await run('replay: end', { status: 'passed' });
+  const a = raw().actions;
+  assert.deepEqual(a.map((x) => [x.kind, !!x.secret]), [['fill', true], ['fill', true], ['click', false], ['click', false], ['fill', true], ['open', false]]);
+  assert.deepEqual([a[2].from, a[3].from, a[4].value, a[5].value], [{ x: 100, y: 100 }, { x: 100, y: 100 }, '99', 'Kas']); // screen, window
+});
+
+test('Windows: the camera compiles, answers, and refuses the desktop as an app', { skip: process.platform !== 'win32' && 'butuh Windows' }, async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'kamera-win-'));
+  const c = startCamera(buildWinCamera(dir), ['ffmpeg']);
+  t.after(async () => { await c.close(); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
+  assert.match((await c.ask('apa')).error, /tidak dikenal/);
+  assert.match((await c.ask('look', { app: { window: '0xfffffff1' } })).error, /tidak ditemukan/);
+  assert.match((await c.ask('shot', { app: {} })).error, /tidak dikenal/);
+  assert.deepEqual(await c.ask('stop'), { ok: true });
 });

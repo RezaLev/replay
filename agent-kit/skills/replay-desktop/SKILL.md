@@ -1,6 +1,6 @@
 ---
 name: replay-desktop
-description: Jalankan dan rekam pengujian aplikasi desktop ke Replay, yaitu aplikasi Electron dengan Playwright, atau aplikasi macOS asli dengan Appium. Pakai saat pengguna minta menguji, merekam, atau membuat tes untuk aplikasi desktop atau Mac.
+description: Jalankan dan rekam pengujian aplikasi desktop ke Replay, yaitu aplikasi Electron dengan Playwright, atau aplikasi macOS dan Windows asli dengan Appium. Pakai saat pengguna minta menguji, merekam, atau membuat tes untuk aplikasi desktop, Mac, atau Windows.
 ---
 
 # Replay Desktop — Pengujian Aplikasi Desktop
@@ -11,9 +11,10 @@ Hasilnya sama dengan tes web: video, Timeline, Skema, dan Panduan bergambar, di 
 
 | Jenis | Cara mengenali | Status |
 | --- | --- | --- |
-| **Electron** | Ada `electron` di `package.json` | Sudah diuji di macOS 15 (bagian 2) |
+| **Electron** | Ada `electron` di `package.json` | Playwright (bagian 2) |
 | **macOS asli** (Swift, AppKit, SwiftUI, Catalyst, …) | Proyek Xcode, tanpa `electron` | Appium + driver Mac2 (bagian 3) |
-| Windows asli (WPF, WinForms, Win32) dan Tauri | | Belum bisa direkam. Katakan apa adanya |
+| **Windows asli** (WinForms, WPF, Win32) | `.csproj`/`.sln` dengan `UseWPF` atau `UseWindowsForms`, atau proyek C++/Delphi | Appium + driver NovaWindows (bagian 4) |
+| Aplikasi Microsoft Store (UWP, WinUI) dan Tauri | | Belum diuji. Katakan apa adanya |
 
 Bila ragu, tanyakan ke pengguna. Pasang hanya yang dibutuhkan jenis itu, setelah pengguna setuju.
 
@@ -110,3 +111,49 @@ Kirim `end` juga saat tes gagal (`try/catch`).
 - Tes berjalan di data asli aplikasi di Mac itu, dan sesi Appium menutup aplikasinya saat selesai. Pakai versi uji dengan bundle ID lain bila tes mengubah data.
 
 Sumber: [memulai](https://appium.github.io/appium-mac2-driver/latest/getting-started/), [perintah `macos:`](https://appium.github.io/appium-mac2-driver/latest/reference/execute-methods/), [endpoint](https://appium.github.io/appium-mac2-driver/latest/reference/endpoints/).
+
+## 4. Aplikasi Windows asli
+
+### Tanyakan setiap kali akan merekam (wajib)
+Yang direkam hanya jendela aplikasi yang dites, walau tertutup jendela lain. Notifikasi dan aplikasi lain tidak ikut. Tetap minta persetujuan, karena:
+- isi jendela aplikasi itu terekam, termasuk data asli di dalamnya;
+- PC **tidak bisa dipakai** selama tes: tes menggerakkan mouse dan mengetik sendiri, dan ketikan pengguna bisa masuk ke aplikasi yang dites.
+
+Setelah pengguna setuju, baru tambahkan `--allow-screen`. Jangan menambahkannya atas inisiatif sendiri.
+
+### Kebutuhan
+- Windows 10 ke atas dan **ffmpeg** (`winget install ffmpeg`). Perekam layarnya dikompilasi saat tes mulai dengan compiler C# bawaan Windows; tidak ada yang perlu dipasang untuk itu.
+- Node.js 20.19+, 22.12+, atau 24+, dan Python 3.9+.
+- Di folder tes (mis. `e2e/`): `npm i -D appium@3 appium-novawindows-driver webdriverio`. Driver ini belum mendukung Appium 4. WinAppDriver dan Mode Pengembang tidak dibutuhkan.
+- Perintah dijalankan **dari desktop pengguna yang sedang masuk**, dengan layar tidak terkunci. Lewat SSH atau service, runner berhenti dengan pesan "tidak ada layar yang bisa direkam". Dari sana, jalankan lewat Penjadwal Tugas dengan opsi "Run only when user is logged on", atau di CI dengan runner yang berjalan interaktif.
+
+### Jalankan (PowerShell)
+
+```powershell
+node "<replay-dir>\scripts\run_appium_replay.mjs" --windows --allow-screen --title "Uji aplikasi kas" --project-root "$PWD" -- npm test
+```
+
+Klien Appium **harus** memakai `APPIUM_URL`, dengan kapabilitas `platformName: 'Windows'`, `appium:automationName: 'NovaWindows'`, dan `appium:app` (path lengkap `.exe`) atau `appium:appTopLevelWindow` (handle jendela yang sudah terbuka). Sesi `appium:app: 'Root'` memakai seluruh desktop, jadi tidak direkam. Laporkan judul, langkah, dan hasil dengan `replay: start|step|expect|end` seperti di bagian 3.
+
+```js
+const driver = await remote({ hostname: url.hostname, port: +url.port, path: '/',
+  capabilities: { platformName: 'Windows', 'appium:automationName': 'NovaWindows', 'appium:app': 'C:\\proyek\\bin\\Kas.exe' } });
+await driver.$('~email').setValue('sari@contoh.id');                    // ~ = AutomationId (WinForms: Name kontrol, WPF: AutomationProperties.AutomationId)
+await driver.$('//Button[@Name="Masuk"]').click();                       // atau lewat teksnya
+await driver.switchToWindow('Kas Utama');                                // jendela lain: judul atau handle
+```
+
+### Yang perlu diketahui saat menulis tes
+- **Jendela masuk terpisah:** setelah jendela pertama ditutup, panggil `driver.switchToWindow('<judul>')`. Tanpa itu elemen di jendela utama tidak ditemukan. Jendela dan kotak pesan yang dimiliki jendela utama bisa langsung dicari.
+- **Isi daftar pilihan WPF** bisa ditemukan dua kali oleh driver. WebdriverIO lalu menolak `$()` dengan "strict mode violation"; ambil yang pertama: `(await driver.$$('//ListItem[@Name="Perjalanan"]').getElements())[0].click()`.
+- Beri `AutomationId` pada kontrol yang belum punya. Tanpa itu, tes bergantung pada teks yang tampil.
+- `windows: closeApp` lalu `windows: launchApp` membuka ulang aplikasi; rekamannya berlanjut.
+
+### Batasan
+- Bilah tugas, notifikasi, dan dialog izin administrator (UAC) tidak terekam. Aplikasi yang berjalan sebagai administrator hanya bisa dites dari terminal yang juga administrator.
+- Video menampilkan semua jendela aplikasi di monitor tempat jendela pertamanya berada; bagian kosong di antaranya hitam. Jendela di monitor lain tetap punya gambar sendiri di Panduan.
+- Request network dan log aplikasi tidak terekam, dan katalog skenario tidak dibuat otomatis.
+- Sudah diuji di Windows 10 dengan aplikasi WinForms, WPF, dan Win32, satu monitor, skala tampilan 100%. Windows 11, skala lain, dua monitor, dan aplikasi Microsoft Store belum diuji.
+- Tes berjalan di data asli aplikasi di PC itu, dan sesi Appium menutup aplikasinya saat selesai. Pakai data uji bila tes mengubah data.
+
+Sumber: [driver NovaWindows](https://github.com/AutomateThePlanet/appium-novawindows-driver).

@@ -49,6 +49,7 @@ Tes di HP berjalan di data asli. Sebelum menjalankannya:
 1. Periksa apakah tes memasang ulang aplikasi atau mengosongkan datanya (`appium:app`, `fullReset`, sesi tanpa `noReset`). Hampir semua tes Appium begitu.
 2. Bila ya dan aplikasinya sudah terpasang di HP, **jangan jalankan**. Tawarkan versi uji dengan `applicationId` lain (mis. akhiran `.uji`), yang terpasang berdampingan dengan data sendiri, atau minta pengguna memastikan datanya boleh hilang.
 3. Minta pengguna menyalakan **Jangan Ganggu**, supaya notifikasi pribadi tidak ikut terekam.
+4. Bila tesnya mengisi kata sandi, minta pengguna mematikan layanan **isi otomatis** (autofill, mis. Google Password Manager) di Setelan HP selama tes. Bila menyala, setelah login muncul dialog "Simpan sandi" yang menampilkan **alamat Gmail pengguna** di video, dan dialog itu menutupi layar sampai ditutup, juga di tes berikutnya. Bila tetap menyala, dialognya harus ditutup oleh tes, dan rekamannya jangan dibagikan sebelum diperiksa. Tombol tolaknya (`id=android:id/autofill_save_no`) berbunyi "Not now", tetapi setelah pernah ditolak menjadi "Never": menekannya membuat HP tidak lagi menawarkan simpan sandi untuk aplikasi itu, jadi minta izin dulu.
 
 Tes yang dijalankan di emulator dari runner menerima `REPLAY_DISPOSABLE=1`: tanda bahwa data aplikasi boleh dihapus. Sebaiknya helper tes menolak menghapus data tanpa tanda itu.
 
@@ -91,4 +92,4 @@ Letakkan di helper/fixture tes, bukan di tiap tes, dan kirim `end` juga saat tes
 
 ## 6. Batasan
 
-Sudah diuji di emulator Android 15 dan HP Android 14 (USB dan wireless); iOS belum diuji. Request network tidak terekam. Katalog skenario tidak dibuat otomatis untuk tes Appium. Pada tes lebih dari 3 menit posisi langkah di video hanya perkiraan.
+Sudah diuji di emulator Android 15 dan HP Android 14 (USB dan wireless) dari macOS, dan di HP Android 14 lewat USB dari Windows 10; iOS belum diuji. Request network tidak terekam. Katalog skenario tidak dibuat otomatis untuk tes Appium. Pada tes lebih dari 3 menit posisi langkah di video hanya perkiraan.

@@ -27,3 +27,11 @@ export function spawnCommand(cmd, args, options) {
   if (!/\.(cmd|bat)$/i.test(file)) return spawnSync(file, args, options);
   return spawnSync(process.env.ComSpec || 'cmd.exe', cmdLine(file, args), { ...options, windowsVerbatimArguments: true });
 }
+
+/** Stops a command started in the background. On Windows a .cmd file runs in cmd.exe, and stopping that alone leaves the
+ *  program it started (such as the Appium server) running forever: the whole tree is stopped there. */
+export function killTree(child, signal) {
+  if (process.platform !== 'win32' || !child.pid) return void child.kill(signal);
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  if (spawnSync('taskkill', ['/pid', String(child.pid), '/t', '/f'], { stdio: 'ignore', windowsHide: true }).status !== 0) child.kill(signal);
+}

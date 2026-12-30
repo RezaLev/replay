@@ -5,7 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { spawnCommand } from '../agent-kit/skills/replay/scripts/spawn_command.mjs';
+import { spawn } from 'node:child_process';
+import { cmdLine, killTree, spawnCommand } from '../agent-kit/skills/replay/scripts/spawn_command.mjs';
 import { findPython, runPython } from '../agent-kit/skills/replay/scripts/python.mjs';
 
 const ARGS = ['test', '--grep', 'masuk|bayar & "kirim" (x) %PATH% ^ !a!', 'C:\\tes saya\\', 'a\\"b', '', '--project=Mobile Safari', 'kartu – ✓'];
@@ -34,4 +35,21 @@ test('commands are found on PATH; an unknown one reports an error', () => {
 test('python is found and speaks UTF-8', () => {
   assert.ok(findPython());
   assert.equal(runPython(['-c', 'print("kartu › ✓")'], { stdio: 'pipe', encoding: 'utf8' }).stdout.trim(), 'kartu › ✓');
+});
+
+test('stopping a command file also stops the program it started', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'alat uji (2) '));
+  fs.writeFileSync(path.join(dir, 'server.cjs'), 'console.log(process.pid); setInterval(() => {}, 1000);');
+  const file = path.join(dir, win ? 'server.cmd' : 'server');
+  fs.writeFileSync(file, win ? `@echo off\r\n"${process.execPath}" "%~dp0server.cjs" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${dir}/server.cjs"\n`, { mode: 0o755 });
+  const child = win ? spawn(process.env.ComSpec || 'cmd.exe', cmdLine(file, []), { windowsVerbatimArguments: true }) : spawn(file);
+  const pid = Number(await new Promise((ok) => child.stdout.once('data', (d) => ok(String(d)))));
+  const alive = () => { try { process.kill(pid, 0); return true; } catch { return false; } };
+  t.after(() => { if (alive()) process.kill(pid, 'SIGKILL'); fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5 }); });
+  assert.ok(alive());
+  const ended = new Promise((ok) => child.once('exit', ok));
+  killTree(child);
+  await ended;
+  for (let i = 0; i < 50 && alive(); i++) await new Promise((ok) => setTimeout(ok, 100));
+  assert.equal(alive(), false);
 });
