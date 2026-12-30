@@ -13,11 +13,11 @@ const electronRecorder = createRequire(import.meta.url)('../scripts/record_elect
 const maskScript = fileURLToPath(new URL('../scripts/mask_secrets.js', import.meta.url));
 const OURS = { name: 'x', title: 'tes' }; // how Playwright itself starts a trace
 
-function setup(t, { masks = true, maskFails = false } = {}) {
+function setup(t, { masks = true, maskFails = false, loading = 0, shared } = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'electron-test-')), log = [], said = [];
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   t.mock.method(console, 'error', (s) => said.push(s));
-  const context = new EventEmitter(), open = [], playwright = { _allContexts: () => ['web'] };
+  const context = new EventEmitter(), open = [], playwright = shared?.playwright || { _allContexts: () => ['web'] };
   Object.assign(context, {
     pages: () => open, addInitScript: async () => { log.push('init'); },
     tracing: Object.fromEntries(['start', 'startChunk', 'stopChunk', 'stop'].map((k) => [k, async () => { log.push(`trace ${k}`); }])),
@@ -25,7 +25,7 @@ function setup(t, { masks = true, maskFails = false } = {}) {
   });
   const addWindow = (name) => {
     let file, closed = false;
-    const frame = { isDetached: () => false, evaluate: async () => { log.push(`mask ${name}`); if (maskFails) throw new Error('CSP'); } };
+    const frame = { isDetached: () => false, evaluate: async () => { log.push(`mask ${name}`); if (maskFails) throw new Error('CSP'); if (loading-- > 0) throw new Error('Execution context was destroyed, most likely because of a navigation'); } };
     const page = {
       _guid: name, context: () => context, frames: () => [frame], isClosed: () => closed, close: () => { closed = true; },
       _wrapApiCall: (f) => f(), _connection: {}, evaluate: async () => ({ w: 801, h: 601 }),
@@ -38,8 +38,9 @@ function setup(t, { masks = true, maskFails = false } = {}) {
   const app = { context: () => context, firstWindow: async () => open[0], waitForEvent: async () => open.at(-1) };
   let info = null;
   const newTest = (name) => (info = { attachments: [], outputPath: (f = '') => { const d = path.join(dir, name); fs.mkdirSync(d, { recursive: true }); return path.join(d, f); } });
-  const launch = () => electronRecorder({ masks, maskScript, outline: () => {}, currentTest: () => info })(app, playwright);
-  return { dir, log, said, context, app, playwright, addWindow, newTest, launch };
+  const record = shared?.record || electronRecorder({ masks, maskScript, outline: () => {}, currentTest: () => info });
+  const launch = () => record(app, playwright);
+  return { record, dir, log, said, context, app, playwright, addWindow, newTest, launch };
 }
 const windows = (info) => JSON.parse(info.attachments.find((a) => a.name === 'electron-windows').body);
 
@@ -78,6 +79,24 @@ test('a window that cannot be masked is not filmed, and the test goes on', async
   early.newTest('b');
   await assert.rejects(early.launch(), /CSP/);
   assert.ok(!early.log.includes('announced'));
+
+  const first = setup(t); // nor of the next test's trace, when another app already runs
+  first.newTest('c');
+  await first.launch();
+  const second = setup(t, { maskFails: true, shared: first });
+  second.addWindow('utama');
+  await assert.rejects(second.launch(), /CSP/);
+  assert.deepEqual(first.playwright._allContexts(), ['web', first.context]);
+});
+
+test('a window that is still loading its page is masked again, then filmed', async (t) => {
+  const { log, said, app, addWindow, newTest, launch } = setup(t, { loading: 1 });
+  addWindow('utama');
+  newTest('a');
+  await launch();
+  await app.firstWindow();
+  assert.deepEqual(log, ['init', 'mask utama', 'mask utama', 'announced', 'trace start', 'film utama 800x600']);
+  assert.deepEqual(said, []);
 });
 
 test('--no-mask films without the mask script', async (t) => {

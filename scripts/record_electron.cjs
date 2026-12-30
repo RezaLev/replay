@@ -39,7 +39,12 @@ module.exports = function electronRecorder({ masks, maskScript, outline, current
     if (!masks || covered.has(page)) return;
     const source = fs.readFileSync(maskScript, 'utf8');
     // the init script covers every later document; the open ones are done here
-    for (const frame of page.frames()) await within(page._wrapApiCall(() => frame.evaluate(source), { internal: true }), 5000).catch((e) => { if (!frame.isDetached() && !page.isClosed()) throw e; });
+    const cover = (frame, again = 2) => within(page._wrapApiCall(() => frame.evaluate(source), { internal: true }), 5000).catch((e) => {
+      if (frame.isDetached() || page.isClosed()) return;
+      if (again && /context was destroyed|navigat/i.test(why(e))) return cover(frame, again - 1); // it was loading its page
+      throw e;
+    });
+    for (const frame of page.frames()) await cover(frame);
     covered.add(page);
   }
 
@@ -155,11 +160,13 @@ module.exports = function electronRecorder({ masks, maskScript, outline, current
         return result;
       };
     }
-    live.add(context);
-    context.on('close', () => live.delete(context));
+    let closed = false;
+    context.on('close', () => { closed = true; live.delete(context); });
     followTrace(context, state);
     await masked;
     await Promise.all(context.pages().map(maskWindow)); // before the trace too: it takes pictures of its own
+    // only now: Playwright starts the trace of the next test in every app listed here
+    if (!closed) live.add(context);
     listContexts(playwright);
     await context._instrumentation?.runAfterCreateBrowserContext?.(context);
   };

@@ -2,6 +2,18 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.11.0 (2026-12-30): Rekam aplikasi desktop
+
+Kit `838f7a014311`
+
+- **Rekam aplikasi desktop Electron:** tes Playwright yang memakai `_electron.launch()` langsung bisa direkam tanpa diubah, lengkap dengan video jendela, langkah, Skema, dan Panduan. Kolom rahasia ditutup sebelum rekaman mulai. Butuh Playwright 1.64 ke atas; baru diuji di macOS.
+- **Aplikasi macOS asli (belum diuji di aplikasi sungguhan):** direkam lewat Appium dengan `--mac --allow-screen`. Yang disimpan hanya bagian jendela aplikasi, tetapi notifikasi yang menutupinya ikut terlihat.
+- **Setup menanyakan Web, Mobile, atau Desktop:** skill `replay-desktop` dipasang hanya bila Anda memilih Desktop.
+- **Tab Batch menampilkan waktu Selesai** di samping Mulai, dihitung dari rekaman yang berakhir paling akhir. Bila ada rekaman tanpa waktu selesai, tertulis "Setelah …".
+- **Tab Skema menampilkan kapan tiap skenario pertama tercatat** di Replay (import atau rekaman pertama). Tanggalnya tidak berubah saat skenario diimpor ulang, dan ikut di ekspor CSV dan Excel.
+- **Sisi kanan tidak lagi kosong:** di ponsel, tombol di header folder turun ke baris baru sehingga halaman tidak bergeser ke samping. Di layar lebar, halaman Changelog, Panduan, Pengaturan, dan Pengguna & akses sekarang berada di tengah.
+- Server Cloudflare perlu migrasi database `workers/migrate-2026-12-30.sql` sebelum deploy. Server Node/Postgres menyesuaikan sendiri.
+
 ## 1.10.0 (2026-12-29): Logo baru
 
 - **Replay punya logo baru:** huruf R yang lubangnya tombol putar. Logo ini tampil di sidebar, halaman masuk, halaman publik, dan ikon tab browser.
