@@ -58,19 +58,23 @@ const fmtDate = (iso: string | undefined) => {
 /** Print-only document (cover + steps) rendered into <body>; the browser's print dialog saves it as PDF. */
 function GuidePrint({ guide, notes, meta, images }: { guide: GuideData; notes: GuideNotes; meta: GuideExportMeta; images: (string | null)[] }) {
   const recorded = fmtDate(guide.steps.find(s => s.waktu)?.waktu);
+  // ponytail: <img> of the favicon, not the CSS-mask Icon: masks/backgrounds drop out of print without color-adjust.
+  const brand = <span className="gdp-brand"><img src="/favicon.svg" alt="" />Replay</span>;
   return createPortal(
     <div className="gd-print-root">
       <section className="gdp-cover">
-        <span className="gdp-badge">{guide.steps.length} langkah</span>
-        <hr className="gdp-rule" />
+        {brand}
+        <p className="gdp-eyebrow">Panduan · {guide.steps.length} langkah</p>
         <h1 className="gdp-title">{meta.title}</h1>
+        <p className="gdp-desc">Langkah demi langkah dari rekaman tes{meta.project ? ` di folder ${meta.project}` : ''}, lengkap dengan tangkapan layar tiap langkah.</p>
+        <hr className="gdp-rule" />
         <div className="gdp-meta">
           <div><small>Folder</small><span>{meta.project || '—'}</span></div>
           <div><small>Direkam</small><span>{recorded || '—'}</span></div>
           <div><small>Versi terbaru</small>{meta.sourceUrl ? <a href={meta.sourceUrl}>Buka rekaman</a> : <span>—</span>}</div>
         </div>
       </section>
-      <header className="gdp-running">{meta.title}</header>
+      <header className="gdp-running">{brand}<span className="gdp-running-title">{meta.title}</span></header>
       {guideSections(guide).map((sec, si) => (
         <section className="gdp-section" key={si}>
           {sectionHead(sec) && <h2 className="gdp-section-head">{sectionHead(sec)}</h2>}
