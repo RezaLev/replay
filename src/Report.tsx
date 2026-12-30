@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { Icon } from './icons.tsx';
 import type { Project, RunSummary } from './types';
+import { formatDateTimeWib, formatDayWib } from './datetime.ts';
 import { useDebounced } from './useDebounced.ts';
 import { markTall } from './utils.tsx';
 
@@ -8,7 +9,7 @@ import { markTall } from './utils.tsx';
 const ImportScenariosDialog = lazy(() => import('./ImportScenarios.tsx'));
 
 type Hasil = 'passed' | 'failed' | 'flaky' | 'skipped';
-interface Row { id: string; runId: string; title: string; name: string; file: string; hasil: Hasil; langkah: string[]; ekspektasi: string[]; bukti: string | null; hasSkema: boolean; notRun?: boolean }
+interface Row { id: string; runId: string; title: string; name: string; file: string; hasil: Hasil; langkah: string[]; ekspektasi: string[]; bukti: string | null; hasSkema: boolean; notRun?: boolean; firstSeenAt?: string | null }
 interface ReportData { summary: { total: number; passed: number; failed: number; flaky: number; skipped: number; judged?: number; rate: number }; scenarios: Row[] }
 
 // UI shows 3 statuses; flaky counts as failed.
@@ -17,6 +18,8 @@ const toStatus = (h: Hasil): Status => (h === 'flaky' ? 'failed' : h);
 const LABEL: Record<Status, string> = { passed: 'Berhasil', failed: 'Gagal', skipped: 'Belum dijalankan' };
 const BADGE: Record<Status, string> = { passed: 'ok', failed: 'bad', skipped: 'muted' };
 const FORMATS = [['pdf', 'PDF'], ['xlsx', 'Excel'], ['csv', 'CSV'], ['md', 'Markdown']] as const;
+
+const FIRST_SEEN_NOTE = 'Pertama kali skenario ini diimpor atau direkam di Replay, bukan tanggal tesnya ditulis di repo.';
 
 // "**x**" -> <strong>x</strong>
 const rich = (text: string) => text.split(/(\*\*[^*]+\*\*)/g).map((part, i) => (part.startsWith('**') ? <strong key={i}>{part.slice(2, -2)}</strong> : part));
@@ -130,6 +133,8 @@ export default function Report({ project, onOpen, onLog, reportUrl, canImport = 
                     <button type="button" className="report-name" aria-expanded={expanded} onClick={() => toggle(s.id)}>
                       <span className="lib-title">{s.name}</span>
                       <span className="lib-sub">{s.file}</span>
+                      {/* No date for people who only have single recordings shared with them: the server sends null. */}
+                      {s.firstSeenAt && <span className="lib-sub report-seen" title={FIRST_SEEN_NOTE}>Pertama tercatat {formatDayWib(s.firstSeenAt)}</span>}
                     </button>
                   </td>
                   <td className="report-status-cell"><span className={`ui-badge ui-badge-${BADGE[toStatus(s.hasil)]}`}>{LABEL[toStatus(s.hasil)]}</span></td>
@@ -148,6 +153,7 @@ export default function Report({ project, onOpen, onLog, reportUrl, canImport = 
                         <div><h4>Langkah</h4>{s.langkah.length ? <ol>{s.langkah.map((x, i) => <li key={i}>{rich(x)}</li>)}</ol> : <p className="hint">—</p>}</div>
                         {!s.notRun && <div><h4>Ekspektasi</h4>{s.ekspektasi.length ? <ol>{s.ekspektasi.map((x, i) => <li key={i}>{rich(x)}</li>)}</ol> : <p className="hint">—</p>}</div>}
                         {s.bukti && <div className="report-bukti"><h4>Bukti</h4><p>{s.bukti}</p></div>}
+                        {s.firstSeenAt && <p className="hint">Pertama tercatat {formatDateTimeWib(s.firstSeenAt)}. {FIRST_SEEN_NOTE}</p>}
                       </div>
                     </td>
                     {hasVideo && (

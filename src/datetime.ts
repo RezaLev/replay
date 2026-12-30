@@ -13,6 +13,9 @@ const wibDay = (d: Date) => Date.parse(`${ymdFmt.format(d)}T00:00:00Z`) / 864000
 /** Calendar day (YYYY-MM-DD), e.g. "23 Des 2026". */
 export const formatDay = (ymd: string): string => dayFmt.format(new Date(`${ymd}T00:00:00+07:00`));
 
+/** Day in WIB of a timestamp, e.g. "23 Des 2026". "—" when unknown. */
+export const formatDayWib = (value?: string | null): string => (valid(value) ? dayFmt.format(new Date(value)) : '—');
+
 /** Start date + time in WIB, e.g. "23 Des 2026 · 08:12:03 WIB". */
 export const formatDateTimeWib = (value?: string | null): string => {
   if (!valid(value)) return 'Waktu tidak tersedia';

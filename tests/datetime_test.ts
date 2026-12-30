@@ -1,12 +1,18 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { formatDateTimeWib, formatRelDayTimeWib } from '../src/datetime.ts';
+import { formatDateTimeWib, formatDayWib, formatRelDayTimeWib } from '../src/datetime.ts';
 
 test('formatDateTimeWib shows the start date and clock time in WIB', () => {
   assert.equal(formatDateTimeWib('2026-12-23T01:12:03.000Z'), '23 Des 2026 · 08:12:03 WIB');
   assert.equal(formatDateTimeWib('2026-12-22T20:00:00.000Z'), '23 Des 2026 · 03:00:00 WIB'); // crosses midnight in WIB
   assert.equal(formatDateTimeWib(undefined), 'Waktu tidak tersedia');
   assert.equal(formatDateTimeWib('bukan tanggal'), 'Waktu tidak tersedia');
+});
+
+test('formatDayWib shows the calendar day in WIB', () => {
+  assert.equal(formatDayWib('2026-12-22T20:00:00.000Z'), '23 Des 2026'); // crosses midnight in WIB
+  assert.equal(formatDayWib(null), '—');
+  assert.equal(formatDayWib('bukan tanggal'), '—');
 });
 
 test('formatRelDayTimeWib: relative WIB day + HH:MM, "—" when unknown', () => {

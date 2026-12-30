@@ -70,6 +70,13 @@ test('import skenario: skenario yang belum dijalankan tampil di Skema untuk pemi
     await expect(row('Ubah foto profil')).toContainText('Belum dijalankan');
   });
 
+  const seen = (name: string) => row(name).locator('.report-seen');
+  const today = new Intl.DateTimeFormat('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'short', year: 'numeric' }).format(new Date());
+  await test.step('Pertama tercatat: rekaman pertama bila lebih awal dari import, selain itu tanggal import', async () => {
+    await expect(seen('Login berhasil')).toHaveText('Pertama tercatat 22 Des 2026');
+    await expect(seen('Hapus barang')).toHaveText(`Pertama tercatat ${today}`);
+  });
+
   await test.step('Skenario yang belum dijalankan tidak punya tombol Log dan Buka replay', async () => {
     await expect(row('Hapus barang').getByRole('button', { name: /Log pengujian|Buka replay/ })).toHaveCount(0);
     await expect(report.getByRole('button', { name: 'Log pengujian Login berhasil', exact: true })).toBeVisible();
@@ -98,6 +105,7 @@ test('import skenario: skenario yang belum dijalankan tampil di Skema untuk pemi
     await openSkema();
     await expect(row('Hapus barang')).toBeVisible();
     await expect(row('Hapus barang').getByText('Belum dijalankan')).toBeVisible();
+    await expect(seen('Hapus barang')).toHaveText(`Pertama tercatat ${today}`);
     await page.setViewportSize({ width: 1280, height: 720 });
   });
 

@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { buildReport } from '../shared/report/build.ts';
 import { cleanCatalog, cleanCatalogMode } from '../shared/report/catalog.ts';
-import { exportReport, rateText, toCsv, toMd } from '../shared/report/format.ts';
+import { strFromU8, unzipSync } from 'fflate';
+import { exportReport, rateText, toCsv, toMd, toXlsx } from '../shared/report/format.ts';
 import type { SkemaInput } from '../shared/report/types.ts';
 
 const run = (runId: string, title: string, status: string, startedAt: string, langkah: string[] = []): SkemaInput => ({
@@ -20,7 +21,7 @@ test('buildReport: catalog scenarios without runs become "not run" rows (skipped
     { title: 'cart.spec.ts › Keranjang › Hapus barang', file: 'cart.spec.ts', line: 20, langkah: ['Buka keranjang', 'Klik Hapus'] },
     { title: 'profil.spec.ts › Ubah foto', langkah: [] },
   ];
-  const r = buildReport('p', 'Proyek', inputs, catalog, new Date('2026-12-23T00:00:00Z'));
+  const r = buildReport('p', 'Proyek', inputs, catalog, [], new Date('2026-12-23T00:00:00Z'));
   assert.deepEqual(r.summary, { total: 4, passed: 1, failed: 1, flaky: 0, skipped: 2, judged: 2, rate: 50 });
   assert.deepEqual(r.scenarios.map((s) => [s.id, s.name, s.hasil, Boolean(s.notRun)]), [
     ['ID-001', 'Tambah barang', 'failed', false],
@@ -68,6 +69,37 @@ test('exports carry not-run rows as "Belum dijalankan" with their planned steps'
   const md = new TextDecoder().decode(toMd(r));
   assert.match(md, /- Belum dijalankan: \*\*1\*\*/);
   for (const f of ['pdf', 'xlsx'] as const) assert.ok((await exportReport(r, f)).body.byteLength > 100);
+});
+
+test('buildReport: firstSeenAt is the earliest sighting of the title, null without one', () => {
+  const long = `a.spec.ts › ${'x'.repeat(300)}`;
+  const r = buildReport(
+    'p', 'P',
+    [run('r1', 'a.spec.ts › A', 'passed', '2026-12-22T00:00:00Z'), run('r2', long, 'passed', '2026-12-22T00:00:00Z')],
+    [{ title: 'a.spec.ts › Belum', langkah: [] }, { title: 'a.spec.ts › Tanpa tanggal', langkah: [] }],
+    [
+      { title: 'a.spec.ts › A', at: '2026-12-21T00:00:00.000Z' },
+      { title: 'a.spec.ts › A', at: '2026-12-21T05:00:00+07:00' }, // = 20 Dec 22:00 UTC: earlier, although it sorts later as text
+      { title: 'a.spec.ts › Belum', at: '2026-12-23T18:00:00.000Z' },
+      { title: long.slice(0, 200), at: '2026-12-19T00:00:00.000Z' }, // imports cut titles, local runs do not
+      { title: 'a.spec.ts › Tanpa tanggal', at: null },
+      { title: 'a.spec.ts › Tanpa tanggal', at: 'rusak' },
+    ],
+  );
+  const seen = Object.fromEntries(r.scenarios.map((s) => [s.name.slice(0, 13), s.firstSeenAt]));
+  assert.deepEqual(seen, {
+    A: '2026-12-20T22:00:00.000Z', Belum: '2026-12-23T18:00:00.000Z', 'Tanpa tanggal': null, xxxxxxxxxxxxx: '2026-12-19T00:00:00.000Z',
+  });
+
+  // CSV and Excel get it as an extra last column (the day in WIB); the PDF and Markdown tables keep their layout.
+  const [head, ...lines] = new TextDecoder().decode(toCsv(r)).trim().split('\r\n');
+  assert.ok(head.endsWith('"ID","Skenario","Langkah","Ekspektasi","Hasil","Bukti","Pertama tercatat"'));
+  assert.ok(lines.find((l) => l.includes('"Belum"'))!.endsWith('"—","2026-12-24"'));
+  assert.ok(lines.find((l) => l.includes('"Tanpa tanggal"'))!.endsWith('"—","—"'));
+  const sheet = strFromU8(unzipSync(toXlsx(r))['xl/worksheets/sheet1.xml']);
+  assert.match(sheet, /<c r="G1"[^>]*><is><t[^>]*>Pertama tercatat</);
+  assert.match(sheet, /<autoFilter ref="A1:G5"/);
+  assert.match(new TextDecoder().decode(toMd(r)), /\| ID \| Skenario \| Langkah \| Ekspektasi \| Hasil \|\n/);
 });
 
 test('cleanCatalog validates limits, trims, dedupes by title and cuts titles like uploads do', () => {

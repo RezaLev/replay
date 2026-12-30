@@ -9,7 +9,9 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import { createNodeAppHandler, toWebRequest } from '../server/app.ts';
 import { createSmtpMailerFromEnv, readSmtpConfigFromEnv } from '../server/email.ts';
-import { createPostgresD1Adapter, toPostgresSql, type PgPoolLike, type PgQueryable } from '../server/postgres.ts';
+import pg from 'pg';
+import { createPostgresD1Adapter, ensurePostgresSchema, toPostgresSql, type PgPoolLike, type PgQueryable } from '../server/postgres.ts';
+import { importScenarios, reportData } from '../workers/lib/storage.ts';
 import { presignR2PutUrl } from '../workers/lib/sigv4.ts';
 import type {
   D1Database,
@@ -189,6 +191,62 @@ test('PostgresD1Adapter binds queries and wraps batch in a transaction', async (
     ['BEGIN', 'INSERT INTO projects VALUES ($1, $2)', 'INSERT INTO runs VALUES ($1, $2)', 'ROLLBACK'],
   );
   assert.equal(released, 2);
+});
+
+test('pertama tercatat: an old Postgres database upgrades at boot without losing rows; the date survives re-imports', async (t) => {
+  // Needs a real server; uses its own throwaway database.
+  const adminUrl = process.env.TEST_PG_ADMIN_URL || 'postgres://postgres@127.0.0.1:5432/postgres';
+  const admin = new pg.Client({ connectionString: adminUrl, connectionTimeoutMillis: 2000 });
+  try {
+    await admin.connect();
+  } catch {
+    return t.skip(`Postgres is not reachable (TEST_PG_ADMIN_URL, default 127.0.0.1:5432)`);
+  }
+  const name = `replay_test_${process.pid}_${Date.now()}`;
+  await admin.query(`CREATE DATABASE ${name}`);
+  const url = new URL(adminUrl);
+  url.pathname = `/${name}`;
+  const pool = new pg.Pool({ connectionString: url.href });
+  try {
+    const P = 'a'.repeat(16);
+    const OLD = '2026-12-10T00:00:00.000Z';
+    const [A, B, C] = ['a.spec.ts › A', 'a.spec.ts › B', 'a.spec.ts › C'];
+    await ensurePostgresSchema(pool);
+    await pool.query('DROP TABLE scenario_first_seen'); // = the schema before this feature
+    await pool.query("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('u1', 'u1@example.com', 'x', 'x', 'admin', 'active', $1)", [OLD]);
+    await pool.query("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES ($1, 'P', '/p', 'u1', $2)", [P, OLD]);
+    for (const title of [A, B]) await pool.query('INSERT INTO scenario_catalog (project_id, title, imported_at) VALUES ($1, $2, $3)', [P, title, OLD]);
+    await pool.query("INSERT INTO runs (project_id, id, title, status, started_at, created_at) VALUES ($1, $2, $3, 'passed', '2026-12-05T00:00:00.000Z', $4)", [P, '1'.repeat(20), B, OLD]);
+    const rows = async () => (await pool.query('SELECT * FROM scenario_catalog ORDER BY title')).rows;
+    const before = await rows();
+
+    await ensurePostgresSchema(pool);
+    await ensurePostgresSchema(pool); // every boot
+    assert.deepEqual(await rows(), before);
+    assert.equal((await pool.query('SELECT 1 FROM runs')).rowCount, 1);
+
+    const db = createPostgresD1Adapter(pool);
+    const actor = { userId: 'u1', role: 'admin' as const };
+    const report = async () => Object.fromEntries((await reportData(db, P, actor)).scenarios.map((s) => [s.title, s.firstSeenAt]));
+    const imp = async (titles: string[], mode?: string) => {
+      await importScenarios(db, actor, { projectId: P, mode, scenarios: titles.map((title) => ({ title })) });
+      await new Promise((r) => setTimeout(r, 5));
+    };
+    const old = { [A]: OLD, [B]: '2026-12-05T00:00:00.000Z' };
+    assert.deepEqual(await report(), old);
+    await imp([A, B, C]);
+    const first = await report();
+    assert.ok(first[C]! > OLD);
+    assert.deepEqual(first, { ...old, [C]: first[C] });
+    await imp([A, B, C]);
+    assert.deepEqual(await report(), first);
+    await imp([A, C], 'merge');
+    assert.deepEqual(await report(), first);
+  } finally {
+    await pool.end();
+    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await admin.end();
+  }
 });
 
 test('presignR2PutUrl supports custom R2_ENDPOINT and region', async () => {

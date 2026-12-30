@@ -1,7 +1,7 @@
 import type { D1Database, R2Bucket, WorkerEnv } from '../env.d.ts';
 import { presignR2PutUrl, type PresignPutHeaders } from './sigv4.ts';
 import { buildReport, cleanSkema } from '../../shared/report/build.ts';
-import type { CatalogEntry, ReportData, SkemaInput } from '../../shared/report/types.ts';
+import type { CatalogEntry, ReportData, Sighting, SkemaInput } from '../../shared/report/types.ts';
 import { cleanCatalog, cleanCatalogMode } from '../../shared/report/catalog.ts';
 import {
   GUIDE_MAX_IMAGE_BYTES,
@@ -755,6 +755,7 @@ export async function deleteProject(
     db.prepare('DELETE FROM project_public_links WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM runs WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM scenario_catalog WHERE project_id = ?').bind(projectId),
+    db.prepare('DELETE FROM scenario_first_seen WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM projects WHERE id = ?').bind(projectId),
   ]);
   return { ok: true };
@@ -1896,8 +1897,25 @@ export async function reportData(db: D1Database, projectId: string, actor: Acces
     };
   });
   // The catalog lists every planned scenario of the folder: only full readers (owner, admin, folder share) see it.
-  const catalog = isFullRead ? await readCatalog(db, projectId) : [];
-  return buildReport(project.id, project.name, inputs, catalog);
+  // The same goes for the first-seen date: it can come from an import or from a run not shared with this reader.
+  const [catalog, sightings] = isFullRead ? await Promise.all([readCatalog(db, projectId), readSightings(db, projectId)]) : [[], []];
+  return buildReport(project.id, project.name, inputs, catalog, sightings);
+}
+
+/**
+ * Everything that dates a scenario: runs (archived ones too, so archiving does not move the date; not the trash), the
+ * saved first import, and the current import for titles that were imported only once.
+ */
+async function readSightings(db: D1Database, projectId: string): Promise<Sighting[]> {
+  const { results } = await db
+    .prepare(
+      `SELECT title, started_at AS seen_at FROM runs WHERE project_id = ? AND deleted_at IS NULL
+       UNION ALL SELECT title, first_seen_at FROM scenario_first_seen WHERE project_id = ?
+       UNION ALL SELECT title, imported_at FROM scenario_catalog WHERE project_id = ?`,
+    )
+    .bind(projectId, projectId, projectId)
+    .all<{ title: string; seen_at: string | null }>();
+  return results.map((r) => ({ title: r.title, at: r.seen_at }));
 }
 
 async function readCatalog(db: D1Database, projectId: string): Promise<CatalogEntry[]> {
@@ -1984,6 +2002,14 @@ export async function importScenarios(db: D1Database, actor: AccessActor, input:
     db
       .prepare('INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT (id) DO NOTHING')
       .bind(projectId, projectName, projectPath, actor.userId, nowIso),
+    // Before imported_at is lost to the DELETE or the upsert: save it for titles that have no first-seen date yet.
+    db
+      .prepare(
+        `INSERT INTO scenario_first_seen (project_id, title, first_seen_at)
+         SELECT project_id, title, imported_at FROM scenario_catalog WHERE project_id = ?
+         ON CONFLICT (project_id, title) DO NOTHING`,
+      )
+      .bind(projectId),
     ...(mode === 'replace' ? [db.prepare('DELETE FROM scenario_catalog WHERE project_id = ?').bind(projectId)] : []),
     ...catalogInserts(db, projectId, scenarios, nowIso),
   ]);
