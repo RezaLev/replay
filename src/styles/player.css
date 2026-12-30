@@ -156,7 +156,6 @@
 
 .gd-doc { width: 100%; max-width: 760px; margin: 0 auto; padding: 12px 24px 96px; box-sizing: border-box; }
 .gd-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
-.gd-copy { height: 32px; padding: 0 10px; font-size: 13px; color: var(--text-2); }
 .gd-section + .gd-section { margin-top: 20px; }
 .gd-section-head { display: flex; align-items: center; gap: 8px; margin: 28px 0 4px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--text); }
 .gd-section-title { min-width: 0; overflow-wrap: anywhere; }

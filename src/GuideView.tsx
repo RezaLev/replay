@@ -261,7 +261,7 @@ export default function GuideView({ guide, imageUrl, onSeekVideo, notes = {}, on
       <article className="gd-doc" aria-label="Panduan langkah">
         <div className="gd-meta">
           <span>{steps.length} langkah</span>
-          <button type="button" className="ui-btn ui-btn-ghost gd-copy" onClick={() => setExporting(true)} aria-haspopup="dialog">
+          <button type="button" className="ui-btn" onClick={() => setExporting(true)} aria-haspopup="dialog">
             <Icon name="download" size={16} />Ekspor
           </button>
         </div>
