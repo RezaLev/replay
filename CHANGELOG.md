@@ -2,6 +2,19 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.15.0 (2026-12-30): Rekaman yang dihapus bisa dipulihkan
+
+Kit `fd390793c036`
+
+- **Hapus rekaman sekarang memindahkannya ke Tempat sampah.** Sebelumnya rekaman langsung hilang permanen. Berlaku juga untuk agent yang menghapus lewat MCP.
+- **Di Tempat sampah, tiap rekaman punya tombol Pulihkan dan Hapus permanen**, dan di atas halaman ada **Pulihkan semua** serta **Hapus semua**. Yang ikut hanya rekaman di folder milik Anda.
+- **Tautan publik rekaman langsung mati saat dihapus** dan tidak aktif lagi setelah dipulihkan. Akses pengguna yang pernah diberi tetap ada setelah dipulihkan.
+- Rekaman di Tempat sampah masih memakai kuota penyimpanan sampai dihapus permanen.
+- Menghapus folder juga menghapus permanen rekamannya yang ada di Tempat sampah. Dialognya sekarang memberi tahu jumlahnya.
+- **PDF laporan dan PDF Panduan lebih rapi**, dengan logo Replay dan judul yang lebih jelas. Di PDF laporan, langkah bernomor sekarang tampil per baris.
+- Di folder publik, tombol salin perintah disembunyikan dan halaman rekaman mengikuti lebar halaman folder.
+- Kit hanya berubah di petunjuknya, jadi memperbaruinya tidak mendesak.
+
 ## 1.14.0 (2026-12-30): Halaman Panduan lebih mudah diikuti
 
 Kit `7ac104ef964d`
