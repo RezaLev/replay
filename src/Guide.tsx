@@ -414,7 +414,7 @@ use: {
       <section id="guide-mobile">
         <SectionTitle n={5}>Aplikasi mobile (Android)</SectionTitle>
         <p>Tes Appium untuk aplikasi Android (native, Flutter, React Native/Expo) direkam lewat <code>run_appium_replay.mjs</code> di kit yang sama. Hasilnya sama dengan web: video layar HP, langkah, Skema, dan Panduan bergambar.</p>
-        <p>Yang dibutuhkan: Node.js 20+, Python 3.9+, <strong>ffmpeg</strong>, Android SDK, emulator atau HP Android, serta Appium dan driver UiAutomator2 di proyek Anda.</p>
+        <p>Yang dibutuhkan: Node.js 22.23.4+, 24.22.1+, atau 26.12.1+, Python 3.9+, <strong>ffmpeg</strong>, Android SDK, emulator atau HP Android, serta Appium 4 dan driver UiAutomator2 di proyek Anda.</p>
         <h3>Pilih perangkat</h3>
         <DocTable label="Perbandingan perangkat mobile" head={['Perangkat', 'Kelebihan', 'Kekurangan']} rows={MOBILE_DEVICES} />
         <p>Untuk mulai, pakai <strong>HP kabel</strong> bila punya HP Android, atau <strong>emulator</strong> bila tes mengosongkan data aplikasi. Agent menanyakannya setiap kali akan menguji; minta “simpan pilihan ini” bila tidak mau ditanya lagi untuk proyek tersebut.</p>
@@ -437,8 +437,8 @@ avdmanager create avd -n replay -k "system-images;android-35;google_apis;arm64-v
           <li>Pilih <strong>Pair device with pairing code</strong>, lalu jalankan <code>adb pair</code> dengan alamat dan kode yang tampil. Bila memakai Android Studio, Anda juga bisa memindai QR dari Device Manager → <strong>Pair Devices Using Wi-Fi</strong>.</li>
           <li>Kembali ke halaman utama Wireless debugging, lalu jalankan <code>adb connect</code> dengan alamat di sana. Port-nya berbeda dari port pairing.</li>
         </ol>
-        {code('bash', `adb pair 192.168.1.20:37123      # alamat di jendela kode pairing
-adb connect 192.168.1.20:41555   # alamat di halaman utama Wireless debugging`)}
+        {code('bash', `adb pair 192.168.1.20:37123 123456   # alamat dan kode di jendela kode pairing
+adb connect 192.168.1.20:41555       # alamat di halaman utama Wireless debugging`)}
         <p><strong>Xiaomi, Redmi, dan POCO</strong> (kabel maupun Wi-Fi): nyalakan juga <strong>Instal via USB</strong> dan <strong>USB debugging (Setelan keamanan)</strong>.</p>
         <p>Periksa hasilnya. Perangkat yang siap akan tampil di daftar:</p>
         {code('bash', `node <skill-dir>/scripts/run_appium_replay.mjs --devices --project-root "$PWD"`)}
@@ -455,14 +455,16 @@ node <skill-dir>/scripts/run_appium_replay.mjs \\
         <DocTable label="Opsi runner mobile" head={['Opsi', 'Fungsi']} rows={MOBILE_FLAGS.map(([f, d]) => [<code key="f">{f}</code>, d])} />
         <h3>Menghubungkan tes</h3>
         <p>Sambungkan klien Appium ke alamat di <code>APPIUM_URL</code>, lalu laporkan judul, langkah, dan hasil tes. Cukup sekali di helper tes:</p>
-        {code('javascript', `// hanya dikenal saat direkam (REPLAY_RECORD=1)
-await driver.execute('replay: start', { title: 'Mencatat proyek baru', file: 'proyek.test.mjs' });
-await driver.execute('replay: step', { title: 'Isi data proyek' });
-await driver.execute('replay: expect', { text: "Teks 'Rumah Budi' terlihat" });
-await driver.execute('replay: end', { status: 'passed' }); // atau { status: 'failed', error: e.message }`)}
+        {code('javascript', `// perintah replay: hanya dikenal saat direkam (REPLAY_RECORD=1)
+const lapor = (perintah, isi) => process.env.REPLAY_RECORD === '1' ? driver.execute('replay: ' + perintah, isi) : null;
+await lapor('start', { title: 'Mencatat proyek baru', file: 'proyek.test.mjs' });
+await lapor('step', { title: 'Isi data proyek' });
+await lapor('expect', { text: "Teks 'Rumah Budi' terlihat" });
+await lapor('end', { status: 'passed' }); // atau { status: 'failed', error: e.message }
+await driver.deleteSession(); // di finally, setelah end`)}
         <p>Tanpa perintah itu, satu sesi Appium menjadi satu rekaman dan langkahnya diambil dari ketukan serta ketikan saja.</p>
         <ul className="doc-list">
-          <li>Kolom rahasia (kata sandi, PIN, OTP, token, …) ditutup kotak abu-abu di video dan gambar. Rahasia yang tampil sebagai teks biasa tidak dikenali, jadi pakai data dummy.</li>
+          <li>Kolom rahasia (kata sandi, PIN, OTP, token, …) ditutup kotak abu-abu di video dan gambar. Yang ditutup hanya kolom yang diisi tes lewat <code>setValue</code>, <code>addValue</code>, atau <code>mobile: type</code>. Ketikan lewat <code>driver.keys</code>, tombol angka, dan rahasia yang tampil sebagai teks biasa tetap terlihat, jadi pakai data dummy.</li>
           <li>Sudah diuji di emulator dan HP Android; iOS belum diuji.</li>
           <li>Request network tidak terekam, dan katalog skenario tidak dibuat otomatis.</li>
           <li>Pada tes lebih dari 3 menit, posisi langkah di video hanya perkiraan.</li>
@@ -494,7 +496,7 @@ node <skill-dir>/scripts/run_playwright_replay.mjs \\
           <li>Hapus <code>recordVideo</code> dari <code>electron.launch()</code> bila ada, karena video itu tidak menutup kolom rahasia sejak awal.</li>
         </ul>
         <h3>macOS asli</h3>
-        <p>Yang dibutuhkan: macOS 14 ke atas, Xcode lengkap, ffmpeg, Appium 4, dan driver Mac2 di folder tes, serta izin <strong>Aksesibilitas</strong> dan <strong>Rekaman Layar</strong> di Pengaturan Sistem.</p>
+        <p>Yang dibutuhkan: macOS 14 ke atas, Node.js 22.23.4+, 24.22.1+, atau 26.12.1+, Xcode lengkap, ffmpeg, Appium 4, dan driver Mac2 di folder tes, serta izin <strong>Aksesibilitas</strong> dan <strong>Rekaman Layar</strong> di Pengaturan Sistem.</p>
         {code('bash', `npm i -D appium@4 appium-mac2-driver webdriverio
 
 node <skill-dir>/scripts/run_appium_replay.mjs \\
@@ -505,7 +507,7 @@ node <skill-dir>/scripts/run_appium_replay.mjs \\
         <p><code>--allow-screen</code> berarti Anda setuju layar Mac direkam selama tes. Yang direkam hanya jendela aplikasi yang dites; notifikasi dan aplikasi lain tidak ikut. Jangan memakai Mac selama tes, karena tes menggerakkan mouse dan mengetik sendiri.</p>
         <p>Isi kapabilitas <code>appium:bundleId</code>, dan hubungkan tes dengan perintah <code>replay: …</code> yang sama seperti di bagian 5. Request network tidak terekam.</p>
         <h3>Windows asli</h3>
-        <p>Yang dibutuhkan: Windows 10 ke atas, ffmpeg, Appium 3, dan driver NovaWindows di folder tes. Jalankan dari PowerShell di desktop yang sedang masuk, bukan lewat SSH:</p>
+        <p>Yang dibutuhkan: Windows 10 ke atas, Node.js 22.23.4+, 24.22.1+, atau 26.12.1+, ffmpeg, Appium 3, dan driver NovaWindows di folder tes. Jalankan dari PowerShell di desktop yang sedang masuk, bukan lewat SSH:</p>
         {code('powershell', `npm i -D appium@3 appium-novawindows-driver webdriverio
 
 node <skill-dir>\\scripts\\run_appium_replay.mjs --windows --allow-screen \`
@@ -708,7 +710,7 @@ curl -H "Authorization: Bearer rk_…" ${origin}/api/replay/projects
             <p>Jalankan <code>adb devices</code>. Bila tertulis <code>unauthorized</code>, buka kunci HP dan setujui permintaan USB debugging. Bila HP tidak muncul lewat kabel, coba kabel data lain dan pastikan USB debugging menyala. Bila tidak muncul lewat Wi-Fi, jalankan lagi <code>adb connect</code> dengan port terbaru dari halaman utama Wireless debugging.</p>
           </Faq>
           <Faq q="Mobile: muncul “ffmpeg tidak ditemukan”">
-            <p>ffmpeg wajib ada karena dipakai untuk menutup kolom rahasia dan mengolah video. Pasang dengan <code>brew install ffmpeg</code> (macOS), <code>winget install ffmpeg</code> (Windows), atau <code>apt install ffmpeg</code> (Linux), lalu buka terminal baru.</p>
+            <p>ffmpeg wajib ada karena dipakai untuk menutup kolom rahasia dan mengolah video. Pasang dengan <code>brew install ffmpeg</code> (macOS), <code>winget install -e --id Gyan.FFmpeg</code> (Windows), atau <code>apt install ffmpeg</code> (Linux), lalu buka terminal baru.</p>
           </Faq>
           <Faq q="Mobile: ada aplikasi Appium muncul di HP">
             <p>Appium memasang 3 aplikasi pembantu untuk mengendalikan layar, cukup sekali berapa pun jumlah tesnya. Runner menghapus yang dipasangnya setelah tes selesai. Bila ada yang tertinggal, runner mencetak namanya; hapus dengan <code>adb uninstall &lt;nama&gt;</code>.</p>

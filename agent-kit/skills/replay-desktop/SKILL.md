@@ -55,7 +55,7 @@ node "<replay-dir>/scripts/run_playwright_replay.mjs" --title "Uji aplikasi kasi
 
 Opsinya sama dengan tes web (`--help`, dan `SKILL.md` skill `replay` bagian 1), termasuk import katalog skenario. Yang direkam otomatis:
 - **Video tiap jendela** seukuran jendela itu, tanpa layar atau aplikasi lain. Yang tampil di Replay adalah jendela dengan aksi terbanyak; langkah di jendela lain tetap ada di Panduan dengan tanda "di jendela lain".
-- **Kolom rahasia** diblur di video dan gambar sebelum ada yang direkam, dan nilainya menjadi `••••`. Bila sebuah jendela tidak bisa ditutup, jendela itu tidak direkam dan runner mengatakannya. Rahasia yang tampil sebagai teks biasa tidak dikenali: pakai data dummy.
+- **Kolom rahasia** diblur di video dan gambar sebelum ada yang direkam, dan nilainya menjadi `••••`. Bila kolom rahasia di sebuah jendela tidak bisa diblur, jendela itu tidak direkam dan runner mengatakannya. Rahasia yang tampil sebagai teks biasa tidak dikenali: pakai data dummy.
 - Request network dan console dari jendela aplikasi (bukan dari proses utama).
 
 ### Batasan
@@ -76,13 +76,13 @@ Setelah pengguna setuju, baru tambahkan `--allow-screen`. Jangan menambahkannya 
 
 ### Kebutuhan
 - macOS 14 ke atas dengan **Xcode lengkap** (Command Line Tools saja tidak cukup) dan **ffmpeg**.
-- Node.js 22.22.2+, 24.15+, atau 26+ (syarat driver), dan Python 3.9+.
+- Node.js 22.23.4+, 24.22.1+, atau 26.12.1+ (bukan 23 atau 25; syarat WebdriverIO; driver Mac2 sendiri sedikit lebih longgar), dan Python 3.9+.
 - Di folder tes (mis. `e2e/`): `npm i -D appium@4 appium-mac2-driver webdriverio`.
 - Izin di Pengaturan Sistem > Privasi & Keamanan, diberikan oleh **pengguna sendiri**:
-  - **Aksesibilitas** untuk `WebDriverAgentRunner-Runner`. `npx appium driver run mac2 setup-accessibility` membangunnya, lalu membuka Finder dan halaman izinnya; pengguna tinggal menyeretnya ke daftar.
+  - **Aksesibilitas** untuk `WebDriverAgentRunner-Runner`. Dari folder tes, `npx appium driver run mac2 setup-accessibility` membangunnya, lalu membuka Finder dan halaman izinnya; pengguna tinggal menyeretnya ke daftar.
   - **Perekaman Layar & Audio Sistem** untuk aplikasi tempat perintah ini berjalan (terminal atau editor).
 - Dialog yang bisa muncul saat tes mulai, dan harus dijawab **pengguna**: sandi Mac untuk "Automation Mode", dan izin merekam layar yang ditanyakan ulang macOS dari waktu ke waktu ("bypass the system private window picker"). Dialog ini mengambil fokus, jadi ketikan tes bisa hilang; ulangi tesnya setelah dijawab.
-- `npx appium driver doctor mac2` memeriksa sebagian besar syarat ini.
+- `npx appium driver doctor mac2`, juga dari folder tes, memeriksa sebagian besar syarat ini.
 
 ### Jalankan
 
@@ -90,9 +90,15 @@ Setelah pengguna setuju, baru tambahkan `--allow-screen`. Jangan menambahkannya 
 node "<replay-dir>/scripts/run_appium_replay.mjs" --mac --allow-screen --title "Uji aplikasi kas" --project-root "$PWD" -- npm test
 ```
 
-Klien Appium **harus** memakai `APPIUM_URL`, dengan kapabilitas `platformName: 'mac'`, `appium:automationName: 'Mac2'`, dan `appium:bundleId` (atau `appium:appPath`). Tanpa `bundleId` atau `appPath`, Replay tidak tahu aplikasi mana yang boleh direkam dan tidak menyimpan video atau gambar. Laporkan judul, langkah, dan hasil dengan `replay: start|step|expect|end`, seperti tes Android:
+Jalankan dari root repo. Bila tesnya ada di folder `e2e/`, ganti `npm test` dengan `npm --prefix e2e test` dan biarkan `--project-root` tetap root repo; bila diisi folder `e2e/`, rekamannya masuk ke folder lain di Replay.
+
+Klien Appium **harus** memakai `APPIUM_URL`, dengan kapabilitas `platformName: 'mac'`, `appium:automationName: 'Mac2'`, dan `appium:bundleId` (atau `appium:appPath`). Tanpa `bundleId` atau `appPath`, Replay tidak tahu aplikasi mana yang boleh direkam dan tidak menyimpan video atau gambar. Laporkan judul, langkah, dan hasil dengan `replay: start|step|expect|end`:
 
 ```js
+import { remote } from 'webdriverio';
+const url = new URL(process.env.APPIUM_URL);
+const driver = await remote({ hostname: url.hostname, port: +url.port, path: '/',
+  capabilities: { platformName: 'mac', 'appium:automationName': 'Mac2', 'appium:bundleId': 'id.contoh.kas.uji' } });
 const lapor = (perintah, isi) => process.env.REPLAY_RECORD === '1' ? driver.execute(`replay: ${perintah}`, isi) : null;
 await lapor('start', { title: 'Mencatat transaksi', file: 'kas.test.mjs' });
 await lapor('step', { title: 'Isi transaksi' });
@@ -100,7 +106,9 @@ await lapor('expect', { text: "Teks 'Tersimpan' terlihat" });
 await lapor('end', { status: 'passed' });                       // atau { status: 'failed', error: e.message }
 ```
 
-Kirim `end` juga saat tes gagal (`try/catch`).
+Kirim `end` juga saat tes gagal (`try/catch`). Tutup sesinya di `finally` dengan `await driver.deleteSession()`, setelah `end`. Tanpa itu rekaman yang belum di-`end` baru ditutup saat seluruh perintah tes selesai, sehingga durasinya salah.
+
+**Kolom rahasia** (kata sandi, PIN, OTP, token, …) yang diisi tes ditutup di video dan gambar, dan nilainya menjadi `••••`. Kolom yang sudah terisi oleh aplikasi dan rahasia yang tampil sebagai teks biasa tidak ditutup: pakai data dummy.
 
 ### Batasan
 - Jendela harus berada di layar utama. Bilah menu, dialog buka/simpan file, dan dialog izin milik macOS tidak ada di video maupun gambar Panduan.
@@ -122,8 +130,8 @@ Yang direkam hanya jendela aplikasi yang dites, walau tertutup jendela lain. Not
 Setelah pengguna setuju, baru tambahkan `--allow-screen`. Jangan menambahkannya atas inisiatif sendiri.
 
 ### Kebutuhan
-- Windows 10 ke atas dan **ffmpeg** (`winget install ffmpeg`). Perekam layarnya dikompilasi saat tes mulai dengan compiler C# bawaan Windows; tidak ada yang perlu dipasang untuk itu.
-- Node.js 20.19+, 22.12+, atau 24+, dan Python 3.9+.
+- Windows 10 ke atas dan **ffmpeg** (`winget install -e --id Gyan.FFmpeg`, lalu buka terminal baru). Perekam layarnya dikompilasi saat tes mulai dengan compiler C# bawaan Windows; tidak ada yang perlu dipasang untuk itu.
+- Node.js 22.23.4+, 24.22.1+, atau 26.12.1+ (bukan 23 atau 25; syarat WebdriverIO; Appium 3 sendiri lebih longgar), dan Python 3.9+.
 - Di folder tes (mis. `e2e/`): `npm i -D appium@3 appium-novawindows-driver webdriverio`. Driver ini belum mendukung Appium 4. WinAppDriver dan Mode Pengembang tidak dibutuhkan.
 - Perintah dijalankan **dari desktop pengguna yang sedang masuk**, dengan layar tidak terkunci. Lewat SSH atau service, runner berhenti dengan pesan "tidak ada layar yang bisa direkam". Dari sana, jalankan lewat Penjadwal Tugas dengan opsi "Run only when user is logged on", atau di CI dengan runner yang berjalan interaktif.
 
@@ -133,9 +141,13 @@ Setelah pengguna setuju, baru tambahkan `--allow-screen`. Jangan menambahkannya 
 node "<replay-dir>\scripts\run_appium_replay.mjs" --windows --allow-screen --title "Uji aplikasi kas" --project-root "$PWD" -- npm test
 ```
 
-Klien Appium **harus** memakai `APPIUM_URL`, dengan kapabilitas `platformName: 'Windows'`, `appium:automationName: 'NovaWindows'`, dan `appium:app` (path lengkap `.exe`) atau `appium:appTopLevelWindow` (handle jendela yang sudah terbuka). Sesi `appium:app: 'Root'` memakai seluruh desktop, jadi tidak direkam. Laporkan judul, langkah, dan hasil dengan `replay: start|step|expect|end` seperti di bagian 3.
+Aturan root repo dan folder `e2e/` sama seperti di bagian 3.
+
+Klien Appium **harus** memakai `APPIUM_URL`, dengan kapabilitas `platformName: 'Windows'`, `appium:automationName: 'NovaWindows'`, dan `appium:app` (path lengkap `.exe`) atau `appium:appTopLevelWindow` (handle jendela yang sudah terbuka). Sesi `appium:app: 'Root'` memakai seluruh desktop, jadi tidak direkam. Laporkan judul, langkah, dan hasil dengan `replay: start|step|expect|end`, dan tutup sesinya, seperti di bagian 3. Aturan kolom rahasia juga sama.
 
 ```js
+import { remote } from 'webdriverio';
+const url = new URL(process.env.APPIUM_URL);
 const driver = await remote({ hostname: url.hostname, port: +url.port, path: '/',
   capabilities: { platformName: 'Windows', 'appium:automationName': 'NovaWindows', 'appium:app': 'C:\\proyek\\bin\\Kas.exe' } });
 await driver.$('~email').setValue('sari@contoh.id');                    // ~ = AutomationId (WinForms: Name kontrol, WPF: AutomationProperties.AutomationId)
@@ -145,7 +157,7 @@ await driver.switchToWindow('Kas Utama');                                // jend
 
 ### Yang perlu diketahui saat menulis tes
 - **Jendela masuk terpisah:** setelah jendela pertama ditutup, panggil `driver.switchToWindow('<judul>')`. Tanpa itu elemen di jendela utama tidak ditemukan. Jendela dan kotak pesan yang dimiliki jendela utama bisa langsung dicari.
-- **Isi daftar pilihan WPF** bisa ditemukan dua kali oleh driver. WebdriverIO lalu menolak `$()` dengan "strict mode violation"; ambil yang pertama: `(await driver.$$('//ListItem[@Name="Perjalanan"]').getElements())[0].click()`.
+- **Isi daftar pilihan WPF** bisa ditemukan dua kali oleh driver. WebdriverIO lalu menolak `$()` dengan "strict mode violation"; ambil yang pertama: `await driver.$('//ListItem[@Name="Perjalanan"]', { strict: false }).click()`.
 - Beri `AutomationId` pada kontrol yang belum punya. Tanpa itu, tes bergantung pada teks yang tampil.
 - `windows: closeApp` lalu `windows: launchApp` membuka ulang aplikasi; rekamannya berlanjut.
 
@@ -154,6 +166,6 @@ await driver.switchToWindow('Kas Utama');                                // jend
 - Video menampilkan semua jendela aplikasi di monitor tempat jendela pertamanya berada; bagian kosong di antaranya hitam. Jendela di monitor lain tetap punya gambar sendiri di Panduan.
 - Request network dan log aplikasi tidak terekam, dan katalog skenario tidak dibuat otomatis.
 - Sudah diuji di Windows 10 dengan aplikasi WinForms, WPF, dan Win32, satu monitor, skala tampilan 100%. Windows 11, skala lain, dua monitor, dan aplikasi Microsoft Store belum diuji.
-- Tes berjalan di data asli aplikasi di PC itu, dan sesi Appium menutup aplikasinya saat selesai. Pakai data uji bila tes mengubah data.
+- Tes berjalan di data asli aplikasi di PC itu, dan sesi yang membuka aplikasi lewat `appium:app` menutupnya saat selesai. Pakai data uji bila tes mengubah data.
 
 Sumber: [driver NovaWindows](https://github.com/AutomateThePlanet/appium-novawindows-driver).

@@ -15,9 +15,9 @@ Tambahan untuk jenis aplikasi lain:
 | Jenis | Kebutuhan tambahan |
 |---|---|
 | Desktop Electron | Playwright 1.64 ke atas dan `npx playwright install chromium`. Tidak butuh ffmpeg sendiri atau izin Rekaman Layar |
-| Desktop macOS asli | macOS 14 ke atas, Xcode lengkap, ffmpeg, Appium 4, `appium-mac2-driver`, Node.js 22.22.2+ / 24.15+ / 26+, izin Aksesibilitas dan Rekaman Layar |
-| Desktop Windows asli | Windows 10 ke atas, ffmpeg, Appium 3, `appium-novawindows-driver`, Node.js 20.19+ / 22.12+ / 24+, dijalankan dari desktop yang sedang masuk |
-| Mobile Android | ffmpeg, Android SDK, Appium, driver UiAutomator2 |
+| Desktop macOS asli | macOS 14 ke atas, Xcode lengkap, ffmpeg, Appium 4, `appium-mac2-driver`, Node.js 22.23.4+ / 24.22.1+ / 26.12.1+, izin Aksesibilitas dan Rekaman Layar |
+| Desktop Windows asli | Windows 10 ke atas, ffmpeg, Appium 3, `appium-novawindows-driver`, Node.js 22.23.4+ / 24.22.1+ / 26.12.1+, dijalankan dari desktop yang sedang masuk |
+| Mobile Android | ffmpeg, Android SDK, Appium 4, driver UiAutomator2, Node.js 22.23.4+ / 24.22.1+ / 26.12.1+ |
 
 Untuk menonton rekaman cukup browser modern di OS apa pun.
 

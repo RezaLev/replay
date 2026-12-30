@@ -50,7 +50,7 @@ Remove-Item "$env:TEMP\replay-agent-kit" -Recurse -Force -ErrorAction SilentlyCo
 Expand-Archive "$env:TEMP\replay-agent-kit.zip" "$env:TEMP\replay-agent-kit"
 ```
 
-Selanjutnya, di Windows baca `/tmp/replay-agent-kit` sebagai `$env:TEMP\replay-agent-kit` dan `python3` sebagai `python` (atau `py -3`). Kebutuhan di semua OS: Node.js 20+ dan Python 3.9+.
+Selanjutnya, di Windows baca `/tmp/replay-agent-kit` sebagai `$env:TEMP\replay-agent-kit` dan `python3` sebagai `python` (atau `py -3`). Kebutuhan di semua OS: Node.js 20+ dan Python 3.9+; tes lewat Appium (Mobile, macOS asli, Windows asli) butuh Node.js yang lebih baru, lihat Langkah 4b dan 4c.
 
 Isi zip:
 - `README.md`
@@ -105,8 +105,8 @@ Periksa apakah proyek ini memiliki `playwright.config.ts` / `.js` / `.mjs`:
 
 ## Langkah 4b — Hanya bila memilih Mobile (Android)
 1. **Tanyakan perangkat untuk menguji**: emulator, HP wireless, atau HP lewat kabel. Pertanyaan ini diulang **setiap kali akan menguji**, kecuali pengguna minta pilihannya diingat; aturan dan caranya ada di `skills/replay-mobile/SKILL.md` bagian 1.
-2. Cek yang sudah ada: `ffmpeg -version`, `ffprobe -version`, `adb version`, lalu `node <skill-dir>/scripts/run_appium_replay.mjs --devices`. Pasang yang kurang setelah pengguna setuju. Emulator hanya dipasang bila pengguna memilih emulator.
-3. Bila belum ada tes Appium, tawarkan membuat folder `e2e/` dengan `package.json` sendiri (`appium`, `appium-uiautomator2-driver`, `webdriverio`) agar dependensi aplikasinya tidak berubah.
+2. Cek yang sudah ada: `node --version` (22.23.4+, 24.22.1+, atau 26.12.1+), `ffmpeg -version`, `ffprobe -version`, `adb version`, lalu `node <skill-dir>/scripts/run_appium_replay.mjs --devices`. Pasang yang kurang setelah pengguna setuju. Emulator hanya dipasang bila pengguna memilih emulator.
+3. Bila belum ada tes Appium, tawarkan membuat folder `e2e/` dengan `package.json` sendiri (`appium@4`, `appium-uiautomator2-driver`, `webdriverio`) agar dependensi aplikasinya tidak berubah.
 4. Sambungkan klien Appium ke `APPIUM_URL`, dan laporkan judul, langkah, serta hasil dengan perintah `replay: start|step|expect|end` lewat satu helper (contoh di `skills/replay-mobile/SKILL.md` bagian 5).
 5. Jangan menjalankan tes yang menghapus data aplikasi di HP pengguna (`skills/replay-mobile/SKILL.md` bagian 3).
 
@@ -117,14 +117,14 @@ Periksa apakah proyek ini memiliki `playwright.config.ts` / `.js` / `.mjs`:
 3. Bila belum ada tes, tawarkan contoh di `skills/replay-desktop/SKILL.md` bagian 2, dengan folder data sementara supaya data asli aplikasi tidak dipakai.
 
 **macOS asli**
-1. Cek yang sudah ada: `xcode-select -p` (harus menunjuk ke Xcode, bukan CommandLineTools), `ffmpeg -version`, dan `node --version` (22.22.2+, 24.15+, atau 26+). Minta pengguna memasang yang kurang; jangan memasang Xcode sendiri.
-2. Tawarkan folder `e2e/` dengan `package.json` sendiri (`appium@4`, `appium-mac2-driver`, `webdriverio`), lalu jalankan `npx appium driver doctor mac2`.
+1. Cek yang sudah ada: `xcode-select -p` (harus menunjuk ke Xcode, bukan CommandLineTools), `ffmpeg -version`, dan `node --version` (22.23.4+, 24.22.1+, atau 26.12.1+). Minta pengguna memasang yang kurang; jangan memasang Xcode sendiri.
+2. Tawarkan folder `e2e/` dengan `package.json` sendiri (`appium@4`, `appium-mac2-driver`, `webdriverio`), lalu **dari folder itu** jalankan `npx appium driver doctor mac2`.
 3. Izin **Aksesibilitas** dan **Rekaman Layar** diberikan pengguna sendiri di Pengaturan Sistem.
 4. Sambungkan klien Appium ke `APPIUM_URL`, isi `appium:bundleId`, dan laporkan langkah dengan `replay: start|step|expect|end` (`skills/replay-desktop/SKILL.md` bagian 3).
 5. Tanyakan persetujuan merekam layar **setiap kali akan menguji**; baru setelah itu pakai `--mac --allow-screen`.
 
 **Windows asli**
-1. Cek `ffmpeg -version` dan `node --version` (20.19+, 22.12+, atau 24+). Minta pengguna memasang yang kurang.
+1. Cek `ffmpeg -version` dan `node --version` (22.23.4+, 24.22.1+, atau 26.12.1+). Minta pengguna memasang yang kurang.
 2. Tawarkan folder `e2e/` dengan `package.json` sendiri: `appium@3` (driver ini belum mendukung Appium 4), `appium-novawindows-driver`, dan `webdriverio`.
 3. Sambungkan klien Appium ke `APPIUM_URL`, isi `appium:app` dengan path lengkap `.exe`, dan laporkan langkah dengan `replay: start|step|expect|end` (`skills/replay-desktop/SKILL.md` bagian 4).
 4. Tanyakan persetujuan merekam layar **setiap kali akan menguji**; baru setelah itu pakai `--windows --allow-screen`. Jalankan dari desktop pengguna yang sedang masuk, bukan lewat SSH.

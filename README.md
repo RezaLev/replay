@@ -90,7 +90,7 @@ export REPLAY_API_KEY="rk_..."   # minimal scope: write
 
 ### Rekam aplikasi mobile (Android)
 
-Butuh Node.js 20+, Python 3.9+, ffmpeg, Android SDK, serta Appium dan driver UiAutomator2 di proyek Anda. Dengan environment yang sama seperti di atas:
+Butuh Node.js 22.23.4+, 24.22.1+, atau 26.12.1+, Python 3.9+, ffmpeg, Android SDK, serta Appium dan driver UiAutomator2 di proyek Anda. Dengan environment yang sama seperti di atas:
 
 ```sh
 node "<skill-dir>/scripts/run_appium_replay.mjs" --devices --project-root "$PWD"   # lihat perangkat yang siap
@@ -121,7 +121,7 @@ node "<skill-dir>/scripts/run_playwright_replay.mjs" --title "Uji aplikasi kasir
 
 Yang direkam hanya isi jendela aplikasi, bukan layar komputer. Sudah diuji di macOS 15 dan Windows 10; Linux belum.
 
-**macOS asli.** Butuh macOS 14 ke atas, Xcode lengkap, ffmpeg, Appium 4, dan driver Mac2:
+**macOS asli.** Butuh macOS 14 ke atas, Node.js 22.23.4+, 24.22.1+, atau 26.12.1+, Xcode lengkap, ffmpeg, Appium 4, dan driver Mac2:
 
 ```sh
 node "<skill-dir>/scripts/run_appium_replay.mjs" --mac --allow-screen --title "Uji aplikasi kas" --project-root "$PWD" -- npm test
@@ -129,7 +129,7 @@ node "<skill-dir>/scripts/run_appium_replay.mjs" --mac --allow-screen --title "U
 
 `--allow-screen` berarti Anda setuju layar Mac direkam. Yang direkam hanya jendela aplikasi yang dites; notifikasi dan aplikasi lain tidak ikut. Mac tidak bisa dipakai selama tes.
 
-**Windows asli.** Butuh Windows 10 ke atas, ffmpeg, Appium 3, dan driver NovaWindows. Jalankan dari desktop yang sedang masuk, bukan lewat SSH:
+**Windows asli.** Butuh Windows 10 ke atas, Node.js 22.23.4+, 24.22.1+, atau 26.12.1+, ffmpeg, Appium 3, dan driver NovaWindows. Jalankan dari desktop yang sedang masuk, bukan lewat SSH:
 
 ```powershell
 node "<skill-dir>\scripts\run_appium_replay.mjs" --windows --allow-screen --title "Uji aplikasi kas" --project-root "$PWD" -- npm test

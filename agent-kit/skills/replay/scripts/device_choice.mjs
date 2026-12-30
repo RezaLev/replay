@@ -45,7 +45,7 @@ export function connected(adbDevices) {
 }
 
 const CONNECT = {
-  wireless: 'Aktifkan Opsi pengembang > Wireless debugging di HP (Wi-Fi yang sama), lalu: adb pair <ip:port pairing>, dan adb connect <ip:port utama>.',
+  wireless: 'Aktifkan Opsi pengembang > Wireless debugging di HP (Wi-Fi yang sama), lalu: adb pair <ip:port pairing> <kode>, dan adb connect <ip:port utama>.',
   usb: 'Sambungkan HP dengan kabel data dan aktifkan Opsi pengembang > USB debugging.',
 };
 

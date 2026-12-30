@@ -298,7 +298,7 @@ try {
 if (!findPython()) { console.error(`Replay: ${PYTHON_MISSING} Tes tidak dijalankan karena hasilnya tidak bisa disimpan.`); process.exit(1); }
 for (const tool of ['ffmpeg', 'ffprobe']) {
   if (spawnSync(tool, ['-version'], { stdio: 'ignore' }).status !== 0) {
-    console.error(`Replay: ${tool} tidak ditemukan. Dibutuhkan untuk menutup kolom rahasia dan mengolah video. Pasang ffmpeg (macOS: brew install ffmpeg, Windows: winget install ffmpeg, Linux: apt install ffmpeg).`);
+    console.error(`Replay: ${tool} tidak ditemukan. Dibutuhkan untuk menutup kolom rahasia dan mengolah video. Pasang ffmpeg (macOS: brew install ffmpeg, Windows: winget install -e --id Gyan.FFmpeg, Linux: apt install ffmpeg).`);
     process.exit(1);
   }
 }

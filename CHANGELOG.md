@@ -2,6 +2,18 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.12.1 (2026-12-30): Petunjuk Mobile dan Desktop dibetulkan
+
+Kit `b3f1ea7f763c`
+
+- **Versi Node.js untuk tes lewat Appium dibetulkan** (Android, macOS asli, Windows asli): 22.23.4+, 24.22.1+, atau 26.12.1+. Sebelumnya tertulis Node.js 20, yang tidak didukung WebdriverIO dan Appium terbaru. Tes web dan Electron tetap cukup dengan Node.js 20.
+- **Petunjuk untuk tes di folder `e2e/`** ditambahkan, supaya rekamannya tidak masuk ke folder lain di Replay.
+- **Batas penutupan kolom rahasia ditulis jelas:** yang ditutup hanya kolom yang diisi tes. Di Android, ketikan lewat `driver.keys` dan tombol angka tetap terlihat, jadi pakai data dummy.
+- Contoh kode Android, macOS, dan Windows sekarang lengkap, dari menyambung ke `APPIUM_URL` sampai menutup sesi.
+- Langkah menyiapkan emulator, HP wireless, dan driver Mac dilengkapi supaya agen tidak berhenti menunggu jawaban.
+- Perintah pemasangan ffmpeg di Windows sekarang menunjuk ke satu paket yang pasti.
+- Untuk mendapatkannya, perbarui kit agen di proyek Anda.
+
 ## 1.12.0 (2026-12-30): Rekam aplikasi Windows
 
 Kit `54fed35b0a82`
