@@ -4,6 +4,7 @@ import { Icon } from './icons.tsx';
 import { formatDateTimeWib, formatTime, splitTitle, StatusBadge } from './utils.tsx';
 import type { RunBatch } from '../shared/batch.ts';
 import { queuePlayAll } from './Playlist.tsx';
+import RerunButton from './RerunButton.tsx';
 import type { Project, RunSummary } from './types';
 
 const shortId = (id: string) => (id.length <= 16 ? id : id.slice(0, 8));
@@ -18,7 +19,7 @@ function Time({ value }: { value: string | null }) {
 const key = (b: RunBatch) => b.batchId ?? '';
 
 /** Folder "Batch" tab: one row per test invocation (batchId), newest first; expands to the scenarios it ran. */
-export default function Batches({ project, batches, onOpen }: { project: Project; batches: RunBatch[]; onOpen: (project: Project, run: RunSummary) => void }) {
+export default function Batches({ project, batches, onOpen, onNotify }: { project: Project; batches: RunBatch[]; onOpen: (project: Project, run: RunSummary) => void; onNotify?: (text: string, tone?: 'ok' | 'error') => void }) {
   const [openKeys, setOpenKeys] = useState<Set<string>>(new Set());
   useEffect(() => setOpenKeys(new Set()), [project.id]);
 
@@ -81,6 +82,7 @@ export default function Batches({ project, batches, onOpen }: { project: Project
                   </td>
                   <td className="batch-col-rate ui-mono">{rate(b)}</td>
                   <td className="lib-col-actions">
+                    {b.batchId && <RerunButton titles={b.runs.filter(r => r.status !== 'passed' && r.status !== 'skipped').map(r => r.title)} label="Salin ulang gagal" onNotify={onNotify} />}
                     {first && (
                       <button type="button" className="ui-btn report-replay batch-play-all" aria-label={`Putar semua rekaman ${name}`} title="Putar semua rekaman batch ini berurutan" onClick={() => { queuePlayAll(first.id); onOpen(project, first); }}>
                         <Icon name="play" size={14} /> <span className="report-btn-label">Putar semua</span>

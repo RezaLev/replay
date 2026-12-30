@@ -69,7 +69,8 @@ export type IconName =
   | 'maximize'
   | 'minimize'
   | 'volume'
-  | 'volume-off';
+  | 'volume-off'
+  | 'minus';
 
 /**
  * Icons live in public/icons/<name>.svg (single source). Rendered as a CSS mask so they

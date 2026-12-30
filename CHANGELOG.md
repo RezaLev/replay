@@ -2,6 +2,20 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.13.1 (2026-12-30): Gabungan 1.12.1 dan 1.13.0
+
+Kit `b3f1ea7f763c`
+
+- Berisi petunjuk Mobile dan Desktop yang dibetulkan di 1.12.1, serta panel **Mulai di sini** dan tombol salin perintah dari 1.13.0.
+- Untuk mendapatkan petunjuk yang baru, perbarui kit agen di proyek Anda.
+
+## 1.13.0 (2026-12-30): Mulai di sini dan salin perintah ulang
+
+- **Panel Mulai di sini** di kiri bawah: 6 langkah awal (API key, rekaman pertama, putar rekaman, Skema, CI, bagikan hasil) dengan tombol langsung ke tiap langkah. Langkah yang sudah dikerjakan tercentang otomatis.
+- Panel bisa diperkecil menjadi tombol **Mulai di sini** dan muncul otomatis selama belum ada rekaman. Menutupnya sebelum selesai meminta konfirmasi; tampilkan lagi dari **Pengaturan**. Setelah semua langkah selesai, panel menampilkan layar **Langkah awal selesai** sekali, lalu hilang setelah **Mengerti** atau ✕.
+- **Salin perintah: ulang yang gagal** di kanan tab Skema dan di tiap batch: menyalin perintah `npx playwright test` yang hanya menjalankan ulang tes yang gagal. Arahkan kursor ke tombol untuk melihat perintahnya.
+- **Salin perintah jalankan** di menu ⋯ tiap rekaman: menyalin perintah untuk menjalankan skenario itu saja, apa pun hasilnya. Cocok untuk diberikan ke AI agent.
+
 ## 1.12.1 (2026-12-30): Petunjuk Mobile dan Desktop dibetulkan
 
 Kit `b3f1ea7f763c`
