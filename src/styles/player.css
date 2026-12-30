@@ -156,7 +156,6 @@
 
 .gd-doc { width: 100%; max-width: 760px; margin: 0 auto; padding: 12px 24px 96px; box-sizing: border-box; }
 .gd-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 13px; color: var(--text-2); }
-.gd-copy { height: 32px; padding: 0 10px; font-size: 13px; color: var(--text-2); }
 .gd-section + .gd-section { margin-top: 20px; }
 .gd-section-head { display: flex; align-items: center; gap: 8px; margin: 28px 0 4px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 17px; font-weight: 600; line-height: 1.35; color: var(--text); }
 .gd-section-title { min-width: 0; overflow-wrap: anywhere; }
@@ -288,17 +287,24 @@ dialog.ui-dialog.gd-export { width: min(640px, calc(100vw - 32px)); }
   body.gd-printing { background: #fff !important; }
   body.gd-printing > *:not(.gd-print-root) { display: none !important; }
   body.gd-printing .gd-print-root { display: block; color: #18181b; font: 10.5pt/1.5 -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
-  .gdp-cover { break-after: page; padding-top: 40mm; }
-  .gdp-badge { display: inline-block; padding: 1mm 3mm; border: 1px solid #d4d4d8; border-radius: 99px; font-size: 9pt; color: #52525b; }
-  .gdp-rule { margin: 5mm 0 10mm; border: 0; border-top: 1.5px solid #7c3aed; }
-  .gdp-title { margin: 0 0 12mm; font-size: 24pt; line-height: 1.25; font-weight: 600; }
+  .gdp-brand { display: inline-flex; align-items: center; gap: 2mm; font-size: 10pt; font-weight: 700; color: #18181b; }
+  .gdp-brand img { width: 5.5mm; height: 5.5mm; }
+  .gdp-cover { break-after: page; }
+  .gdp-cover > .gdp-brand { margin-bottom: 45mm; }
+  .gdp-eyebrow { margin: 0 0 3mm; font-size: 9pt; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: #7c3aed; }
+  .gdp-title { margin: 0 0 3mm; font-size: 24pt; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; overflow-wrap: anywhere; }
+  .gdp-desc { margin: 0; max-width: 140mm; font-size: 11pt; color: #52525b; }
+  .gdp-rule { margin: 8mm 0; border: 0; border-top: 1.5px solid #7c3aed; }
   .gdp-meta { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid #d4d4d8; border-radius: 3mm; }
   .gdp-meta > div { padding: 4mm 5mm; border-left: 1px solid #d4d4d8; }
   .gdp-meta > div:first-child { border-left: 0; }
   .gdp-meta small { display: block; margin-bottom: 1mm; font-size: 8pt; color: #71717a; }
   .gdp-meta a { color: #7c3aed; }
-  .gdp-running { margin-bottom: 6mm; padding-bottom: 2mm; border-bottom: 1.5px solid #7c3aed; font-size: 9pt; color: #52525b; }
-  .gdp-section-head { margin: 6mm 0 2mm; font-size: 11pt; font-weight: 600; color: #3f3f46; overflow-wrap: anywhere; break-after: avoid; }
+  .gdp-running { display: flex; align-items: center; gap: 4mm; margin-bottom: 6mm; padding-bottom: 2.5mm; border-bottom: 1px solid #e4e4e7; }
+  .gdp-running .gdp-brand { font-size: 9pt; }
+  .gdp-running .gdp-brand img { width: 4.5mm; height: 4.5mm; }
+  .gdp-running-title { margin-left: auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 9pt; color: #71717a; }
+  .gdp-section-head { margin: 7mm 0 2mm; font-size: 12.5pt; font-weight: 700; color: #18181b; overflow-wrap: anywhere; break-after: avoid; }
   .gdp-step { display: grid; grid-template-columns: 1fr 58%; gap: 6mm; padding: 4mm 0; border-top: 1px solid #f0f0f2; break-inside: avoid; }
   .gdp-step:has(> :only-child) { grid-template-columns: 1fr; }
   .gdp-step-text { display: flex; gap: 3mm; align-items: flex-start; }
