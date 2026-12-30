@@ -82,7 +82,7 @@ export default function Batches({ project, batches, onOpen, onNotify }: { projec
                   </td>
                   <td className="batch-col-rate ui-mono">{rate(b)}</td>
                   <td className="lib-col-actions">
-                    {b.batchId && <RerunButton titles={b.runs.filter(r => r.status !== 'passed' && r.status !== 'skipped').map(r => r.title)} label="Salin ulang gagal" onNotify={onNotify} />}
+                    {b.batchId && <RerunButton titles={b.runs.filter(r => r.status !== 'passed' && r.status !== 'skipped').map(r => r.title)} label="Salin perintah: ulang yang gagal" compact onNotify={onNotify} />}
                     {first && (
                       <button type="button" className="ui-btn report-replay batch-play-all" aria-label={`Putar semua rekaman ${name}`} title="Putar semua rekaman batch ini berurutan" onClick={() => { queuePlayAll(first.id); onOpen(project, first); }}>
                         <Icon name="play" size={14} /> <span className="report-btn-label">Putar semua</span>

@@ -18,13 +18,13 @@ export async function copyRunCommand(titles: string[], onNotify?: Notify, what =
 }
 
 /** "Jalankan ulang yang gagal": copies the command that re-runs only the given failed tests. */
-export default function RerunButton({ titles, label = 'Salin perintah: ulang yang gagal', onNotify }: { titles: string[]; label?: string; onNotify?: Notify }) {
+export default function RerunButton({ titles, label = 'Salin perintah: ulang yang gagal', compact = false, onNotify }: { titles: string[]; label?: string; /** Icon + count only (tight table rows); the label stays in the tooltip. */ compact?: boolean; onNotify?: Notify }) {
   const cmd = rerunCommand(titles);
   if (!cmd) return null;
-  const tip = `Menyalin perintah Playwright yang hanya menjalankan ulang ${cmd.count} tes gagal. Tempel di terminal proyek atau berikan ke AI agent.\n\n${cmd.command}`;
+  const tip = `${label}. Menyalin perintah Playwright yang hanya menjalankan ulang ${cmd.count} tes gagal. Tempel di terminal proyek atau berikan ke AI agent.\n\n${cmd.command}`;
   return (
     <button type="button" className="ui-btn report-rerun" onClick={() => copyRunCommand(titles, onNotify, 'tes gagal')} title={tip} aria-label={`${label} (${cmd.count} tes gagal)`}>
-      <Icon name="terminal" size={15} /><span className="report-btn-label">{label}</span><span className="report-rerun-count">{cmd.count}</span>
+      <Icon name="terminal" size={15} />{!compact && <span className="report-btn-label">{label}</span>}<span className="report-rerun-count">{cmd.count}</span>
     </button>
   );
 }

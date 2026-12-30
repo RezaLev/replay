@@ -91,7 +91,8 @@ function setEnd(g: RunBatch): void {
   g.endedAt = known ? new Date(latest).toISOString() : null;
 }
 
-/** Groups already access-filtered runs by batchId: batches newest first, "Tanpa batch" last. */
+/** Groups already access-filtered runs by batchId: batches with failures first, then newest first; "Tanpa batch" last.
+ * Runs inside a batch stay in the order they ran (the "Putar semua" order). */
 export function groupBatches(runs: BatchRunInput[]): RunBatch[] {
   const groups = new Map<string | null, RunBatch>();
   for (const r of runs) {
@@ -118,7 +119,7 @@ export function groupBatches(runs: BatchRunInput[]): RunBatch[] {
   const unbatched = groups.get(null);
   groups.delete(null);
   const batches = [...groups.values()].sort(
-    (a, b) => Number(!a.startedAt) - Number(!b.startedAt) || (instant(b.startedAt) ?? 0) - (instant(a.startedAt) ?? 0),
+    (a, b) => Number(!a.failed) - Number(!b.failed) || Number(!a.startedAt) - Number(!b.startedAt) || (instant(b.startedAt) ?? 0) - (instant(a.startedAt) ?? 0),
   );
   return unbatched ? [...batches, unbatched] : batches;
 }

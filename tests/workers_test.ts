@@ -1140,9 +1140,10 @@ test('batches: batchId/batchLabel travel init → commit (HTTP + MCP), are valid
     assert.equal(web.runs.find((r) => r.id === a1.runId)?.batchLabel, 'Regresi pagi');
     assert.equal(web.runs.find((r) => r.id === old.runId)?.batchId, undefined);
     const summary = (bs: RunBatch[]) => bs.map((b) => [b.batchId, b.label, b.startedAt, b.total, b.passed, b.failed, b.runs.map((r) => r.runId)]);
+    // batches with a failure come first, then newest first; runs inside a batch keep the order they ran in
     assert.deepEqual(summary(groupBatches(web.runs)), [
-      ['b-2', 'Sore', '2026-12-23T05:00:00.000Z', 1, 1, 0, [b1.runId]],
       ['gh-42-1', 'Regresi pagi', '2026-12-23T01:00:00.000Z', 2, 1, 1, [a1.runId, a2.runId]],
+      ['b-2', 'Sore', '2026-12-23T05:00:00.000Z', 1, 1, 0, [b1.runId]],
       [null, null, '2026-12-22T01:00:00.000Z', 1, 1, 0, [old.runId]],
     ]);
 
