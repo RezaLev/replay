@@ -2,6 +2,16 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.13.2 (2026-12-30): Mulai di sini pindah ke sidebar
+
+- **Tombol Mulai di sini sekarang ada di sidebar**, di atas Panduan, lengkap dengan hitungan langkahnya. Di ponsel, tombolnya ada di menu ☰. Tombol yang melayang di atas halaman dihapus.
+- Panelnya sekarang terang seperti halaman lain, dan videonya langsung menampilkan isi tanpa layar putih di awal.
+- **Tampilkan lagi** di Pengaturan tidak lagi menghapus centang langkah yang sudah selesai.
+- Di ponsel, langkah yang sedang dibuka selalu terlihat utuh.
+- **Rekaman yang gagal tampil lebih dulu** di daftar rekaman, lalu yang terbaru. Di tab Batch, batch yang punya tes gagal juga ada di atas.
+- **Tabel Batch tidak lagi melebar melewati halaman** di layar kecil. Tombol salin perintah di tiap batch sekarang berupa ikon dan jumlah tes yang gagal.
+- **Halaman 404** untuk alamat, folder, atau rekaman yang tidak ada. Sebelumnya Replay diam-diam menampilkan Semua rekaman.
+
 ## 1.13.1 (2026-12-30): Gabungan 1.12.1 dan 1.13.0
 
 Kit `b3f1ea7f763c`
