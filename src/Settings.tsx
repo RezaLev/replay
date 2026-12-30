@@ -48,9 +48,11 @@ function EmptyKeys({ text }: { text: string }) {
 interface SettingsProps {
   user: AuthUser | null;
   onNotify?: (text: string, tone?: 'ok' | 'error') => void;
+  /** Shows the "Mulai di sini" panel again after it was closed. */
+  onShowGettingStarted?: () => void;
 }
 
-export default function Settings({ user, onNotify }: SettingsProps) {
+export default function Settings({ user, onNotify, onShowGettingStarted }: SettingsProps) {
   const [keys, setKeys] = useState<ApiKeyItem[] | null>(null);
   const [name, setName] = useState('');
   const [scopes, setScopes] = useState<ApiScope[]>(['read', 'write']);
@@ -203,7 +205,7 @@ export default function Settings({ user, onNotify }: SettingsProps) {
 
       <section className="set-section">
         <div className="set-info">
-          <h2 className="adm-h2">API keys</h2>
+          <h2 className="adm-h2" id="settings-api-keys">API keys</h2>
           <p className="adm-sub">Digunakan agent atau skrip untuk mengakses Replay tanpa login. Key hanya ditampilkan sekali saat dibuat.</p>
         </div>
         <div className="set-content">
@@ -278,6 +280,16 @@ export default function Settings({ user, onNotify }: SettingsProps) {
         })()}
         </div>
       </section>
+
+      {onShowGettingStarted && <section className="set-section">
+        <div className="set-info">
+          <h2 className="adm-h2">Mulai di sini</h2>
+          <p className="adm-sub">Panel langkah awal di kiri bawah. Tampilkan lagi bila sudah ditutup.</p>
+        </div>
+        <div className="set-content">
+          <button type="button" className="ui-btn" onClick={onShowGettingStarted}><Icon name="sparkles" size={15} />Tampilkan lagi</button>
+        </div>
+      </section>}
     </div>
   </main>;
 }

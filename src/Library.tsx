@@ -3,6 +3,7 @@ import './styles/library.css';
 import { Icon } from './icons.tsx';
 import Report, { ExportMenu } from './Report.tsx';
 import Batches from './Batches.tsx';
+import { markStep } from './GettingStarted.tsx';
 import { copyRunCommand } from './RerunButton.tsx';
 import { groupBatches } from '../shared/batch.ts';
 import HistoryModal from './HistoryModal.tsx';
@@ -113,6 +114,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   useEffect(() => { setFolderView('skema'); }, [folderId]);
   const skemaView = Boolean(selected) && tab === 'recordings' && folderView === 'skema';
   const batchView = Boolean(selected) && tab === 'recordings' && folderView === 'batch';
+  useEffect(() => { if (skemaView) markStep('skema'); }, [skemaView]);
   // Grouped from the library payload, which is already access-filtered (recording-only shares see only their runs).
   const batches = useMemo(() => groupBatches(selected ? selected.runs.filter(r => !r.archivedAt) : []), [selected]);
 

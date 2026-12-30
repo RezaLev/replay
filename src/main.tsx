@@ -20,6 +20,7 @@ import Admin from './Admin.tsx';
 import FolderDialog from './FolderDialog.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
 import { copyRunCommand } from './RerunButton.tsx';
+import GettingStarted, { markStep, useGettingStarted } from './GettingStarted.tsx';
 import {
   ManageDialog,
   RecordingDropdown,
@@ -60,6 +61,7 @@ function App() {
   const [authUser, setAuthUser] = useState<AuthUser | null | undefined>(undefined);
   const [projects, setProjects] = useState<Project[]>([]);
   const [libraryLoading, setLibraryLoading] = useState(false);
+  const [libraryReady, setLibraryReady] = useState(false); // first load finished (Getting started decides open/min on real data)
   const [libraryError, setLibraryError] = useState('');
   const [recording, setRecording] = useState<ActiveRecording | null>(null);
   const [recordingLoading, setRecordingLoading] = useState(false);
@@ -101,6 +103,7 @@ function App() {
       setLibraryError('Daftar rekaman tidak tersedia. Jalankan Replay dengan npm run dev.');
     } finally {
       setLibraryLoading(false);
+      setLibraryReady(true);
     }
   }
 
@@ -268,6 +271,25 @@ function App() {
     else if (route.tab === 'trash') document.title = `${appName} — Tempat sampah`;
     else document.title = `${appName} — Semua rekaman`;
   }, [route, projects, recording, appName]);
+
+  const gs = useGettingStarted(projects, Boolean(authUser));
+  useEffect(() => { if (route.view === 'player') markStep('player'); }, [route.view]);
+  useEffect(() => { if (folderModal?.action === 'share') markStep('share'); }, [folderModal]);
+  /** Navigate, then scroll to a section once the page has rendered. */
+  const goTo = (next: AppRoute, sectionId: string) => {
+    navigate(next);
+    setTimeout(() => document.getElementById(sectionId)?.scrollIntoView({ block: 'start' }), 120);
+  };
+  const ownFolders = projects.filter(p => !p.recordingsOnly && (!p.access || p.access === 'owner'));
+  const latestRun = projects.flatMap(p => p.runs.map(r => ({ p, r }))).sort((a, b) => (b.r.startedAt || '').localeCompare(a.r.startedAt || ''))[0];
+  const skemaFolder = projects.find(p => !p.recordingsOnly && p.runs.length);
+  const gsActions = {
+    settings: () => goTo({ view: 'settings' }, 'settings-api-keys'),
+    guide: (section?: string) => (section ? goTo({ view: 'guide' }, section) : navigate({ view: 'guide' })),
+    latest: latestRun ? () => openRun(latestRun.p, latestRun.r) : null,
+    skema: skemaFolder ? () => navigate({ view: 'library', tab: 'recordings', folderId: skemaFolder.id }) : null,
+    share: ownFolders[0] ? () => setFolderModal({ action: 'share', project: ownFolders[0] }) : null,
+  };
 
   const openRun = (project: Project, run: RunSummary, list?: ListKind) => {
     navigate(list ? { view: 'player', projectId: project.id, runId: run.id, list } : { view: 'player', projectId: project.id, runId: run.id });
@@ -452,6 +474,7 @@ function App() {
   return <>
     <div className={`app-shell${sidebarCollapsed ? ' is-rail' : ''}`}>
       <Sidebar {...sidebarProps} />
+      {libraryReady && <GettingStarted {...gs} actions={gsActions} />}
       <div className="app-main">
         {route.view === 'library' && (
           <Library
@@ -472,7 +495,7 @@ function App() {
             onOpenRun={(projectId, runId) => navigate({ view: 'player', projectId, runId })}
           />
         )}
-        {route.view === 'settings' && <Settings user={authUser} onNotify={showToast} />}
+        {route.view === 'settings' && <Settings user={authUser} onNotify={showToast} onShowGettingStarted={gs.restart} />}
         {route.view === 'admin' && <Admin user={authUser} onNotify={showToast} />}
         {route.view === 'guide' && <Guide onNotify={showToast} />}
         {route.view === 'changelog' && <Changelog />}

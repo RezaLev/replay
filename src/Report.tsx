@@ -5,6 +5,7 @@ import { formatDateTimeWib, formatDayWib } from './datetime.ts';
 import { useDebounced } from './useDebounced.ts';
 import { markTall } from './utils.tsx';
 import RerunButton from './RerunButton.tsx';
+import { markStep } from './GettingStarted.tsx';
 
 // Loaded on demand: it carries a TypeScript parser that only importing needs.
 const ImportScenariosDialog = lazy(() => import('./ImportScenarios.tsx'));
@@ -45,7 +46,7 @@ export function ExportMenu({ projectId, href }: { projectId: string; href?: (for
       {open && (
         <div className="record-dropdown ui-menu export-menu" role="menu">
           {FORMATS.map(([fmt, label]) => (
-            <a key={fmt} role="menuitem" href={href ? href(fmt) : `/api/replay/export?projectId=${projectId}&format=${fmt}`} download onClick={() => setOpen(false)}>{label}<small>.{fmt}</small></a>
+            <a key={fmt} role="menuitem" href={href ? href(fmt) : `/api/replay/export?projectId=${projectId}&format=${fmt}`} download onClick={() => { setOpen(false); markStep('share'); }}>{label}<small>.{fmt}</small></a>
           ))}
         </div>
       )}
