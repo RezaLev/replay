@@ -108,7 +108,8 @@ export default function Report({ project, onOpen, onLog, reportUrl, canImport = 
         </label>
         <div className="report-actions">
           {importButton}
-          <RerunButton titles={rows.filter(s => !s.notRun && toStatus(s.hasil) === 'failed' && !(s.runId && appium.has(s.runId))).map(s => s.title)} onNotify={onNotify} />
+          {/* no onNotify = public folder: visitors have no repo to re-run in */}
+          {onNotify && <RerunButton titles={rows.filter(s => !s.notRun && toStatus(s.hasil) === 'failed' && !(s.runId && appium.has(s.runId))).map(s => s.title)} onNotify={onNotify} />}
         </div>
       </div>
       <table className="ui-table lib-table report-table">
