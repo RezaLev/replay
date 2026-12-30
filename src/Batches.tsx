@@ -10,6 +10,11 @@ const shortId = (id: string) => (id.length <= 16 ? id : id.slice(0, 8));
 export const batchName = (b: RunBatch) => (b.batchId ? b.label || `Batch ${shortId(b.batchId)}` : 'Tanpa batch');
 const duration = (ms: number | null) => (ms === null || !Number.isFinite(ms) ? '—' : formatTime(Math.round(ms / 1000)));
 const rate = (b: RunBatch) => (b.passed + b.failed ? `${((b.passed / (b.passed + b.failed)) * 100).toFixed(0)}%` : '—');
+/** Date and clock time as two unbreakable halves, so a narrow column wraps between them. */
+function Time({ value }: { value: string | null }) {
+  const [day, clock] = formatDateTimeWib(value).split(' · ');
+  return clock ? <><span className="batch-nowrap">{day} ·</span> <span className="batch-nowrap">{clock}</span></> : <>{day}</>;
+}
 const key = (b: RunBatch) => b.batchId ?? '';
 
 /** Folder "Batch" tab: one row per test invocation (batchId), newest first; expands to the scenarios it ran. */
@@ -30,6 +35,7 @@ export default function Batches({ project, batches, onOpen }: { project: Project
             <th className="report-col-chev"><span className="sr-only">Detail</span></th>
             <th>Batch</th>
             <th>Mulai</th>
+            <th>Selesai</th>
             <th>Hasil</th>
             <th className="batch-col-rate">Tingkat keberhasilan</th>
             <th className="lib-col-actions"><span className="sr-only">Aksi</span></th>
@@ -40,6 +46,7 @@ export default function Batches({ project, batches, onOpen }: { project: Project
             const name = batchName(b);
             const k = key(b);
             const expanded = openKeys.has(k);
+            const partialEnd = Boolean(b.batchId && b.endedAt && b.unknownEnds);
             // runs are ordered by start time: the first one that is still in the folder starts the list
             const first = b.batchId ? b.runs.map(r => project.runs.find(x => x.id === r.runId)).find(Boolean) : undefined;
             return (
@@ -56,7 +63,14 @@ export default function Batches({ project, batches, onOpen }: { project: Project
                       <span className="lib-sub">{b.batchId ? `ID ${shortId(b.batchId)} · ${b.total} skenario` : `${b.total} rekaman tanpa info batch`}</span>
                     </button>
                   </td>
-                  <td className="batch-time">{b.batchId ? formatDateTimeWib(b.startedAt) : '—'}</td>
+                  <td className="batch-time" data-testid="batch-start"><span className="batch-time-label">Mulai</span> {b.batchId ? <Time value={b.startedAt} /> : '—'}</td>
+                  <td className="batch-time" data-testid="batch-end">
+                    <span className="batch-time-label">Selesai</span>{' '}
+                    {/* some runs have no known end: the batch finished at this time or later, so do not show it as exact */}
+                    {partialEnd && 'Setelah '}
+                    {b.batchId ? <Time value={b.endedAt} /> : '—'}
+                    {partialEnd && <span className="lib-sub">{b.unknownEnds} rekaman tanpa waktu selesai</span>}
+                  </td>
                   <td>
                     <span className="batch-chips" data-testid="batch-counts">
                       <span className="ui-badge ui-badge-ok">Berhasil {b.passed}</span>
@@ -76,7 +90,7 @@ export default function Batches({ project, batches, onOpen }: { project: Project
                 </tr>
                 {expanded && (
                   <tr className="report-detail-row">
-                    <td colSpan={6}>
+                    <td colSpan={7}>
                       <ol className="batch-runs" aria-label={`Skenario ${name}`}>
                         {b.runs.map(r => {
                           const run = project.runs.find(x => x.id === r.runId);

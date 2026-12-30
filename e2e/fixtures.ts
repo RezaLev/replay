@@ -98,8 +98,8 @@ export interface UploadRecordingInput {
   title: string;
   status?: 'passed' | 'failed' | 'skipped' | 'unknown';
   startedAt?: string;
-  /** Durasi dalam milidetik (sama seperti collect.py). */
-  duration?: number;
+  /** Durasi dalam milidetik (sama seperti collect.py). Default 3000; null = pengunggah tidak mengirim durasi. */
+  duration?: number | null;
   /** Default: 3 langkah contoh mulai dari startedAt. */
   events?: ReplayEvent[];
   /** Diteruskan ke upload/init: rekaman dengan batchId sama tampil sebagai satu grup di tab Batch. */
@@ -152,7 +152,7 @@ export async function uploadRecording(input: UploadRecordingInput): Promise<Uplo
         title: input.title,
         status: input.status || 'passed',
         startedAt,
-        duration: input.duration ?? 3000,
+        duration: input.duration === undefined ? 3000 : input.duration,
         hasVideo: !!input.videoPath,
         ...(video ? { videoExt, videoBytes: video.byteLength } : {}),
         ...(input.batchId ? { batchId: input.batchId } : {}),
