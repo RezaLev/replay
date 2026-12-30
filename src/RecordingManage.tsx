@@ -3,6 +3,7 @@ import { Icon, type IconName } from './icons.tsx';
 import ShareUsersBox from './ShareUsersBox.tsx';
 import type { Project, RunSummary } from './types';
 import UiDialog from './UiDialog.tsx';
+import { isAppium } from '../shared/recordingKind.ts';
 
 export type RecordingDialogAction = 'share' | 'rename' | 'move' | 'delete' | 'purge';
 export type RecordingAction = RecordingDialogAction | 'archive' | 'unarchive' | 'restore' | 'command';
@@ -30,11 +31,11 @@ export const formatRecordingDate = (value?: string) => {
   return new Intl.DateTimeFormat('id-ID', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 };
 
-export function getRecordingMenuItems(run: Pick<RunSummary, 'deleted' | 'shareVisibility' | 'archivedAt'>): MenuItem[] {
+export function getRecordingMenuItems(run: Pick<RunSummary, 'deleted' | 'shareVisibility' | 'archivedAt' | 'video' | 'appium'>): MenuItem[] {
   return run.deleted
     ? [['restore', 'Pulihkan', 'restore'], ['sep'], ['purge', 'Hapus permanen', 'trash', true]]
     : [
-        ['command', 'Salin perintah jalankan', 'terminal'],
+        ...(isAppium(run) ? [] : [['command', 'Salin perintah jalankan', 'terminal'] as MenuItem]),
         ['share', 'Bagikan', 'share', false, run.shareVisibility === 'public' ? 'Public' : undefined],
         ['rename', 'Ubah nama', 'edit'],
         ['move', 'Pindahkan ke folder', 'folder'],

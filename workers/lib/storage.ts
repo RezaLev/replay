@@ -19,6 +19,7 @@ import {
   type GuideUpload,
 } from '../../shared/guide.ts';
 import { normalizeRunStatus } from '../../shared/status.ts';
+import { isAppium } from '../../shared/recordingKind.ts';
 import { RUN_ORDER_SQL } from '../../shared/runOrder.ts';
 import { KIT_VERSION } from '../../shared/kitVersion.ts';
 import { HISTORY_LIMIT, toAttempt, type RunHistory } from '../../shared/history.ts';
@@ -1779,6 +1780,7 @@ export async function publicProjectInfo(db: D1Database, projectId: string, proje
       startedAt: r.started_at || null,
       duration: r.duration === null || r.duration === undefined ? null : Number(r.duration),
       hasVideo: Boolean(r.video_ext),
+      appium: r.video_ext === 'mp4',
       eventCount: Number(r.event_count || 0),
       ...(r.batch_id ? { batchId: r.batch_id } : {}),
       ...(r.batch_label ? { batchLabel: r.batch_label } : {}),
@@ -1829,6 +1831,7 @@ export async function publicRunBody(bucket: R2Bucket, found: PublicRun) {
     annotations: redactForShare(record.annotations || {}),
     guideNotes: redactForShare(record.guideNotes || {}),
     hasVideo: !!record.video,
+    appium: isAppium(record),
     videoStart: record.videoStart || null,
     approximate: record.approximate,
     guide: guide ? redactForShare(guide) : null,

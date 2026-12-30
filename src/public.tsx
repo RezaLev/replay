@@ -22,12 +22,12 @@ import { LIST_PARAM, parseListKind, type ListKind } from './routes.ts';
 // Read-only viewer of a publicly shared folder. It has its own layout and its own endpoints (/api/public/<token>/...):
 // it never imports the app shell, sidebar, folder/recording management dialogs, settings or admin screens.
 
-interface PublicRun { id: string; title: string; status: string; startedAt: string | null; duration: number | null; hasVideo: boolean; eventCount?: number; batchId?: string; batchLabel?: string }
+interface PublicRun { id: string; title: string; status: string; startedAt: string | null; duration: number | null; hasVideo: boolean; appium?: boolean; eventCount?: number; batchId?: string; batchLabel?: string }
 type PublicTab = 'rekaman' | 'skema' | 'batch';
 interface PublicFolder { name: string; runs: PublicRun[] }
 interface PublicRecording {
   title: string; projectName?: string; status?: string; events?: ReplayEvent[]; annotations?: Record<string, string>; guideNotes?: Record<string, string>;
-  hasVideo?: boolean; videoStart?: string | null; approximate?: boolean; guide?: unknown;
+  hasVideo?: boolean; appium?: boolean; videoStart?: string | null; approximate?: boolean; guide?: unknown;
 }
 
 const TOKEN = location.pathname.split("/")[2] || "";
@@ -54,7 +54,7 @@ function State({ title, text }: { title: string; text?: string }) {
 
 const toRuns = (folder: PublicFolder): RunSummary[] => folder.runs.map(r => ({
   id: r.id, projectId: TOKEN, title: r.title, status: r.status, startedAt: r.startedAt || undefined, duration: r.duration ?? undefined,
-  video: r.hasVideo ? `${API}/video/${r.id}` : null, eventCount: r.eventCount, batchId: r.batchId, batchLabel: r.batchLabel,
+  video: r.hasVideo ? `${API}/video/${r.id}` : null, appium: r.appium, eventCount: r.eventCount, batchId: r.batchId, batchLabel: r.batchLabel,
 }));
 const runPath = (runId: string, list?: ListKind) => `${base}/r/${runId}${list ? `?${LIST_PARAM}=${list}` : ''}`;
 
@@ -137,6 +137,7 @@ function RecordingView({ runId, folder, list }: { runId: string; folder: PublicF
         events={data.events || []}
         annotations={data.annotations || {}}
         videoSrc={data.hasVideo ? `${API}/video/${runId}` : null}
+        appium={data.appium}
         videoStart={data.videoStart || null}
         approximate={!!data.approximate}
         guide={cleanGuide(data.guide)}

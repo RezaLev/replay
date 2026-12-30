@@ -33,6 +33,8 @@ interface VideoPlayerProps {
   /** Length of the timeline in seconds (falls back to the last event while the duration is unknown). */
   total: number;
   marks: TimelineMark[];
+  /** Native-app recording: no Request marks to toggle. */
+  noNetwork?: boolean;
   steps: ReplayEvent[];
   activeStep: number;
   onStep: (i: number) => void;
@@ -344,7 +346,7 @@ export default function VideoPlayer(p: VideoPlayerProps) {
           {p.steps.length > 0 && <><strong>Langkah {p.activeStep >= 0 ? p.activeStep + 1 : '–'} dari {p.steps.length}</strong>{step && <><span aria-hidden="true"> · </span>{step.langkah}</>}</>}
         </span>
         <span className="vp-legend" role="group" aria-label="Penanda di timeline">
-          {KINDS.map(k => <button key={k.kind} type="button" aria-label={k.label} aria-pressed={!hidden.has(k.kind)} title={`${hidden.has(k.kind) ? 'Tampilkan' : 'Sembunyikan'} penanda ${k.label} (${counts[k.kind]})`} onClick={() => toggleKind(k.kind)}>
+          {KINDS.filter(k => !(p.noNetwork && k.kind === 'net')).map(k => <button key={k.kind} type="button" aria-label={k.label} aria-pressed={!hidden.has(k.kind)} title={`${hidden.has(k.kind) ? 'Tampilkan' : 'Sembunyikan'} penanda ${k.label} (${counts[k.kind]})`} onClick={() => toggleKind(k.kind)}>
             <i className={`vp-dot vp-dot-${k.kind}`} /><span>{k.label}</span><em>{counts[k.kind]}</em>
           </button>)}
         </span>

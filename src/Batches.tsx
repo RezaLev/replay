@@ -3,6 +3,7 @@ import './styles/history.css';
 import { Icon } from './icons.tsx';
 import { formatDateTimeWib, formatTime, splitTitle, StatusBadge } from './utils.tsx';
 import type { RunBatch } from '../shared/batch.ts';
+import { isAppium } from '../shared/recordingKind.ts';
 import { queuePlayAll } from './Playlist.tsx';
 import RerunButton from './RerunButton.tsx';
 import type { Project, RunSummary } from './types';
@@ -27,6 +28,7 @@ export default function Batches({ project, batches, onOpen, onNotify }: { projec
     return <div className="ui-empty lib-state"><span className="lib-empty-icon"><Icon name="folder" size={22} /></span><strong>Belum ada batch</strong><p>Rekaman dari satu kali menjalankan pengujian akan dikelompokkan di sini.</p></div>;
   }
 
+  const appium = new Set(project.runs.filter(isAppium).map(r => r.id));
   const toggle = (k: string) => setOpenKeys(s => { const n = new Set(s); n.has(k) ? n.delete(k) : n.add(k); return n; });
   return (
     <section className="report batches" aria-label="Batch pengujian">
@@ -82,7 +84,7 @@ export default function Batches({ project, batches, onOpen, onNotify }: { projec
                   </td>
                   <td className="batch-col-rate ui-mono">{rate(b)}</td>
                   <td className="lib-col-actions">
-                    {b.batchId && <RerunButton titles={b.runs.filter(r => r.status !== 'passed' && r.status !== 'skipped').map(r => r.title)} label="Salin perintah: ulang yang gagal" compact onNotify={onNotify} />}
+                    {b.batchId && <RerunButton titles={b.runs.filter(r => r.status !== 'passed' && r.status !== 'skipped' && !appium.has(r.runId)).map(r => r.title)} label="Salin perintah: ulang yang gagal" compact onNotify={onNotify} />}
                     {first && (
                       <button type="button" className="ui-btn report-replay batch-play-all" aria-label={`Putar semua rekaman ${name}`} title="Putar semua rekaman batch ini berurutan" onClick={() => { queuePlayAll(first.id); onOpen(project, first); }}>
                         <Icon name="play" size={14} /> <span className="report-btn-label">Putar semua</span>

@@ -2393,6 +2393,20 @@ test('folder public link: one active link per folder, anonymous read-only viewer
     const info = (await (await pub(`/api/public/${tok1}`)).json()) as { name: string; runs: { id: string }[] };
     assert.equal(info.name, 'Demo');
     assert.deepEqual(info.runs.map((r) => r.id), [live]); // archived run hidden
+    const kind = async () => {
+      const list = (await (await pub(`/api/public/${tok1}`)).json()) as { runs: { appium: boolean }[] };
+      const one = (await (await pub(`/api/public/${tok1}/runs/${live}`)).json()) as { appium: boolean };
+      return [list.runs[0].appium, one.appium];
+    };
+    assert.deepEqual(await kind(), [false, false]);
+    // native app (.mp4): public pages need the flag, their video URL has no extension
+    const liveJson = `recordings/${projectId}/${live}/run.json`;
+    const before = await (await env.BUCKET.get(liveJson))!.text();
+    sqlite.prepare("UPDATE runs SET video_ext = 'mp4' WHERE id = ?").run(live);
+    await env.BUCKET.put(liveJson, JSON.stringify({ ...JSON.parse(before), video: `/replay-files/${projectId}/${live}/video.mp4` }));
+    assert.deepEqual(await kind(), [true, true]);
+    sqlite.prepare('UPDATE runs SET video_ext = NULL WHERE id = ?').run(live);
+    await env.BUCKET.put(liveJson, before);
 
     assert.equal((await pub(`/api/public/${tok1}/report`)).status, 200);
     assert.equal((await pub(`/api/public/${tok1}/export?format=csv`)).status, 200);

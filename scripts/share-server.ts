@@ -5,6 +5,7 @@ import { readFile, readdir, stat, appendFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { cleanGuide, guideImageType } from '../shared/guide.ts';
+import { isAppium } from '../shared/recordingKind.ts';
 import type { ProjectMeta, RunRecord } from './types.ts';
 
 interface LookupHit {
@@ -198,6 +199,7 @@ http.createServer(async (req, res) => {
       annotations: redact(record.annotations || {}),
       guideNotes: redact(record.guideNotes || {}),
       hasVideo: !!record.video,
+      appium: isAppium(record),
       videoStart: record.videoStart || null,
       approximate: record.approximate,
       guide: guide ? redact(guide) : null,

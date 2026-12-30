@@ -6,6 +6,7 @@ import { readFile, readdir, stat } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import path from 'node:path';
 import { guideImageType } from '../shared/guide.ts';
+import { isAppium } from '../shared/recordingKind.ts';
 import { exportReport, isFormat } from '../shared/report/format.ts';
 import { redactForShare } from '../workers/lib/types.ts';
 import { invalidateLibrary, library, readLocalGuide, readRun, reportData, root, validIds, validProjectId, writeJsonAtomic, type PublicShare } from './recordings.ts';
@@ -116,7 +117,7 @@ export async function handlePublicFolder(req: IncomingMessage, res: ServerRespon
     if (rest === '' || rest === '/') {
       const found = (await library()).find((p) => p.id === project.id);
       const runs = (found?.runs || []).filter((r) => !r.archivedAt).map((r) => ({
-        id: r.id, title: r.title, status: r.status, startedAt: r.startedAt || null, duration: r.duration ?? null, hasVideo: Boolean(r.video), eventCount: r.eventCount || 0,
+        id: r.id, title: r.title, status: r.status, startedAt: r.startedAt || null, duration: r.duration ?? null, hasVideo: Boolean(r.video), appium: isAppium(r), eventCount: r.eventCount || 0,
         ...(r.batchId ? { batchId: r.batchId } : {}), ...(r.batchLabel ? { batchLabel: r.batchLabel } : {}),
       }));
       json(res, 200, { name: project.name, runs });
@@ -143,7 +144,7 @@ export async function handlePublicFolder(req: IncomingMessage, res: ServerRespon
       json(res, 200, {
         title: record.title, projectName: project.name, reportTitle: record.reportTitle, status: record.status, startedAt: record.startedAt,
         events: redactForShare(record.events || []), annotations: redactForShare(record.annotations || {}), guideNotes: redactForShare(record.guideNotes || {}),
-        hasVideo: !!record.video, videoStart: record.videoStart || null, approximate: record.approximate, guide: guide ? redactForShare(guide) : null,
+        hasVideo: !!record.video, appium: isAppium(record), videoStart: record.videoStart || null, approximate: record.approximate, guide: guide ? redactForShare(guide) : null,
       });
       return true;
     }

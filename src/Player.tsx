@@ -23,6 +23,8 @@ export interface PlayerProps {
   topbar?: boolean;
   events?: ReplayEvent[];
   videoSrc?: string | null;
+  /** Native-app (Appium) recording: no Network/Console panel; Langkah takes its place. */
+  appium?: boolean;
   videoStart?: string | null;
   approximate?: boolean;
   annotations?: Record<string, string>;
@@ -68,6 +70,7 @@ export default function Player({
   topbar = false,
   events: rawEvents = [],
   videoSrc = null,
+  appium = false,
   videoStart = null,
   approximate = false,
   annotations = {},
@@ -319,22 +322,30 @@ export default function Player({
   const statusBadge = status === 'passed' ? <span className="ui-badge ui-badge-ok">Berhasil</span> : status === 'failed' ? <span className="ui-badge ui-badge-bad">Gagal</span> : status === 'skipped' ? <span className="ui-badge ui-badge-muted">Dilewati</span> : null;
   const consoleErrors = consoleEntries.filter(isErrorEvent).length;
 
+  const keys = <ul className="rp-keys" aria-label="Pintasan keyboard">
+    <li><kbd>Spasi</kbd>putar/jeda</li>
+    <li><kbd>← →</kbd>langkah</li>
+    <li><kbd>, .</kbd>frame</li>
+    <li><kbd>&lt; &gt;</kbd>kecepatan</li>
+    <li><kbd>F</kbd>layar penuh</li>
+    {hasMarks && <li><kbd>H</kbd>sorotan</li>}
+  </ul>;
   const inspector = <aside className="rp-inspector" aria-label="Inspektur">
         <div className="ui-tabs rp-tabs" role="tablist">{([['network', 'Network', network.length, errorMarks.length - consoleErrors], ['console', 'Console', consoleEntries.length, consoleErrors]] as const).map(([key, label, count, errs]) => <button key={key} type="button" role="tab" aria-selected={tab === key} className={tab === key ? 'on' : ''} onClick={() => setTab(key)}>{label} <span aria-hidden="true" className={`ui-count${key === 'console' && errs > 0 ? ' rp-count-bad' : ''}`}>{count}</span></button>)}</div>
         <div className="rp-filter"><input type="search" className="ui-input" placeholder={tab === 'network' ? 'Cari request atau status…' : 'Cari pesan console…'} aria-label="Cari aktivitas" value={query} onChange={e => setQuery(e.target.value)} /><button type="button" className={`ui-btn rp-err-btn${errorsOnly ? ' active' : ''}`} aria-pressed={errorsOnly} onClick={() => setErrorsOnly(v => !v)}>Error{errorCount > 0 ? ` (${errorCount})` : ''}</button></div>
         <div className="rp-logs" aria-live="polite">{visible.length ? visible.map((item, i) => { const path = poster(item); const bad = isErrorEvent(item); return <div className={`rp-log${videoSrc && offset(item) < now ? ' past' : ''}${i === nearest ? ' near' : ''}${bad ? ' bad' : ''}`} key={`${stamp(item)}-${i}`}><button type="button" className="rp-log-seek" disabled={!videoSrc} onClick={() => seek(item)} aria-label={`Arahkan video ke ${clock(item)} WIB: ${path}`}><span className={`rp-method rp-m-${item.metode || item.level || 'LOG'}`}>{item.metode || item.level || 'LOG'}</span><span className="rp-path" title={path}>{path}</span>{tab === 'network' && <span className={`rp-status${(item.status ?? 0) >= 400 ? ' bad' : ''}`}>{item.status || '—'}</span>}<span className="rp-log-time">{formatTimeMs(offset(item))}</span></button><button type="button" className="rp-log-view" aria-label={`Lihat detail ${item.metode || 'console'}: ${path}`} title="Lihat detail" onClick={() => { setCopiedField(null); setSelected(item); }}><Icon name="eye" size={17} /></button></div>; }) : <div className="rp-empty">{query || errorsOnly ? 'Tidak ada aktivitas yang cocok.' : tab === 'console' ? 'Log console tidak direkam pada sesi ini.' : 'Tidak ada data network yang terekam pada sesi ini.'}</div>}</div>
         <div className="rp-foot">
           <p>Klik baris untuk menuju waktu terkait, atau ikon mata untuk detail.</p>
-          <ul className="rp-keys" aria-label="Pintasan keyboard">
-            <li><kbd>Spasi</kbd>putar/jeda</li>
-            <li><kbd>← →</kbd>langkah</li>
-            <li><kbd>, .</kbd>frame</li>
-            <li><kbd>&lt; &gt;</kbd>kecepatan</li>
-            <li><kbd>F</kbd>layar penuh</li>
-            {hasMarks && <li><kbd>H</kbd>sorotan</li>}
-          </ul>
+          {keys}
         </div>
       </aside>;
+  const stepList = <section className="rp-steps" aria-label="Langkah">
+        <div className="rp-pane-head"><h2>Langkah</h2><span className="rp-count">{steps.length}</span></div>
+        {approximate && <p className="rp-approx">Waktu pada video bersifat perkiraan.</p>}
+        <div className={`rp-steps-list${onAnnotate ? ' can-note' : ''}`}>{steps.length ? steps.map((item, i) => { const note = noteMap[i]; const open = openNote === i; return <div className="rp-step-item" key={`${stamp(item)}-${i}`}><button type="button" className={`rp-step${i === activeStep ? ' active' : ''}${note && !open ? ' has-note' : ''}`} aria-current={i === activeStep ? 'step' : undefined} disabled={!videoSrc || item.inVideo === false} title={item.inVideo === false ? 'Terjadi di jendela browser lain yang tidak ada di video' : undefined} ref={el => { stepRefs.current[i] = el; }} onClick={() => seekStep(i)}><span className="rp-step-num">{i + 1}</span><span className="rp-step-main"><span className="rp-step-line"><span className="rp-step-name" title={item.langkah}>{item.langkah}</span><span className="rp-step-flag">{stepHasError[i] && <span className="rp-step-err" title="Ada error pada langkah ini"><span className="rp-err-dot" aria-hidden="true" />Error</span>}</span><span className="rp-step-time" title={`Pukul ${clock(item)} WIB`}>{formatTimeMs(offset(item))}</span></span>{note && !open && <span className="rp-step-note">{note}</span>}</span></button>{onAnnotate && <button type="button" className={`rp-note-toggle${note ? ' has-note' : ''}`} aria-label={note ? `Edit catatan langkah ${i + 1}` : `Tambah catatan langkah ${i + 1}`} aria-expanded={open} onClick={() => { setNoteError(''); setNoteDraft(note || ''); setOpenNote(open ? null : i); }}><Icon name="edit" size={15} /></button>}{open && onAnnotate && <div className="rp-note-edit"><textarea className="ui-input" rows={2} maxLength={2000} autoFocus value={noteDraft} placeholder="Catatan untuk langkah ini…" onChange={e => setNoteDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setOpenNote(null); else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); saveNote(i); } }} />{noteError && <p className="rp-note-error">{noteError}</p>}<div className="rp-note-actions"><button type="button" className="ui-btn" disabled={noteSaving} onClick={() => setOpenNote(null)}>Batal</button><button type="button" className="ui-btn ui-btn-primary" disabled={noteSaving} onClick={() => saveNote(i)}>{noteSaving ? 'Menyimpan…' : 'Simpan'}</button></div></div>}</div>; }) : <div className="rp-empty">Belum ada langkah dalam rekaman ini.</div>}</div>
+        {appium && <div className="rp-foot">{keys}</div>}
+      </section>;
+  const side = appium ? stepList : inspector;
   const dialog = <Dialog open={!!selected} onClose={() => setSelected(null)} label={selected?.metode ? 'Detail network' : 'Detail console'} title={selected ? (selected.metode ? `${selected.metode} ${selected.status || ''}` : (selected.level || 'Console')) : 'Aktivitas'}>{selected && <div className="dialog-body rp-detail"><div className="rp-detail-line"><strong>{selected.metode}</strong><span>{selected.url}</span><span className={`rp-status${(selected.status ?? 0) >= 400 ? ' bad' : ''}`}>{selected.status || '—'}</span></div>{(selected.metode ? [['Waktu', `${clock(selected)} WIB`], ['Request payload', selected.payload], ['Response body', selected.response]] : [['Waktu', `${clock(selected)} WIB`], ['Pesan', selected.message || selected.pesan || selected]]).map(([label, value]) => { const key = String(label); const text = displayJson(value); return <React.Fragment key={key}><div className="rp-detail-label-row"><span className="rp-detail-label">{key}</span>{key !== 'Waktu' && value != null && <button type="button" className="rp-detail-copy" onClick={async () => { try { await navigator.clipboard.writeText(text); setCopiedField(key); } catch { setCopiedField(null); } }}>{copiedField === key ? 'Tersalin' : 'Salin'}</button>}</div><pre>{text}</pre></React.Fragment>; })}</div>}</Dialog>;
   // The next recording opens in Panduan too (also when this one was opened by a #panduan link).
   const openInGuide = (runId: string) => { pref.set(VIEW_KEY, 'guide'); pl?.data.onOpen(runId); };
@@ -370,6 +381,7 @@ export default function Player({
           duration={duration}
           total={total}
           marks={marks}
+          noNetwork={appium}
           steps={steps}
           activeStep={activeStep}
           onStep={seekStep}
@@ -382,14 +394,10 @@ export default function Player({
           playlist={pl}
         /> : <div className="rp-video"><div className="rp-video-empty"><strong>Video tidak tersedia</strong><span>Video tidak tersedia untuk pengujian ini.</span></div></div>}
       {pl && mobile && <PlaylistPanel ctl={pl} className="pl-inline" />}
-      <section className="rp-steps" aria-label="Langkah">
-        <div className="rp-pane-head"><h2>Langkah</h2><span className="rp-count">{steps.length}</span></div>
-        {approximate && <p className="rp-approx">Waktu pada video bersifat perkiraan.</p>}
-        <div className={`rp-steps-list${onAnnotate ? ' can-note' : ''}`}>{steps.length ? steps.map((item, i) => { const note = noteMap[i]; const open = openNote === i; return <div className="rp-step-item" key={`${stamp(item)}-${i}`}><button type="button" className={`rp-step${i === activeStep ? ' active' : ''}${note && !open ? ' has-note' : ''}`} aria-current={i === activeStep ? 'step' : undefined} disabled={!videoSrc || item.inVideo === false} title={item.inVideo === false ? 'Terjadi di jendela browser lain yang tidak ada di video' : undefined} ref={el => { stepRefs.current[i] = el; }} onClick={() => seekStep(i)}><span className="rp-step-num">{i + 1}</span><span className="rp-step-main"><span className="rp-step-line"><span className="rp-step-name" title={item.langkah}>{item.langkah}</span><span className="rp-step-flag">{stepHasError[i] && <span className="rp-step-err" title="Ada error pada langkah ini"><span className="rp-err-dot" aria-hidden="true" />Error</span>}</span><span className="rp-step-time" title={`Pukul ${clock(item)} WIB`}>{formatTimeMs(offset(item))}</span></span>{note && !open && <span className="rp-step-note">{note}</span>}</span></button>{onAnnotate && <button type="button" className={`rp-note-toggle${note ? ' has-note' : ''}`} aria-label={note ? `Edit catatan langkah ${i + 1}` : `Tambah catatan langkah ${i + 1}`} aria-expanded={open} onClick={() => { setNoteError(''); setNoteDraft(note || ''); setOpenNote(open ? null : i); }}><Icon name="edit" size={15} /></button>}{open && onAnnotate && <div className="rp-note-edit"><textarea className="ui-input" rows={2} maxLength={2000} autoFocus value={noteDraft} placeholder="Catatan untuk langkah ini…" onChange={e => setNoteDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setOpenNote(null); else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); saveNote(i); } }} />{noteError && <p className="rp-note-error">{noteError}</p>}<div className="rp-note-actions"><button type="button" className="ui-btn" disabled={noteSaving} onClick={() => setOpenNote(null)}>Batal</button><button type="button" className="ui-btn ui-btn-primary" disabled={noteSaving} onClick={() => saveNote(i)}>{noteSaving ? 'Menyimpan…' : 'Simpan'}</button></div></div>}</div>; }) : <div className="rp-empty">Belum ada langkah dalam rekaman ini.</div>}</div>
-      </section>
+      {!appium && stepList}
         </div>
       </section>
-      {pl && !mobile ? <div className="rp-side"><PlaylistPanel ctl={pl} />{inspector}</div> : inspector}
+      {pl && !mobile ? <div className="rp-side"><PlaylistPanel ctl={pl} />{side}</div> : side}
     </div>
     {dialog}
   </>;

@@ -24,6 +24,8 @@ export interface RunSummary {
   startedAt?: string;
   duration?: number;
   video?: string | null;
+  /** Public pages only (their video URL has no extension); elsewhere see shared/recordingKind.ts. */
+  appium?: boolean;
   archivedAt?: string;
   deleted?: boolean;
   eventCount?: number;

@@ -350,8 +350,12 @@ dialog.ui-dialog.gd-export { width: min(640px, calc(100vw - 32px)); }
 .rp-step-num { font-weight: 700; font-size: 11px; color: var(--muted-foreground); }
 .rp-step-name { font-size: 13.5px; font-weight: 500; }
 .rp-step-err { font-weight: 600; }
+/* native-app recordings: Langkah is the narrow right column, so long step names wrap */
+.rp > .rp-steps .rp-step-name, .rp-side > .rp-steps .rp-step-name { white-space: normal; overflow-wrap: anywhere; }
+.rp > .rp-steps .rp-step-flag, .rp-side > .rp-steps .rp-step-flag { width: auto; }
+.rp > .rp-steps .rp-step-flag:empty, .rp-side > .rp-steps .rp-step-flag:empty { display: none; }
 /* inspector */
-.rp-inspector { margin: 24px 32px 24px 0; }
+.rp-inspector, .rp > .rp-steps { margin: 24px 32px 24px 0; }
 .rp-tabs { height: 42px; margin: 16px 16px 0; padding: 4px; border-radius: 12px; }
 .rp-tabs > button { height: 34px; border-radius: 9px; font-size: 13px; font-weight: 600; }
 .rp-tabs .ui-count { padding: 1px 6px; border-radius: 999px; background: var(--muted); font: 600 11px var(--mono); }
@@ -384,7 +388,7 @@ dialog.ui-dialog.gd-export { width: min(640px, calc(100vw - 32px)); }
 .gd-card { border-radius: 12px; background: var(--canvas); }
 .gd-section-head { margin-top: 32px; }
 @media (max-width: 1199px) {
-  .rp-inspector { margin: 0 32px 24px; }
+  .rp-inspector, .rp > .rp-steps { margin: 0 32px 24px; }
 }
 @media (max-width: 900px) {
   .rp-crumbs { padding: 16px 14px 0; }
@@ -392,7 +396,7 @@ dialog.ui-dialog.gd-export { width: min(640px, calc(100vw - 32px)); }
   .rp-crumbs + .page-head-compact { padding-top: 6px; }
   .rp-viewbar { margin: 0 14px; }
   .rp-stage { padding: 16px 14px; }
-  .rp-inspector { margin: 0 14px 14px; }
+  .rp-inspector, .rp > .rp-steps { margin: 0 14px 14px; }
   .gd-step { padding: 14px; }
 }
 .gd-step-head:last-child { margin-bottom: 0; }

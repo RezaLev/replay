@@ -2,11 +2,11 @@
 
 /* desktop/tablet: right column = playlist + inspector; the column scrolls when both don't fit */
 .rp-side { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; margin: 24px 32px 24px 0; overflow-y: auto; }
-.rp-side > .rp-inspector { margin: 0; flex: 1 0 420px; }
+.rp-side > .rp-inspector, .rp-side > .rp-steps { margin: 0; flex: 1 0 420px; }
 .rp-side > .pl { flex: none; }
 @media (max-width: 1199px) {
   .rp-side { margin: 0 32px 24px; overflow: visible; }
-  .rp-side > .rp-inspector { flex: none; }
+  .rp-side > .rp-inspector, .rp-side > .rp-steps { flex: none; }
 }
 @media (max-width: 900px) {
   .rp-side { margin: 0 14px 14px; }

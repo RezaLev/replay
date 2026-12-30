@@ -21,6 +21,7 @@ import Admin from './Admin.tsx';
 import FolderDialog from './FolderDialog.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
 import { copyRunCommand } from './RerunButton.tsx';
+import { isAppium } from '../shared/recordingKind.ts';
 import GettingStarted, { markStep, useGettingStarted } from './GettingStarted.tsx';
 import {
   ManageDialog,
@@ -192,6 +193,7 @@ function App() {
           guideNotes: cleanGuideNotes(data.guideNotes),
           meta: { projectId, runId },
           videoSrc: data.video,
+          appium: isAppium(data),
           videoStart: data.videoStart || null,
           approximate: !!data.approximate,
           guide,

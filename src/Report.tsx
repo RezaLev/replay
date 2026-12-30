@@ -5,6 +5,7 @@ import { formatDateTimeWib, formatDayWib } from './datetime.ts';
 import { useDebounced } from './useDebounced.ts';
 import { markTall } from './utils.tsx';
 import RerunButton from './RerunButton.tsx';
+import { isAppium } from '../shared/recordingKind.ts';
 import { markStep } from './GettingStarted.tsx';
 
 // Loaded on demand: it carries a TypeScript parser that only importing needs.
@@ -89,6 +90,7 @@ export default function Report({ project, onOpen, onLog, reportUrl, canImport = 
   const failed = m.failed + m.flaky;
   const q = debouncedQuery.trim().toLowerCase();
   const rows = data.scenarios.filter(s => (!filter || toStatus(s.hasil) === filter) && (!q || `${s.id} ${s.name} ${s.file}`.toLowerCase().includes(q)));
+  const appium = new Set(project.runs.filter(isAppium).map(r => r.id));
   const pick = (f: Status) => setFilter(cur => (cur === f ? null : f));
   return (
     <section className="report" aria-label="Skema pengujian">
@@ -106,7 +108,7 @@ export default function Report({ project, onOpen, onLog, reportUrl, canImport = 
         </label>
         <div className="report-actions">
           {importButton}
-          <RerunButton titles={rows.filter(s => !s.notRun && toStatus(s.hasil) === 'failed').map(s => s.title)} onNotify={onNotify} />
+          <RerunButton titles={rows.filter(s => !s.notRun && toStatus(s.hasil) === 'failed' && !(s.runId && appium.has(s.runId))).map(s => s.title)} onNotify={onNotify} />
         </div>
       </div>
       <table className="ui-table lib-table report-table">

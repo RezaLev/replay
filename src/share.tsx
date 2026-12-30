@@ -19,6 +19,7 @@ interface SharedRecording {
   annotations?: Record<string, string>;
   guideNotes?: Record<string, string>;
   hasVideo?: boolean;
+  appium?: boolean;
   videoStart?: string | null;
   approximate?: boolean;
   guide?: unknown;
@@ -49,6 +50,7 @@ function ShareApp() {
     events={data.events || []}
     annotations={data.annotations || {}}
     videoSrc={data.hasVideo ? `/video/${token}` : null}
+    appium={data.appium}
     videoStart={data.videoStart || null}
     approximate={!!data.approximate}
     guide={cleanGuide(data.guide)}
