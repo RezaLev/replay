@@ -16,7 +16,9 @@ export type AppRoute =
   | { view: 'changelog' }
   /** list: which list the Player shows (opened from the folder's Batch / Skema tab); none otherwise. */
   | { view: 'player'; projectId: string; runId: string; list?: ListKind }
-  | { view: 'demo' };
+  | { view: 'demo' }
+  /** Unknown address: shown as a 404 page, the URL is kept. */
+  | { view: 'notfound' };
 
 export function parseRoute(pathname: string, search = ''): AppRoute {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, '') : pathname;
@@ -34,7 +36,8 @@ export function parseRoute(pathname: string, search = ''): AppRoute {
     const list = parseListKind(search);
     return list ? { view: 'player', projectId: rec[1], runId: rec[2], list } : { view: 'player', projectId: rec[1], runId: rec[2] };
   }
-  return { view: 'library', tab: 'recordings', folderId: null };
+  if (path === '/' || path === '/index.html') return { view: 'library', tab: 'recordings', folderId: null };
+  return { view: 'notfound' };
 }
 
 export function routePath(route: AppRoute): string {
@@ -43,6 +46,7 @@ export function routePath(route: AppRoute): string {
   if (route.view === 'guide') return '/panduan';
   if (route.view === 'changelog') return '/changelog';
   if (route.view === 'demo') return '/demo';
+  if (route.view === 'notfound') return location.pathname;
   if (route.view === 'player') return `/recordings/${route.projectId}/${route.runId}${route.list ? `?${LIST_PARAM}=${route.list}` : ''}`;
   if (route.folderId) return `/folders/${route.folderId}`;
   if (route.tab === 'archive') return '/archive';

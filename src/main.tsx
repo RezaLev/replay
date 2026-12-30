@@ -11,6 +11,7 @@ import HistoryModal from './HistoryModal.tsx';
 import Settings from './Settings.tsx';
 import Guide from './Guide.tsx';
 import Changelog from './Changelog.tsx';
+import NotFound from './NotFound.tsx';
 import Sidebar from './Sidebar.tsx';
 import { pref } from './pref.ts';
 import { PageTitle } from './TopBar.tsx';
@@ -263,6 +264,7 @@ function App() {
     else if (route.view === 'guide') document.title = `${appName} — Panduan`;
     else if (route.view === 'changelog') document.title = `${appName} — Changelog`;
     else if (route.view === 'demo') document.title = `${appName} — Contoh rekaman`;
+    else if (route.view === 'notfound') document.title = `${appName} — Halaman tidak ditemukan`;
     else if (route.view === 'player') document.title = recording ? `${appName} — ${recording.title}` : `${appName} — Rekaman`;
     else if (route.folderId) {
       const p = projects.find(x => x.id === route.folderId);
@@ -434,6 +436,8 @@ function App() {
   };
   const canManagePlayer = Boolean(playerProject && playerRun && playerRun.access !== 'shared' && playerRun.access !== 'admin');
   const goHome = () => navigate({ view: 'library', tab: 'recordings', folderId: null });
+  // A folder address whose folder this user cannot see (wrong id, deleted, not shared): 404 once the library has loaded.
+  const missingFolder = route.view === 'library' && Boolean(route.folderId) && libraryReady && !libraryLoading && !libraryError && !projects.some(p => p.id === route.folderId);
   // Attempt count from the library data the user can already see (same title, same folder); the modal loads the details.
   const historyCount = playerProject && playerRun && !playerRun.deleted
     ? playerProject.runs.filter(r => r.title === playerRun.title).length
@@ -476,7 +480,9 @@ function App() {
       <Sidebar {...sidebarProps} />
       {libraryReady && <GettingStarted {...gs} actions={gsActions} />}
       <div className="app-main">
-        {route.view === 'library' && (
+        {route.view === 'notfound' && <NotFound onHome={goHome} onGuide={() => navigate({ view: 'guide' })} />}
+        {missingFolder && <NotFound kind="folder" onHome={goHome} onGuide={() => navigate({ view: 'guide' })} />}
+        {route.view === 'library' && !missingFolder && (
           <Library
             projects={projects}
             loading={libraryLoading}
@@ -504,7 +510,7 @@ function App() {
             {recordingLoading ? (
               <main className="library-main"><div className="library-state"><span className="spinner" /> Memuat rekaman…</div></main>
             ) : recordingError || !recording ? (
-              <main className="library-main"><div className="library-state"><strong>Rekaman tidak ditemukan</strong><p>{recordingError || 'Rekaman tidak tersedia.'}</p><button className="button secondary" onClick={goHome}>Kembali ke semua rekaman</button></div></main>
+              <NotFound kind="recording" onHome={goHome} onGuide={() => navigate({ view: 'guide' })} />
             ) : (
               <>
                 <nav className="rp-crumbs" aria-label="Lokasi">

@@ -476,3 +476,10 @@ dialog.ui-dialog.import-dialog { width: min(640px, calc(100vw - 32px)); max-heig
   .import-foot { flex-wrap: wrap; }
   .import-privacy { flex-basis: 100%; }
 }
+
+/* 404 page (unknown address, missing folder or recording) */
+.not-found { display: grid; place-items: center; min-height: 70vh; }
+.not-found-box { max-width: 460px; gap: 10px; }
+.not-found-box::before { display: none; }
+.not-found-code { font-size: 56px; font-weight: 700; line-height: 1; letter-spacing: -.03em; color: var(--primary); opacity: .9; }
+.not-found-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 8px; }
