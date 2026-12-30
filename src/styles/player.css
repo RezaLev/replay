@@ -239,7 +239,7 @@ dialog.gd-lightbox::backdrop { background: rgb(24 16 48 / .6); }
   .gd-step-head { flex-wrap: wrap; }
   .gd-text { flex: 1 1 calc(100% - 40px); }
   .gd-seek { opacity: 1; }
-  .gd-step-actions { margin-left: 40px; order: 3; }
+  .gd-step-actions { flex: 0 1 auto; flex-wrap: wrap; margin-left: 40px; order: 3; }
   .gd-note, .gd-note-edit { margin-left: 0; }
   .gd-note-hint { display: none; }
   .gd-lb-head { flex-wrap: wrap; }
