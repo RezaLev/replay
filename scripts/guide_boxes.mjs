@@ -59,13 +59,35 @@ function nodesOf(snap) {
 /** Snapshot src of an iframe ("/snapshot/frame@id") -> the frame id its content was recorded under, else null. */
 const frameIdOf = (src) => /^\/snapshot\/([^/?#]+)$/.exec(String(src))?.[1] ?? null;
 
-/** Render snapshots[index] to an HTML string (scripts dropped, URLs untouched; iframes are left empty unless
- *  frameUrl(frameId) gives the URL their recorded content is served at). */
-export function renderSnapshotHtml(snapshots, index, frameUrl = () => null) {
+/**
+ * Web addresses for pages that are not on the web: an Electron app loads its window from file:// or its own scheme
+ * (app://...), which a rendered http page may not load anything from. Each such origin gets a stand-in host.
+ */
+export function localOrigins() {
+  const hosts = new Map(); // "file://" / "app://bundle" -> stand-in origin
+  const split = (u) => /^(?!https?:|wss?:)([a-z][a-z0-9+.-]*:\/\/[^/?#]*)([^]*)$/i.exec(String(u));
+  const toWeb = (u) => {
+    const m = split(u);
+    if (!m) return u;
+    if (!hosts.has(m[1])) hosts.set(m[1], `http://local-${hosts.size + 1}.replay.invalid`);
+    return hosts.get(m[1]) + (m[2] || '/');
+  };
+  return {
+    toWeb,
+    fromWeb: (u) => { for (const [own, web] of hosts) if (u.startsWith(`${web}/`)) return own + u.slice(web.length); return u; },
+    cssToWeb: (css) => css.replace(/(url\(\s*["']?|@import\s+["'])([a-z][a-z0-9+.-]*:\/\/[^"')\s]+)/gi, (_, before, u) => before + toWeb(u)),
+  };
+}
+const URL_ATTRS = new Set(['src', 'href', 'poster', 'xlink:href', CUR_SRC]);
+const SAME_URLS = { toWeb: (u) => u, cssToWeb: (css) => css };
+
+/** Render snapshots[index] to an HTML string (scripts dropped, web URLs untouched, others through `urls`, see
+ *  localOrigins; iframes are left empty unless frameUrl(frameId) gives the URL their recorded content is served at). */
+export function renderSnapshotHtml(snapshots, index, frameUrl = () => null, urls = SAME_URLS) {
   const out = [];
   const visit = (node, r, parentTag, parentAttrs) => {
     if (typeof node === 'string') {
-      out.push(parentTag === 'STYLE' || parentTag === 'style' ? node.replace(/<\/style/gi, '<\\/style') : escText(node));
+      out.push(parentTag === 'STYLE' || parentTag === 'style' ? urls.cssToWeb(node).replace(/<\/style/gi, '<\\/style') : escText(node));
       return;
     }
     if (isRef(node)) {
@@ -102,7 +124,8 @@ export function renderSnapshotHtml(snapshots, index, frameUrl = () => null) {
       if (isImg && k === CUR_SRC && hasCurSrc) attr = 'src';
       if ((lk === 'src' || lk === 'srcset') && (hasCurSrc || inPicture)) attr = '_' + attr;
       if (badMeta && (lk === 'http-equiv' || lk === 'content')) attr = '_' + k;
-      out.push(' ', attr, '="', escAttr(v), '"');
+      const value = URL_ATTRS.has(lk) ? urls.toWeb(v) : lk === 'style' || lk === '__playwright_style_sheet_' ? urls.cssToWeb(String(v)) : v;
+      out.push(' ', attr, '="', escAttr(value), '"');
     }
     out.push('>');
     for (const c of children) visit(c, r, upper, entries);
@@ -336,19 +359,21 @@ async function measure(browser, job, target, resources, encoder) {
   const snap = snaps?.[target.index];
   if (!snap) return null;
   // iframes are served at the URL they had, so relative resources resolve; same URL twice -> in document order
+  const urls = localOrigins();
   const subs = new Map(), waiting = new Map(), frameOf = new Map();
   for (const [id, index] of Object.entries(target.frames || {})) if (job.frames[id]?.[index]) subs.set(id, { snaps: job.frames[id], index });
   const frameUrl = (id) => {
     const sub = id && subs.get(id);
     if (!sub) return null;
     let u = `http://replay.invalid/frame/${encodeURIComponent(id)}`;
-    if (/^https?:/.test(sub.snaps[sub.index].frameUrl || '')) u = stripHash(sub.snaps[sub.index].frameUrl);
+    const own = urls.toWeb(sub.snaps[sub.index].frameUrl || '');
+    if (/^https?:/.test(own)) u = stripHash(own);
     waiting.set(u, [...(waiting.get(u) || []), id]);
     return u;
   };
-  const html = renderSnapshotHtml(snaps, target.index, frameUrl);
+  const html = renderSnapshotHtml(snaps, target.index, frameUrl, urls);
   let pageUrl = 'http://replay.invalid/';
-  try { const u = new URL(snap.frameUrl); if (u.protocol === 'http:' || u.protocol === 'https:') { u.hash = ''; pageUrl = u.toString(); } } catch {}
+  try { const u = new URL(urls.toWeb(snap.frameUrl)); if (u.protocol === 'http:' || u.protocol === 'https:') { u.hash = ''; pageUrl = u.toString(); } } catch {}
   const context = await browser.newContext(renderContextOptions(snap, target, !!encoder));
   try {
     const page = await context.newPage();
@@ -364,15 +389,16 @@ async function measure(browser, job, target, resources, encoder) {
         const id = waiting.get(url)?.shift(), sub = id && subs.get(id);
         if (!sub) return route.abort();
         frameOf.set(id, req.frame());
-        return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: renderSnapshotHtml(sub.snaps, sub.index, frameUrl) });
+        return route.fulfill({ status: 200, contentType: 'text/html; charset=utf-8', body: renderSnapshotHtml(sub.snaps, sub.index, frameUrl, urls) });
       }
       if (req.resourceType() === 'script') return route.abort();
       if (url.startsWith('data:') || url.startsWith('blob:')) return route.continue();
       const own = subs.get([...frameOf].find(([, f]) => f === req.frame())?.[0]) || { snaps, index: target.index };
-      const res = findResource(resources, own.snaps, own.index, url, req.method());
+      const res = findResource(resources, own.snaps, own.index, urls.fromWeb(url), req.method());
       if (res?.sha1) {
         try {
-          const body = fs.readFileSync(path.join(job.resourcesDir, res.sha1));
+          let body = fs.readFileSync(path.join(job.resourcesDir, res.sha1));
+          if (urls.fromWeb(url) !== url && /css/.test(res.mime || '')) body = Buffer.from(urls.cssToWeb(body.toString('utf8')));
           const headers = { 'content-type': res.mime || 'application/octet-stream', 'access-control-allow-origin': '*', 'accept-ranges': 'bytes' };
           const range = /^video|^audio/.test(res.mime || '') && /^bytes=(\d+)-(\d*)$/.exec(req.headers()['range'] || '');
           if (range) {

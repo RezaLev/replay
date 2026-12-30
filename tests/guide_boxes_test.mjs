@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { findResource, renderSnapshotHtml, renderContextOptions, PRINT_W, PRINT_H } from '../scripts/guide_boxes.mjs';
+import { findResource, localOrigins, renderSnapshotHtml, renderContextOptions, PRINT_W, PRINT_H } from '../scripts/guide_boxes.mjs';
 
 // snapshot 0 is full; snapshot 1 re-uses its <ul> (node 7) and its <head> (node 2) via back-references.
 const s0 = { snapshotName: 'before@c1', html: ['HTML', {}, ['HEAD', {}, ['STYLE', {}, 'p>a{}']], ['BODY', {}, ['UL', { class: 'l' }, ['LI', {}, 'a<b'], ['LI', {}, 'two']], ['SCRIPT', {}, 'evil()']]] };
@@ -37,10 +37,11 @@ import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 
-function runJob(frames, targets) {
+function runJob(frames, targets, resources = [], files = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'gb-test-'));
   fs.mkdirSync(path.join(dir, 'res'));
-  const job = { resourcesDir: path.join(dir, 'res'), imagesDir: path.join(dir, 'img'), resources: [], frames, targets };
+  const job = { resourcesDir: path.join(dir, 'res'), imagesDir: path.join(dir, 'img'), resources, frames, targets };
+  for (const [name, body] of Object.entries(files)) fs.writeFileSync(path.join(dir, 'res', name), body);
   fs.writeFileSync(path.join(dir, 'job.json'), JSON.stringify(job));
   const script = fileURLToPath(new URL('../scripts/guide_boxes.mjs', import.meta.url));
   const out = execFileSync(process.execPath, [script, path.join(dir, 'job.json'), '--deadline-ms', '60000'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -146,4 +147,23 @@ test('an image still loading at the snapshot (empty current src) keeps its own s
   assert.match(img(''), / src="logo\.svg"/);
   assert.doesNotMatch(img(''), / src=""/);
   assert.match(img('http://x/big.svg'), / src="http:\/\/x\/big\.svg"/);
+});
+
+test('desktop pages: file:// and own schemes get a stand-in web address and back; web addresses stay', () => {
+  const u = localOrigins();
+  const page = u.toWeb('file:///Users/sari/kas/index.html'), css = u.toWeb('app://kas/a.css');
+  assert.equal(page, 'http://local-1.replay.invalid/Users/sari/kas/index.html');
+  assert.equal(css, 'http://local-2.replay.invalid/a.css');
+  assert.equal(new URL('../b.png', page).href, u.toWeb('file:///Users/sari/b.png'));
+  assert.deepEqual([u.fromWeb(page), u.fromWeb(css)], ['file:///Users/sari/kas/index.html', 'app://kas/a.css']);
+  for (const same of ['http://x/y', 'https://x/y', 'data:image/png;base64,AA', 'a.css', '#x']) assert.equal(u.toWeb(same), same);
+  assert.equal(u.cssToWeb('a{background:url("app://kas/i.png")}b{background:url(https://x/i.png)}'), 'a{background:url("http://local-2.replay.invalid/i.png")}b{background:url(https://x/i.png)}');
+});
+
+test('desktop pages: the picture of a file:// page has its own stylesheet', { timeout: 90000 }, () => {
+  const html = ['HTML', {}, ['HEAD', {}, ['LINK', { rel: 'stylesheet', href: 'gaya.css' }]], ['BODY', {}, ['BUTTON', { id: 'b', __playwright_target__: '' }, 'OK']]];
+  const frame = { ...snap(html), frameUrl: 'file:///kas/index.html' };
+  const css = { url: 'file:///kas/gaya.css', method: 'GET', status: 200, mime: 'text/css', sha1: 'gaya.css', time: 0, frameId: 'f' };
+  const res = runJob({ f: [frame] }, [{ id: 'c1', callId: 'c1', frameId: 'f', index: 0 }], [css], { 'gaya.css': '#b{position:absolute;left:33px;top:44px;width:123px;height:45px}' });
+  assert.deepEqual(res.boxes.c1, { x: 33, y: 44, w: 123, h: 45 });
 });

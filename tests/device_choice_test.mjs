@@ -88,3 +88,15 @@ test('runner: no tests until a device is chosen; remembered only on request', { 
     assert.equal(existsSync(mark), false);
   } finally { rmSync(home, { recursive: true, force: true }); }
 });
+
+test('--mac asks for consent before it records the screen, and never goes near a phone', () => {
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, [RUNNER, '--mac', ...args], { encoding: 'utf8', env: { PATH: '' } });
+    assert.equal(r.status, 2);
+    return r.stderr;
+  };
+  if (process.platform !== 'darwin') return assert.match(run('--', 'true'), /hanya bisa dijalankan di macOS/);
+  assert.match(run('--', 'true'), /tanyakan dulu ke pengguna[^]*belum diuji di aplikasi sungguhan[^]*--allow-screen/);
+  assert.match(run('--udid', 'x', '--allow-screen', '--', 'true'), /tidak bisa dipakai bersama/);
+  assert.match(run('--allow-screen', '--', 'true'), /Xcode tidak ditemukan/); // no xcode-select on this PATH
+});

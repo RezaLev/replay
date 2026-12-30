@@ -13,7 +13,8 @@ OUTLINE = 600             # ms the outline of the next target shows in the video
 OUTLINE_COLOR = '0x6d3be8'
 COVER = '0x9ca3af'        # solid cover over secret fields
 ROLE = [(re.compile(p), r) for p, r in (
-    (r'EditText|TextField|TextView$|SearchField', 'kolom'), (r'CheckBox', 'kotak centang'), (r'Switch|Toggle', 'sakelar'),
+    (r'PopUpButton', 'pilihan'), (r'MenuItem|MenuBarItem', 'menu'), (r'Link$', 'tautan'),
+    (r'EditText|TextField|TextView$|SearchField|ComboBox', 'kolom'), (r'CheckBox', 'kotak centang'), (r'Switch|Toggle', 'sakelar'),
     (r'RadioButton', 'pilihan'), (r'Spinner|Picker', 'pilihan'), (r'Button$', 'tombol'), (r'Image', 'gambar'))]
 KEYS = {'3': 'Home', '4': 'Kembali', '66': 'Enter', '67': 'Hapus', '61': 'Tab', '82': 'Menu', '187': 'Aplikasi terakhir'}
 _GLYPHS = re.compile('[\ue000-\uf8ff\U000f0000-\U0010fffd]')  # icon fonts put these in names: "\uf1b1, Proyek"
@@ -52,7 +53,7 @@ def element_name(a):
     return role, name or clean_text(str(el.get('id') or '').rsplit('/', 1)[-1])
 
 
-def action_text(a):
+def action_text(a, mac=False):
     """Indonesian sentence for an action; names are wrapped in ** like the web steps."""
     role, name = element_name(a)
     el = ' '.join(x for x in (role, f'**{name}**' if name else '') if x) or 'elemen'
@@ -67,11 +68,13 @@ def action_text(a):
             dx, dy = a['to']['x'] - a['from']['x'], a['to']['y'] - a['from']['y']
             d = ('right' if dx > 0 else 'left') if abs(dx) > abs(dy) else ('down' if dy > 0 else 'up')
         return f"Geser layar ke {dict(up='atas', down='bawah', left='kiri', right='kanan').get(d, 'atas')}"
+    if kind == 'scroll': return 'Gulir layar'
     if kind == 'back': return 'Tekan tombol **Kembali** di HP'
     if kind == 'key': return f"Tekan tombol **{KEYS.get(value, value)}**"
     if kind == 'open': return f'Buka aplikasi {value}'.strip()
     if kind == 'link': return f'Buka tautan {scrub(value)}'
-    verb = {'dblclick': 'Ketuk dua kali', 'longpress': 'Tekan lama', 'clear': 'Kosongkan'}.get(kind, 'Ketuk')
+    tap = 'Klik' if mac else 'Ketuk'
+    verb = {'dblclick': f'{tap} dua kali', 'longpress': 'Tekan lama', 'clear': 'Kosongkan', 'rightclick': 'Klik kanan', 'hover': 'Arahkan kursor ke', 'drag': 'Geser'}.get(kind, tap)
     return f"{verb} {'layar' if el == 'elemen' and not a.get('box') else el}"
 
 
@@ -110,6 +113,15 @@ def reason(raw, actions):
     return plain_error(msg)
 
 
+def mac_start(video, raw):
+    """Wall-clock ms of the first frame of a macOS recording: when it was stopped minus its length, but not outside the
+    time between asking to record and the answer (ffmpeg writes no clock into the file)."""
+    probe = _run('ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', video)
+    try: at = raw['recStop'] - float(probe.stdout.strip()) * 1000
+    except (KeyError, ValueError): at = raw['recStart']
+    return min(max(at, raw['recAsked']), raw['recStart'])
+
+
 def _run(*args):
     try: return subprocess.run([str(a) for a in args], capture_output=True, text=True, encoding='utf-8', errors='replace')
     except OSError as err: return subprocess.CompletedProcess(args, 1, '', f'{args[0]}: {err}')  # not installed
@@ -142,11 +154,15 @@ def render_video(src, out, raw, actions, start):
     if not enc: return False
     end = max(0.0, (raw['endedAt'] - start) / 1000)
     vf = ['fps=25', f'tpad=stop_mode=clone:stop_duration={max(0.0, end - length):.3f}']
-    vp = next((a['viewport'] for a in raw['actions'] if a.get('viewport')), None)
+    mac = raw.get('platform') == 'mac'
+    # macOS: nothing after the last look at the window; when the first frame was made is known only roughly, so covers are wider
+    early, late = (raw['recStart'], raw['recAsked']) if mac else (start, start)
+    if mac: vf.append(f'trim=end={max(.1, end):.3f}')
+    vp = raw.get('viewport') or next((a['viewport'] for a in raw['actions'] if a.get('viewport')), None)
     k = vw / vp['w'] if vp else 1
     fits = lambda v: bool(v) and abs(v['w'] / v['h'] - vw / vh) < .02  # not while the phone is turned
     for m in raw.get('masks') or []:
-        vf.append(_box(m['box'], k, COVER, 'fill', 4, ((m['from'] - start) / 1000 - .1, (m['to'] - start) / 1000 + .1)))
+        vf.append(_box(m['box'], k, COVER, 'fill', 4, ((m['from'] - early) / 1000 - .1, (m['to'] - late) / 1000 + .1)))
     for a in actions:
         if a.get('outline') and fits(a.get('viewport')):
             t = (a['t'] - start) / 1000
@@ -177,10 +193,11 @@ def build(folder, raw, video_out):
     src = folder / 'video.mp4'
     start = exact = None
     if src.is_file() and raw.get('recStart'):
-        exact = first_frame_ms(src, raw.get('clockOffset')); start = exact if exact is not None else raw['recStart']
+        exact = first_frame_ms(src, raw.get('clockOffset'))
+        start = exact if exact is not None else mac_start(src, raw) if raw.get('platform') == 'mac' else raw['recStart']
     prev = 0
     for a in actions:  # the target was measured at `seen`; before that (or before the previous action) it may have been elsewhere
-        if a.get('box') and a.get('seen'):
+        if a.get('box') and a.get('seen') and a.get('inVideo') is not False:
             a['outline'] = max(0, int(min(OUTLINE, a['t'] - max(a['seen'], prev))))
         prev = a['t']
     has_video = start is not None and render_video(src, video_out, raw, actions, start)
@@ -188,7 +205,7 @@ def build(folder, raw, video_out):
         jobs = {a['image']: pool.submit(render_image, folder / a['image'], a['viewport'], a.get('masks')) for a in actions if a.get('image')}
         pictures = {k: j.result() for k, j in jobs.items()}
     images, guide = {}, []
-    texts = [action_text(a) for a in actions]
+    texts = [action_text(a, raw.get('platform') == 'mac') for a in actions]
     for a, text in zip(actions, texts):
         n = len(guide) + 1; data = pictures.get(a.get('image')); name = f'{n:03d}.jpg' if data else None
         if data: images[name] = data
@@ -196,7 +213,7 @@ def build(folder, raw, video_out):
         group = steps[a['step'] - 1]['title'] if a.get('step') else None
         guide.append({'n': n, 'text': text.replace('**', ''), 'action': a['kind'] if a['kind'] in ('click', 'dblclick', 'fill', 'longpress', 'swipe') else 'press',
                       'waktu': iso(a['t']), 'url': None, 'pageTitle': None, 'image': name, 'viewport': a.get('viewport'), 'box': box, 'point': at or None,
-                      **({'group': group} if group else {}), **({'failed': True} if a.get('failed') else {}),
+                      **({'group': group} if group else {}), **({'failed': True} if a.get('failed') else {}), **({'inVideo': False} if a.get('inVideo') is False else {}),
                       **({'outline': a['outline'], 'boxUntil': iso(a['t'])} if a.get('outline') and has_video else {})})
     listed = [{'langkah': s['title'], 'waktu': iso(s['t'])} for s in steps] or [{'langkah': g['text'], 'waktu': g['waktu']} for g in guide]
     logs = [{'type': 'console', 'level': x['level'], 'message': x['message'], 'waktu': iso(x['t'])} for x in raw.get('logs') or []]

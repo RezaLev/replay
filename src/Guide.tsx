@@ -9,6 +9,7 @@ const SECTIONS = [
   { id: 'guide-agent', label: 'Dengan AI agent' },
   { id: 'guide-manual', label: 'Playwright manual' },
   { id: 'guide-mobile', label: 'Aplikasi mobile' },
+  { id: 'guide-desktop', label: 'Aplikasi desktop' },
   { id: 'guide-import', label: 'Import skenario' },
   { id: 'guide-ci', label: 'Otomatis dari CI/CD' },
   { id: 'guide-results', label: 'Membaca hasil' },
@@ -324,13 +325,15 @@ export default function Guide({ onNotify }: GuideProps) {
         <DocTable label="Jenis pengujian" head={['Pilihan', 'Yang dipasang']} rows={[
           [<strong key="w">Web</strong>, <>Skill <code>replay</code> dan Playwright.</>],
           [<strong key="m">Mobile (Android)</strong>, <>Skill <code>replay</code> + <code>replay-mobile</code>, Appium, ffmpeg, dan Android SDK. Emulator hanya bila Anda memilihnya.</>],
-          [<strong key="d">Desktop</strong>, <>Belum tersedia.</>],
+          [<strong key="e">Desktop: Electron</strong>, <>Skill <code>replay</code> + <code>replay-desktop</code> dan Playwright.</>],
+          [<strong key="n">Desktop: macOS asli</strong>, <>Skill <code>replay</code> + <code>replay-desktop</code>, Appium, ffmpeg, dan Xcode. Belum diuji di aplikasi sungguhan.</>],
         ]} />
         <h3>Yang dipasang agent</h3>
         <ul className="doc-list">
           <li><strong>MCP server</strong> <code>replay</code> di <code>{origin}/mcp</code> dengan header <code>Authorization: Bearer rk_…</code>.</li>
-          <li><strong>Skill</strong> <code>skills/replay/</code>: <code>SKILL.md</code>, file <code>VERSION</code>, dan script <code>run_playwright_replay.mjs</code>, <code>collect.py</code>, <code>import_scenarios.py</code>, <code>trace_capture.py</code>, <code>guide_boxes.mjs</code>, <code>localize.py</code>, <code>record_hook.cjs</code>, <code>mask_secrets.js</code>, <code>python.mjs</code>, <code>spawn_command.mjs</code>.</li>
+          <li><strong>Skill</strong> <code>skills/replay/</code>: <code>SKILL.md</code>, file <code>VERSION</code>, dan script <code>run_playwright_replay.mjs</code>, <code>collect.py</code>, <code>import_scenarios.py</code>, <code>trace_capture.py</code>, <code>guide_boxes.mjs</code>, <code>localize.py</code>, <code>record_hook.cjs</code>, <code>record_electron.cjs</code>, <code>mask_secrets.js</code>, <code>python.mjs</code>, <code>spawn_command.mjs</code>.</li>
           <li><strong>Skill</strong> <code>skills/replay-mobile/</code>: hanya bila Anda memilih Mobile.</li>
+          <li><strong>Skill</strong> <code>skills/replay-desktop/</code>: hanya bila Anda memilih Desktop.</li>
           <li><strong>Config Playwright</strong> (Web): video &amp; trace menyala saat <code>REPLAY_RECORD</code> aktif, plus <code>actionTimeout</code> (lihat bagian 4).</li>
           <li><strong>Opsional</strong>: snippet rule untuk <code>AGENTS.md</code>/<code>CLAUDE.md</code> (agent otomatis memakai <code>get_failure_summary</code> saat tes gagal) dan workflow GitHub Actions.</li>
         </ul>
@@ -346,6 +349,7 @@ export default function Guide({ onNotify }: GuideProps) {
 rm -rf /tmp/replay-agent-kit && unzip -oq /tmp/replay-agent-kit.zip -d /tmp/replay-agent-kit
 cp -R /tmp/replay-agent-kit/skills/replay/. "<skill-dir>/"
 [ -d "<skill-dir>-mobile" ] && cp -R /tmp/replay-agent-kit/skills/replay-mobile/. "<skill-dir>-mobile/"
+[ -d "<skill-dir>-desktop" ] && cp -R /tmp/replay-agent-kit/skills/replay-desktop/. "<skill-dir>-desktop/"
 rm -rf /tmp/replay-agent-kit /tmp/replay-agent-kit.zip`)}
         <p>Di Windows (PowerShell):</p>
         {code('powershell', `curl.exe -fsSL "$env:REPLAY_URL/replay-agent-kit.zip" -o "$env:TEMP\\replay-agent-kit.zip"
@@ -353,6 +357,7 @@ Remove-Item "$env:TEMP\\replay-agent-kit" -Recurse -Force -ErrorAction SilentlyC
 Expand-Archive "$env:TEMP\\replay-agent-kit.zip" "$env:TEMP\\replay-agent-kit"
 Copy-Item "$env:TEMP\\replay-agent-kit\\skills\\replay\\*" "<skill-dir>" -Recurse -Force
 if (Test-Path "<skill-dir>-mobile") { Copy-Item "$env:TEMP\\replay-agent-kit\\skills\\replay-mobile\\*" "<skill-dir>-mobile" -Recurse -Force }
+if (Test-Path "<skill-dir>-desktop") { Copy-Item "$env:TEMP\\replay-agent-kit\\skills\\replay-desktop\\*" "<skill-dir>-desktop" -Recurse -Force }
 Remove-Item "$env:TEMP\\replay-agent-kit", "$env:TEMP\\replay-agent-kit.zip" -Recurse -Force`)}
         <Callout tone="primary" icon="lightbulb">Salin seluruh isi <code>skills/replay/</code> (termasuk <code>VERSION</code>), bukan satu script saja — script-script itu saling bergantung. Jangan menghapus folder skill lebih dulu: <code>recordings/</code> di dalamnya berisi rekaman yang disimpan lokal. Di CI yang mengunduh kit setiap job, kit selalu terbaru.</Callout>
       </section>
@@ -464,8 +469,45 @@ await driver.execute('replay: end', { status: 'passed' }); // atau { status: 'fa
       </section>
 
       {/* 6 ------------------------------------------------------------------------------------------------ */}
+      <section id="guide-desktop">
+        <SectionTitle n={6}>Aplikasi desktop</SectionTitle>
+        <p>Cara merekam tergantung pada jenis aplikasinya. Aplikasi Windows asli (WPF, WinForms) belum bisa direkam.</p>
+        <DocTable label="Jenis aplikasi desktop" head={['Jenis', 'Alat', 'Status']} rows={[
+          [<strong key="e">Electron</strong>, <>Playwright</>, <>Sudah diuji di macOS. Windows dan Linux belum diuji.</>],
+          [<strong key="n">macOS asli</strong>, <>Appium + driver Mac2</>, <>Belum diuji di aplikasi sungguhan.</>],
+        ]} />
+        <h3>Electron</h3>
+        <p>Tes yang memakai <code>_electron.launch()</code> tidak perlu diubah. Siapkan Playwright 1.64 ke atas dan Chromium-nya, lalu jalankan dengan wrapper yang sama seperti tes web:</p>
+        {code('bash', `npm i -D @playwright/test
+npx playwright install chromium
+
+node <skill-dir>/scripts/run_playwright_replay.mjs \\
+  --title "Uji aplikasi kasir" \\
+  --project-root "$PWD" \\
+  -- tests/kasir.spec.js`)}
+        <ul className="doc-list">
+          <li>Yang direkam hanya isi jendela aplikasi, bukan layar komputer. Menu aplikasi dan dialog milik sistem operasi tidak ikut.</li>
+          <li>Kolom rahasia diblur sebelum rekaman mulai, sama seperti tes web.</li>
+          <li>Bila aplikasi membuka beberapa jendela, video menampilkan jendela yang paling banyak dipakai tes. Langkah di jendela lain tetap ada di Panduan.</li>
+          <li>Hapus <code>recordVideo</code> dari <code>electron.launch()</code> bila ada, karena video itu tidak menutup kolom rahasia sejak awal.</li>
+        </ul>
+        <h3>macOS asli</h3>
+        <Callout tone="warn" icon="alert">Bagian ini belum diuji di aplikasi sungguhan. Periksa videonya sebelum dibagikan.</Callout>
+        <p>Yang dibutuhkan: Xcode lengkap, ffmpeg, Appium 4, dan driver Mac2 di folder tes, serta izin <strong>Aksesibilitas</strong> dan <strong>Rekaman Layar</strong> di Pengaturan Sistem.</p>
+        {code('bash', `npm i -D appium@4 appium-mac2-driver webdriverio
+
+node <skill-dir>/scripts/run_appium_replay.mjs \\
+  --mac --allow-screen \\
+  --title "Uji aplikasi kas" \\
+  --project-root "$PWD" \\
+  -- npm test`)}
+        <p><code>--allow-screen</code> berarti Anda setuju layar Mac direkam selama tes. Replay hanya menyimpan bagian jendela aplikasi di layar utama, dan menutup video saat jendela itu dipindah atau aplikasi lain di depan. Notifikasi atau jendela lain yang menutupinya tetap ikut terlihat, jadi nyalakan mode Fokus dan jangan memakai Mac selama tes.</p>
+        <p>Isi kapabilitas <code>appium:bundleId</code>, dan hubungkan tes dengan perintah <code>replay: …</code> yang sama seperti di bagian 5. Request network tidak terekam.</p>
+      </section>
+
+      {/* 7 ------------------------------------------------------------------------------------------------ */}
       <section id="guide-import">
-        <SectionTitle n={6}>Import skenario</SectionTitle>
+        <SectionTitle n={7}>Import skenario</SectionTitle>
         <p>Rekaman hanya mencatat tes yang dijalankan. Import skenario mengunggah <strong>daftar semua tes</strong> di repo ke folder, tanpa menjalankannya. Tab <strong>Skema</strong> lalu menampilkan cakupan lengkap — <strong>Berhasil</strong>, <strong>Gagal</strong>, dan <strong>Belum dijalankan</strong> — sehingga klien yang menerima folder tahu apa yang sudah dites dan apa yang belum.</p>
         <h3>Otomatis di wrapper</h3>
         <p>Sebelum tes berjalan, wrapper memanggil <code className="doc-wrap">playwright test --list --reporter=json</code> untuk <strong>semua</strong> tes (filter seperti file spec atau <code>--grep</code> diabaikan; hanya <code>-c/--config</code> dan <code>--project</code> yang ikut). Daftar itu diimpor ke folder yang sama dengan rekaman. Gagal mengambil daftar atau mengimpor hanya memberi peringatan; tes tetap dijalankan. Matikan dengan <code>--no-import</code>.</p>
@@ -499,9 +541,9 @@ python3 <skill-dir>/scripts/import_scenarios.py list.json /abs/path/ke/repo [--m
         </ul>
       </section>
 
-      {/* 7 ------------------------------------------------------------------------------------------------ */}
+      {/* 8 ------------------------------------------------------------------------------------------------ */}
       <section id="guide-ci">
-        <SectionTitle n={7}>Otomatis dari CI/CD (tanpa AI agent)</SectionTitle>
+        <SectionTitle n={8}>Otomatis dari CI/CD (tanpa AI agent)</SectionTitle>
         <p>Tambahkan dua <strong>GitHub Secrets</strong> — <code>REPLAY_URL</code> dan <code>REPLAY_API_KEY</code> — lalu pakai workflow ini di <code>.github/workflows/replay-e2e.yml</code> (diadaptasi dari <code>ci/github-actions-replay.yml</code> di kit):</p>
         {code('.github/workflows/replay-e2e.yml', `name: E2E with Replay
 on:
@@ -546,9 +588,9 @@ jobs:
         <p>Panduan lengkap (GitLab CI, troubleshooting, keamanan) ada di <code>docs/playwright-cicd.md</code> pada repository.</p>
       </section>
 
-      {/* 8 ------------------------------------------------------------------------------------------------ */}
+      {/* 9 ------------------------------------------------------------------------------------------------ */}
       <section id="guide-results">
-        <SectionTitle n={8}>Membaca hasil</SectionTitle>
+        <SectionTitle n={9}>Membaca hasil</SectionTitle>
         <h3>Halaman rekaman</h3>
         <p>Di atas pemutar ada dua tampilan: <strong>Video</strong> dan <strong>Panduan</strong>.</p>
         <DocTable label="Bagian halaman rekaman" head={['Bagian', 'Isi']} rows={[
@@ -576,9 +618,9 @@ jobs:
         <p><strong>Ekspor</strong> (tombol di tab Skema) mengunduh laporan dalam format <strong>PDF</strong>, <strong>Excel</strong> (.xlsx), <strong>CSV</strong>, atau <strong>Markdown</strong>, lengkap dengan skenario yang belum dijalankan.</p>
       </section>
 
-      {/* 9 ------------------------------------------------------------------------------------------------ */}
+      {/* 10 ------------------------------------------------------------------------------------------------ */}
       <section id="guide-share">
-        <SectionTitle n={9}>Berbagi &amp; hak akses</SectionTitle>
+        <SectionTitle n={10}>Berbagi &amp; hak akses</SectionTitle>
         <h3>Bagikan satu rekaman</h3>
         <p>Menu rekaman → <strong>Bagikan</strong>. Undang pengguna lewat email (baca-saja), dan/atau buat <strong>Public link</strong> dengan masa berlaku 1 hari, 7 hari, 30 hari, atau tanpa kedaluwarsa. Tautan baru menggantikan tautan publik sebelumnya; pilih <em>Tanpa tautan publik</em> untuk mematikannya.</p>
         <h3>Bagikan folder ke pengguna</h3>
@@ -597,9 +639,9 @@ jobs:
         <Callout tone="warn" icon="shield">Link publik bisa diteruskan ke siapa saja. Pakai masa berlaku sesingkat mungkin dan hanya untuk rekaman dari data dummy.</Callout>
       </section>
 
-      {/* 10 ------------------------------------------------------------------------------------------------ */}
+      {/* 11 ------------------------------------------------------------------------------------------------ */}
       <section id="guide-api">
-        <SectionTitle n={10}>MCP &amp; REST API</SectionTitle>
+        <SectionTitle n={11}>MCP &amp; REST API</SectionTitle>
         <p>Kirim header <code>Authorization: Bearer rk_…</code> untuk REST API, atau daftarkan server MCP HTTP di <code>/mcp</code> secara manual:</p>
         {code('REST API & MCP', `# REST API
 curl -H "Authorization: Bearer rk_…" ${origin}/api/replay/projects
@@ -625,9 +667,9 @@ curl -H "Authorization: Bearer rk_…" ${origin}/api/replay/projects
         <p>Unggahan memakai URL PUT presigned dari <code>upload/init</code>: kirim <code>Content-Type</code> persis seperti <code>contentType</code> yang dikembalikan dan <strong>jangan</strong> kirim header <code>Authorization</code> ke URL itu. Detail unggah manual ada di <code>SKILL.md</code> bagian 2 di dalam kit.</p>
       </section>
 
-      {/* 11 ----------------------------------------------------------------------------------------------- */}
+      {/* 12 ----------------------------------------------------------------------------------------------- */}
       <section id="guide-faq">
-        <SectionTitle n={11}>Tips &amp; pemecahan masalah</SectionTitle>
+        <SectionTitle n={12}>Tips &amp; pemecahan masalah</SectionTitle>
         <div className="doc-faqs">
           <Faq q="Video terlihat blur atau kecil">
             <p>Isi <code>video.size</code> sama dengan <code>use.viewport</code> (mis. 1280×720). Tanpa <code>size</code>, Playwright mengecilkan video agar muat 800×800.</p>
@@ -667,6 +709,9 @@ curl -H "Authorization: Bearer rk_…" ${origin}/api/replay/projects
           </Faq>
           <Faq q="Mobile: tes selesai tapi tidak ada rekaman">
             <p>Pesan “tidak ada sesi Appium yang terekam” berarti tes tersambung langsung ke server Appium, bukan lewat runner. Ubah klien Appium di tes agar memakai alamat dari <code>APPIUM_URL</code>.</p>
+          </Faq>
+          <Faq q="Desktop: tes Electron selesai tapi tanpa video">
+            <p>Pastikan Playwright 1.64 ke atas dan <code>npx playwright install chromium</code> sudah dijalankan, karena perekam videonya ikut di sana. Runner mencetak alasannya di terminal, diawali <code>Replay:</code>.</p>
           </Faq>
           <Faq q="Bagaimana menjaga data tetap aman?">
             <p>Jalankan di staging dengan data dummy. Replay menyensor field rahasia di langkah, network, console, dan teks Panduan, tetapi video dan gambar Panduan merekam layar apa adanya. Jangan bagikan link publik untuk rekaman yang berisi data nyata.</p>

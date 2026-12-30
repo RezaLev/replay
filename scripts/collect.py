@@ -46,12 +46,25 @@ def read_timeline(attempt, evidence):
         elapsed += max(0, step.get('duration', 0))
     return events, True
 
-def read_trace(attempt, evidence, project=None):
+def electron_windows(attempt, evidence):
+    """Videos of an Electron app's windows, attached by record_electron.cjs: [{'page','start','end','file'}]."""
+    out = []
+    for a in attempt.get('attachments', []):
+        if a.get('name') != 'electron-windows' or not a.get('body'): continue
+        try:
+            for w in json.loads(base64.b64decode(a['body'])):
+                p = Path(w['file']).resolve()
+                if p.is_file() and p.is_relative_to(evidence): out.append({'page': str(w['page']), 'start': float(w['start']), 'end': float(w['end']), 'file': str(p)})
+        except (ValueError, OSError, KeyError, TypeError): pass
+    return out
+
+def read_trace(attempt, evidence, project=None, windows=None):
     for a in attempt.get('attachments', []):
         if a.get('name') != 'trace' or not a.get('path'): continue
         p=Path(a['path']).resolve()
         if p.is_file() and p.is_relative_to(evidence):
-            try: return capture(p, project)
+            if windows and p.stat().st_size <= 22: continue  # empty zip that stands in for the test's own trace
+            try: return capture(p, project, windows)
             except Exception as err:  # one bad trace must not stop the report, but never silently
                 warn_unreadable(f'trace {p.parent.name}/{p.name} gagal dibaca; langkah, log, dan panduannya tidak ikut', err)
     return None
@@ -140,7 +153,7 @@ def warn_old_kit(server_version, base_url, local=None, out=None):
         get = f'  curl -fsSL "{base}/replay-agent-kit.zip" -o {tmp}.zip && rm -rf {tmp} && unzip -oq {tmp}.zip -d {tmp}'
     print(f'Replay: kit agen Anda sudah usang (versi {local}, server {server_version.strip()[:64]}). '
           f'Perbarui agar panduan & unggahan memakai versi terbaru:\n{get}\n'
-          f'  lalu salin isi skills/replay (dan skills/replay-mobile bila terpasang) di {tmp} menimpa folder skill agen, tanpa menghapus folder recordings di dalamnya (lihat {base}/agent-setup.txt).',
+          f'  lalu salin isi skills/replay (dan skills/replay-mobile atau skills/replay-desktop bila terpasang) di {tmp} menimpa folder skill agen, tanpa menghapus folder recordings di dalamnya (lihat {base}/agent-setup.txt).',
           file=out or sys.stderr)
     return True
 
@@ -284,7 +297,8 @@ def collect(report, project, title, root=None):
        for idx, attempt in enumerate(test.get('results', [])):
         run_id = hashlib.sha256(f'{report}:{name}:{test.get("projectName")}:{idx}'.encode()).hexdigest()[:20]
         folder=runs/run_id; folder.mkdir(exist_ok=True)
-        events, timeline_inferred = read_timeline(attempt,evidence); trace=read_trace(attempt,evidence,project); video=None
+        windows=electron_windows(attempt,evidence)
+        events, timeline_inferred = read_timeline(attempt,evidence); trace=read_trace(attempt,evidence,project,windows); video=None
         inferred = timeline_inferred
         if trace:
             recorded=trace['events']
@@ -296,7 +310,8 @@ def collect(report, project, title, root=None):
             elif not any(x.get('langkah') for x in recorded):
                 recorded.extend(x for x in events if x.get('langkah'))
             events=scrub(recorded); inferred=not bool(trace.get('videoStart'))
-        for a in attempt.get('attachments', []):
+        shown=(trace or {}).get('videoFile') or (windows[0]['file'] if windows else None)
+        for a in [{'contentType':'video/webm','path':shown}] if shown else attempt.get('attachments', []):
             if not a.get('contentType','').startswith('video/') or not a.get('path'): continue
             p=Path(a['path']).resolve()
             if p.is_file() and p.is_relative_to(evidence) and p.suffix.lower() in ('.webm','.mp4'):
