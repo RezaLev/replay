@@ -26,9 +26,9 @@ test('rekaman native: tanpa perintah Playwright dan tanpa panel Network/Console,
   });
 
   const rerun = page.getByRole('button', { name: /^Salin perintah: ulang yang gagal/ });
+  const row = (label: string) => page.getByTestId('batch-row').filter({ hasText: label });
   const checkFolder = async () => {
     await page.getByRole('tab', { name: 'Batch', exact: true }).click();
-    const row = (label: string) => page.getByTestId('batch-row').filter({ hasText: label });
     await expect(row('Android')).toBeVisible();
     await expect(row('Android').getByRole('button', { name: /Salin perintah/ })).toHaveCount(0);
     await expect(row('Campuran').getByRole('button', { name: /Salin perintah/ })).toHaveAccessibleName(/\(1 tes gagal\)/);
@@ -103,7 +103,12 @@ test('rekaman native: tanpa perintah Playwright dan tanpa panel Network/Console,
     };
     const [folder, recording] = [await link('projects'), await link('recordings')];
     await page.goto(folder);
-    await checkFolder();
+    // Pengunjung folder publik tidak punya repo-nya: tanpa perintah ulang sama sekali.
+    for (const tab of ['Skema', 'Batch']) {
+      await page.getByRole('tab', { name: tab }).click();
+      await expect(tab === 'Batch' ? row('Campuran') : page.locator('.report-table')).toBeVisible();
+      await expect(page.getByRole('button', { name: /Salin perintah/ })).toHaveCount(0);
+    }
     await page.goto(`${folder}/r/${native.runId}`);
     await checkNativePlayer();
     await page.goto(recording);
