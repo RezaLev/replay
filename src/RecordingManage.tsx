@@ -5,7 +5,7 @@ import type { Project, RunSummary } from './types';
 import UiDialog from './UiDialog.tsx';
 
 export type RecordingDialogAction = 'share' | 'rename' | 'move' | 'delete' | 'purge';
-export type RecordingAction = RecordingDialogAction | 'archive' | 'unarchive' | 'restore';
+export type RecordingAction = RecordingDialogAction | 'archive' | 'unarchive' | 'restore' | 'command';
 
 export interface ManageTarget {
   project: Project;
@@ -34,6 +34,7 @@ export function getRecordingMenuItems(run: Pick<RunSummary, 'deleted' | 'shareVi
   return run.deleted
     ? [['restore', 'Pulihkan', 'restore'], ['sep'], ['purge', 'Hapus permanen', 'trash', true]]
     : [
+        ['command', 'Salin perintah jalankan', 'terminal'],
         ['share', 'Bagikan', 'share', false, run.shareVisibility === 'public' ? 'Public' : undefined],
         ['rename', 'Ubah nama', 'edit'],
         ['move', 'Pindahkan ke folder', 'folder'],

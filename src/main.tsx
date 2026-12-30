@@ -19,6 +19,7 @@ import { focusLibrarySearch } from './librarySearch.ts';
 import Admin from './Admin.tsx';
 import FolderDialog from './FolderDialog.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
+import { copyRunCommand } from './RerunButton.tsx';
 import {
   ManageDialog,
   RecordingDropdown,
@@ -327,6 +328,7 @@ function App() {
 
   async function handlePlayerMenuAction(project: Project, run: RunSummary, action: RecordingAction) {
     setPlayerMenuOpen(false);
+    if (action === 'command') return copyRunCommand([run.title], showToast);
     if (action === 'archive' || action === 'unarchive' || action === 'restore') {
       await runImmediateRecordingAction(project, run, action, refreshProjects, showToast);
       return;

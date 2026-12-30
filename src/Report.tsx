@@ -4,6 +4,7 @@ import type { Project, RunSummary } from './types';
 import { formatDateTimeWib, formatDayWib } from './datetime.ts';
 import { useDebounced } from './useDebounced.ts';
 import { markTall } from './utils.tsx';
+import RerunButton from './RerunButton.tsx';
 
 // Loaded on demand: it carries a TypeScript parser that only importing needs.
 const ImportScenariosDialog = lazy(() => import('./ImportScenarios.tsx'));
@@ -102,7 +103,10 @@ export default function Report({ project, onOpen, onLog, reportUrl, canImport = 
           <Icon name="search" size={15} />
           <input className="ui-input" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Cari skenario" aria-label="Cari skenario" />
         </label>
-        {importButton}
+        <div className="report-actions">
+          {importButton}
+          <RerunButton titles={rows.filter(s => !s.notRun && toStatus(s.hasil) === 'failed').map(s => s.title)} onNotify={onNotify} />
+        </div>
       </div>
       <table className="ui-table lib-table report-table">
         <thead>

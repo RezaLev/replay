@@ -3,6 +3,7 @@ import './styles/library.css';
 import { Icon } from './icons.tsx';
 import Report, { ExportMenu } from './Report.tsx';
 import Batches from './Batches.tsx';
+import { copyRunCommand } from './RerunButton.tsx';
 import { groupBatches } from '../shared/batch.ts';
 import HistoryModal from './HistoryModal.tsx';
 import {
@@ -117,6 +118,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
 
   async function handleMenuAction(project: Project, run: RunSummary, action: RecordingAction) {
     setActionError('');
+    if (action === 'command') return copyRunCommand([run.title], onNotify);
     if (action === 'archive' || action === 'unarchive' || action === 'restore') {
       const err = await runImmediateRecordingAction(project, run, action, onRefresh, onNotify);
       if (err) setActionError(err);
@@ -158,7 +160,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
             <button type="button" role="tab" aria-selected={folderView === 'batch'} onClick={() => setFolderView('batch')}>Batch <span className="ui-count" aria-hidden="true">{batches.filter(b => b.batchId).length}</span></button>
           </div>
         )}
-        {skemaView && selected ? <Report project={selected} canImport={!readOnlyFolder} onNotify={onNotify} onOpen={(p, r) => onOpen(p, r, 'skema')} onLog={run => setLogTarget({ projectId: selected.id, runId: run.id })} /> : batchView && selected ? <Batches project={selected} batches={batches} onOpen={(p, r) => onOpen(p, r, 'batch')} /> : (
+        {skemaView && selected ? <Report project={selected} canImport={!readOnlyFolder} onNotify={onNotify} onOpen={(p, r) => onOpen(p, r, 'skema')} onLog={run => setLogTarget({ projectId: selected.id, runId: run.id })} /> : batchView && selected ? <Batches project={selected} batches={batches} onNotify={onNotify} onOpen={(p, r) => onOpen(p, r, 'batch')} /> : (
           <RecordingsPanel
             entries={view}
             loading={loading}
