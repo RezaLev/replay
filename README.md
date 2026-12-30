@@ -16,7 +16,7 @@ Aplikasi web untuk memutar dan membagikan rekaman pengujian web dan aplikasi Ele
 - **Tab Skema (laporan terbaca):** tiap folder proyek punya tab *Skema* berisi skenario terbaru dengan Langkah, Ekspektasi, Bukti, tombol **Buka replay**, dan menu **Ekspor** (PDF / Excel / CSV / Markdown) via `GET /api/replay/export?projectId=…&format=…`. Langkah dibuat otomatis saat `collect.py` memproses trace (`skema.json` per rekaman; tabel D1 `scenarios` di Cloudflare — jalankan ulang `wrangler d1 execute replay-db --remote --file=workers/schema.sql`). Nilai pada kolom password disamarkan.
 - **Player sinkron:** memutar video `.webm`/`.mp4` (mendukung HTTP `Range` 206), melompat langsung ke timestamp tiap langkah, inspeksi payload/respons network dan log console, serta catatan langkah (annotations).
 - **Aplikasi mobile Android:** tes Appium (native, Flutter, React Native/Expo) direkam lewat `run_appium_replay.mjs` di emulator, HP wireless, atau HP kabel. Hasilnya sama dengan web, kecuali request network yang tidak terekam. iOS belum diuji. Lihat [Rekam aplikasi mobile](#rekam-aplikasi-mobile-android).
-- **Aplikasi desktop:** tes Playwright untuk aplikasi **Electron** direkam lewat runner yang sama dengan web, tanpa mengubah tes. Aplikasi **macOS asli** direkam lewat Appium, tetapi **belum diuji di aplikasi sungguhan**. Aplikasi Windows asli belum didukung. Lihat [Rekam aplikasi desktop](#rekam-aplikasi-desktop).
+- **Aplikasi desktop:** tes Playwright untuk aplikasi **Electron** direkam lewat runner yang sama dengan web, tanpa mengubah tes. Aplikasi **macOS asli** direkam lewat Appium di Mac dengan Xcode. Aplikasi Windows asli belum didukung. Lihat [Rekam aplikasi desktop](#rekam-aplikasi-desktop).
 - **Auth & API key:** pendaftaran akun admin pertama di `/login.html`, sesi cookie `httpOnly` (PBKDF2 SHA-256), manajemen API key `rk_…` dengan scope granular (`read`, `write`, `share`), serta monitor kuota penyimpanan.
 - **MCP HTTP endpoint (`/mcp`):** JSON-RPC 2.0 langsung tanpa dependency eksternal (`list_projects`, `list_recordings`, `get_recording`, `get_failure_summary`, `get_storage_stats`, `get_share_link`, `add_annotation`, `manage_recording`, `manage_folder`, `request_upload`, `commit_recording`).
 - **Upload aman hemat bandwidth:** di Cloudflare, `request_upload` / `POST /api/replay/upload/init` menerbitkan **R2 Presigned PUT URL** sekali pakai (30 menit) sehingga file video — dan gambar Panduan lewat `guideImages` → `guideUploadUrls` — diunggah langsung ke R2 tanpa membebani CPU/limit body Worker.
@@ -115,13 +115,13 @@ node "<skill-dir>/scripts/run_playwright_replay.mjs" --title "Uji aplikasi kasir
 
 Yang direkam hanya isi jendela aplikasi, bukan layar komputer. Sudah diuji di macOS 15; Windows dan Linux belum.
 
-**macOS asli (belum diuji di aplikasi sungguhan).** Butuh Xcode lengkap, ffmpeg, Appium 4, dan driver Mac2:
+**macOS asli.** Butuh macOS 14 ke atas, Xcode lengkap, ffmpeg, Appium 4, dan driver Mac2:
 
 ```sh
 node "<skill-dir>/scripts/run_appium_replay.mjs" --mac --allow-screen --title "Uji aplikasi kas" --project-root "$PWD" -- npm test
 ```
 
-`--allow-screen` berarti Anda setuju layar Mac direkam. Hasilnya dipotong ke jendela aplikasi, tetapi notifikasi atau jendela lain yang menutupinya ikut terlihat. Rinciannya ada di halaman **Panduan → Aplikasi desktop** di web Replay.
+`--allow-screen` berarti Anda setuju layar Mac direkam. Yang direkam hanya jendela aplikasi yang dites; notifikasi dan aplikasi lain tidak ikut. Mac tidak bisa dipakai selama tes. Rinciannya ada di halaman **Panduan → Aplikasi desktop** di web Replay.
 
 ---
 

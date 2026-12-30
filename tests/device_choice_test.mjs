@@ -96,7 +96,7 @@ test('--mac asks for consent before it records the screen, and never goes near a
     return r.stderr;
   };
   if (process.platform !== 'darwin') return assert.match(run('--', 'true'), /hanya bisa dijalankan di macOS/);
-  assert.match(run('--', 'true'), /tanyakan dulu ke pengguna[^]*belum diuji di aplikasi sungguhan[^]*--allow-screen/);
+  assert.match(run('--', 'true'), /tanyakan dulu ke pengguna[^]*tidak bisa dipakai selama tes[^]*--allow-screen/);
   assert.match(run('--udid', 'x', '--allow-screen', '--', 'true'), /tidak bisa dipakai bersama/);
   assert.match(run('--allow-screen', '--', 'true'), /Xcode tidak ditemukan/); // no xcode-select on this PATH
 });

@@ -14,10 +14,10 @@ Sebelum mengunduh atau memasang apa pun, tanyakan ke pengguna **jenis aplikasi y
 | **Web** | `skills/replay` | Playwright di repo target (`@playwright/test` + browser Chromium), bila belum ada |
 | **Mobile (Android)** | `skills/replay` + `skills/replay-mobile` | Appium, driver UiAutomator2, dan `webdriverio` di folder `e2e/`; ffmpeg; Android SDK (`adb`). Emulator hanya bila pengguna memilihnya |
 | **Desktop: Electron** | `skills/replay` + `skills/replay-desktop` | Playwright 1.64+ di repo target (`@playwright/test` + browser Chromium), bila belum ada |
-| **Desktop: macOS asli** (belum diuji di aplikasi sungguhan) | `skills/replay` + `skills/replay-desktop` | Xcode lengkap, ffmpeg, Appium 4, driver Mac2, dan `webdriverio` di folder `e2e/` |
+| **Desktop: macOS asli** | `skills/replay` + `skills/replay-desktop` | Xcode lengkap, ffmpeg, Appium 4, driver Mac2, dan `webdriverio` di folder `e2e/` |
 
 - Bila pengguna memilih **Desktop**, tanyakan lagi: aplikasinya **Electron** atau **macOS asli**? Isi repo (mis. `electron` di `package.json`) boleh dipakai untuk memberi saran.
-- Sebelum memasang apa pun untuk **macOS asli**, sampaikan bahwa perekamnya belum diuji di aplikasi sungguhan dan akan merekam layar Mac itu (dipotong ke jendela aplikasi). Lanjutkan hanya bila pengguna setuju.
+- Sebelum memasang apa pun untuk **macOS asli**, sampaikan bahwa ini butuh Xcode lengkap (belasan GB) dan akan merekam jendela aplikasi di layar Mac itu selama tes. Lanjutkan hanya bila pengguna setuju.
 - Aplikasi **Windows asli** (WPF, WinForms, Win32) dan iOS belum bisa direkam. Katakan apa adanya, jangan memasang apa pun untuk itu, lalu lanjutkan dengan pilihan lainnya.
 
 - Pasang **hanya** yang dibutuhkan pilihan pengguna. Bila memilih Web saja, jangan memasang Appium, ffmpeg, atau Android SDK. Bila memilih Mobile atau macOS asli saja, lewati Langkah 4 dan jangan memasang Playwright.
@@ -53,7 +53,7 @@ Selanjutnya, di Windows baca `/tmp/replay-agent-kit` sebagai `$env:TEMP\replay-a
 Isi zip:
 - `README.md`
 - `skills/replay/SKILL.md`, `skills/replay/VERSION` (versi kit)
-- `skills/replay/scripts/run_playwright_replay.mjs`, `collect.py`, `import_scenarios.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`, `record_hook.cjs`, `record_electron.cjs`, `mask_secrets.js`, `python.mjs`, `spawn_command.mjs`; untuk aplikasi mobile dan macOS asli: `run_appium_replay.mjs`, `appium_proxy.mjs`, `device_choice.mjs`, `collect_mobile.py`
+- `skills/replay/scripts/run_playwright_replay.mjs`, `collect.py`, `import_scenarios.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`, `record_hook.cjs`, `record_electron.cjs`, `mask_secrets.js`, `python.mjs`, `spawn_command.mjs`; untuk aplikasi mobile dan macOS asli: `run_appium_replay.mjs`, `appium_proxy.mjs`, `device_choice.mjs`, `mac_camera.mjs`, `mac_camera.swift`, `collect_mobile.py`
 - `skills/replay-mobile/SKILL.md` (hanya dipasang bila pengguna memilih Mobile)
 - `skills/replay-desktop/SKILL.md` (hanya dipasang bila pengguna memilih Desktop)
 - `mcp/mcp-config.example.json`
@@ -114,7 +114,7 @@ Periksa apakah proyek ini memiliki `playwright.config.ts` / `.js` / `.mjs`:
 2. Bila sudah ada tes yang memakai `_electron.launch()`, **jangan diubah**; tes itu langsung bisa direkam dengan `run_playwright_replay.mjs`. Hapus hanya `recordVideo` di `electron.launch()` bila ada, setelah pengguna setuju.
 3. Bila belum ada tes, tawarkan contoh di `skills/replay-desktop/SKILL.md` bagian 2, dengan folder data sementara supaya data asli aplikasi tidak dipakai.
 
-**macOS asli (belum diuji di aplikasi sungguhan)**
+**macOS asli**
 1. Cek yang sudah ada: `xcode-select -p` (harus menunjuk ke Xcode, bukan CommandLineTools), `ffmpeg -version`, dan `node --version` (22.22.2+, 24.15+, atau 26+). Minta pengguna memasang yang kurang; jangan memasang Xcode sendiri.
 2. Tawarkan folder `e2e/` dengan `package.json` sendiri (`appium@4`, `appium-mac2-driver`, `webdriverio`), lalu jalankan `npx appium driver doctor mac2`.
 3. Izin **Aksesibilitas** dan **Rekaman Layar** diberikan pengguna sendiri di Pengaturan Sistem.

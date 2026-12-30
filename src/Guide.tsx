@@ -326,7 +326,7 @@ export default function Guide({ onNotify }: GuideProps) {
           [<strong key="w">Web</strong>, <>Skill <code>replay</code> dan Playwright.</>],
           [<strong key="m">Mobile (Android)</strong>, <>Skill <code>replay</code> + <code>replay-mobile</code>, Appium, ffmpeg, dan Android SDK. Emulator hanya bila Anda memilihnya.</>],
           [<strong key="e">Desktop: Electron</strong>, <>Skill <code>replay</code> + <code>replay-desktop</code> dan Playwright.</>],
-          [<strong key="n">Desktop: macOS asli</strong>, <>Skill <code>replay</code> + <code>replay-desktop</code>, Appium, ffmpeg, dan Xcode. Belum diuji di aplikasi sungguhan.</>],
+          [<strong key="n">Desktop: macOS asli</strong>, <>Skill <code>replay</code> + <code>replay-desktop</code>, Appium, ffmpeg, dan Xcode.</>],
         ]} />
         <h3>Yang dipasang agent</h3>
         <ul className="doc-list">
@@ -473,8 +473,8 @@ await driver.execute('replay: end', { status: 'passed' }); // atau { status: 'fa
         <SectionTitle n={6}>Aplikasi desktop</SectionTitle>
         <p>Cara merekam tergantung pada jenis aplikasinya. Aplikasi Windows asli (WPF, WinForms) belum bisa direkam.</p>
         <DocTable label="Jenis aplikasi desktop" head={['Jenis', 'Alat', 'Status']} rows={[
-          [<strong key="e">Electron</strong>, <>Playwright</>, <>Sudah diuji di macOS. Windows dan Linux belum diuji.</>],
-          [<strong key="n">macOS asli</strong>, <>Appium + driver Mac2</>, <>Belum diuji di aplikasi sungguhan.</>],
+          [<strong key="e">Electron</strong>, <>Playwright</>, <>Sudah diuji di macOS dan Windows. Linux belum diuji.</>],
+          [<strong key="n">macOS asli</strong>, <>Appium + driver Mac2</>, <>Sudah diuji di macOS 15 (Apple silicon).</>],
         ]} />
         <h3>Electron</h3>
         <p>Tes yang memakai <code>_electron.launch()</code> tidak perlu diubah. Siapkan Playwright 1.64 ke atas dan Chromium-nya, lalu jalankan dengan wrapper yang sama seperti tes web:</p>
@@ -492,8 +492,7 @@ node <skill-dir>/scripts/run_playwright_replay.mjs \\
           <li>Hapus <code>recordVideo</code> dari <code>electron.launch()</code> bila ada, karena video itu tidak menutup kolom rahasia sejak awal.</li>
         </ul>
         <h3>macOS asli</h3>
-        <Callout tone="warn" icon="alert">Bagian ini belum diuji di aplikasi sungguhan. Periksa videonya sebelum dibagikan.</Callout>
-        <p>Yang dibutuhkan: Xcode lengkap, ffmpeg, Appium 4, dan driver Mac2 di folder tes, serta izin <strong>Aksesibilitas</strong> dan <strong>Rekaman Layar</strong> di Pengaturan Sistem.</p>
+        <p>Yang dibutuhkan: macOS 14 ke atas, Xcode lengkap, ffmpeg, Appium 4, dan driver Mac2 di folder tes, serta izin <strong>Aksesibilitas</strong> dan <strong>Rekaman Layar</strong> di Pengaturan Sistem.</p>
         {code('bash', `npm i -D appium@4 appium-mac2-driver webdriverio
 
 node <skill-dir>/scripts/run_appium_replay.mjs \\
@@ -501,7 +500,7 @@ node <skill-dir>/scripts/run_appium_replay.mjs \\
   --title "Uji aplikasi kas" \\
   --project-root "$PWD" \\
   -- npm test`)}
-        <p><code>--allow-screen</code> berarti Anda setuju layar Mac direkam selama tes. Replay hanya menyimpan bagian jendela aplikasi di layar utama, dan menutup video saat jendela itu dipindah atau aplikasi lain di depan. Notifikasi atau jendela lain yang menutupinya tetap ikut terlihat, jadi nyalakan mode Fokus dan jangan memakai Mac selama tes.</p>
+        <p><code>--allow-screen</code> berarti Anda setuju layar Mac direkam selama tes. Yang direkam hanya jendela aplikasi yang dites; notifikasi dan aplikasi lain tidak ikut. Jangan memakai Mac selama tes, karena tes menggerakkan mouse dan mengetik sendiri.</p>
         <p>Isi kapabilitas <code>appium:bundleId</code>, dan hubungkan tes dengan perintah <code>replay: …</code> yang sama seperti di bagian 5. Request network tidak terekam.</p>
       </section>
 

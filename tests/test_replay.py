@@ -201,6 +201,8 @@ class BuildKitTest(unittest.TestCase):
                     'skills/replay/scripts/run_playwright_replay.mjs',
                     'skills/replay-mobile/SKILL.md',
                     'skills/replay/scripts/device_choice.mjs',
+                    'skills/replay/scripts/mac_camera.mjs',
+                    'skills/replay/scripts/mac_camera.swift',
                     'skills/replay-desktop/SKILL.md',
                     'skills/replay/scripts/record_electron.cjs',
                     'mcp/mcp-config.example.json',
@@ -224,16 +226,16 @@ class BuildKitTest(unittest.TestCase):
         for option in ('--device emulator', '--device wireless', '--device usb', '--save-device', '--forget-device', '--devices'):
             self.assertIn(option, mobile)
 
-    def test_setup_offers_desktop_and_says_what_is_untested(self):
+    def test_setup_offers_desktop_and_asks_before_recording_the_screen(self):
         root, kit = Path(build_kit.ROOT), Path(build_kit.KIT_DIR)
         setup = (root / 'public' / 'agent-setup.txt').read_text(encoding='utf-8')
         desktop = (kit / 'skills/replay-desktop/SKILL.md').read_text(encoding='utf-8')
         self.assertNotIn('belum tersedia', setup)
         self.assertIn('**Electron** atau **macOS asli**?', setup)
         for doc in (setup, desktop, (root / 'README.md').read_text(encoding='utf-8'), (root / 'src/Guide.tsx').read_text(encoding='utf-8')):
-            self.assertRegex(doc, '(?i)belum diuji di aplikasi sungguhan'); self.assertIn('--allow-screen', doc)
+            self.assertNotIn('belum diuji di aplikasi sungguhan', doc); self.assertIn('--allow-screen', doc)
         runner = (kit / 'skills/replay/scripts/run_appium_replay.mjs').read_text(encoding='utf-8')
-        for option in ('--mac', '--allow-screen', '--screen-device'):
+        for option in ('--mac', '--allow-screen'):
             self.assertIn(option, desktop); self.assertIn(option, runner)
 
 
@@ -584,8 +586,7 @@ class MobileTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             src = Path(d) / 'in' / '001'; src.mkdir(parents=True)
             subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=white:s=800x600:d=6:r=15', '-pix_fmt', 'yuv420p', str(src / 'video.mp4')], check=True)
-            # asked at 0, answered at 400 ms; 6 s long and stopped at 6200 -> the first frame was made at 200
-            raw = {'platform': 'mac', 'viewport': vp, 'title': 'Masuk', 'status': 'passed', 'startedAt': t + 400, 'recAsked': t, 'recStart': t + 400, 'recStop': t + 6200, 'clockOffset': None, 'endedAt': t + 5200,
+            raw = {'platform': 'mac', 'viewport': vp, 'title': 'Masuk', 'status': 'passed', 'startedAt': t + 400, 'recStart': t + 200, 'clockOffset': None, 'endedAt': t + 5200,
                    'steps': [], 'expects': [], 'logs': [], 'masks': [{'from': t + 2200, 'to': t + 3200, 'box': whole}],
                    'actions': [{'kind': 'click', 't': t + 1500, 'seen': t + 1000, 'el': {'cls': 'XCUIElementTypeButton', 'desc': 'Masuk'}, 'box': box, 'viewport': vp, 'step': 0},
                                {'kind': 'click', 't': t + 4500, 'seen': t + 4000, 'el': {'cls': 'XCUIElementTypeButton', 'desc': 'Simpan'}, 'box': box, 'viewport': vp, 'inVideo': False, 'step': 0}]}
@@ -595,14 +596,14 @@ class MobileTest(unittest.TestCase):
                 collect_mobile.collect_mobile(src.parent, Path(d) / 'app', 'Uji', root=Path(d) / 'rec')
             run = next((Path(d) / 'rec').glob('*/*/run.json')).parent
             meta, guide = (json.loads((run / f).read_text(encoding='utf-8')) for f in ('run.json', 'guide.json'))
-            self.assertEqual((meta['videoStart'], meta['approximate']), (trace_capture.iso(t + 200), True))
+            self.assertEqual((meta['videoStart'], meta['approximate']), (trace_capture.iso(t + 200), False))
             one, two = guide['steps']
             self.assertEqual((one['outline'], one.get('inVideo'), two.get('outline'), two['inVideo']), (500, None, None, False))
             def pixel(at, x=350, y=20):
                 out = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(at), '-i', str(run / 'video.mp4'), '-frames:v', '1', '-vf', f'scale=400:300,crop=4:4:{x}:{y},scale=1:1,format=rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout
                 return tuple(out[:3])
             self.assertGreater(min(pixel(1.0)), 230)
-            for at in (1.95, 2.5, 3.2): self.assertLess(max(pixel(at)), 200)  # wider than 2.0-3.0: the start is known only roughly
+            for at in (1.95, 2.5, 3.0): self.assertLess(max(pixel(at)), 200)
             self.assertGreater(min(pixel(3.6)), 230)
             self.assertLess(pixel(1.1, 95, 110)[1], 160)    # the outline sits left of the button ...
             self.assertGreater(min(pixel(4.1, 95, 110)), 230)  # ... but not for a step in another window

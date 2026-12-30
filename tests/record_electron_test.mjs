@@ -10,6 +10,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const electronRecorder = createRequire(import.meta.url)('../scripts/record_electron.cjs');
+const { settledSize } = electronRecorder;
 const maskScript = fileURLToPath(new URL('../scripts/mask_secrets.js', import.meta.url));
 const OURS = { name: 'x', title: 'tes' }; // how Playwright itself starts a trace
 
@@ -149,4 +150,17 @@ test('a test that closes its app while Playwright ends the test does not lose th
   assert.deepEqual(log.slice(-4, -2), ['cut utama', 'trace stopChunk']);
   assert.deepEqual(log.slice(-2).sort(), ['closed', 'test ended']);
   assert.equal(info.attachments[0].name, 'video');
+});
+
+test('the video takes the size of the window after its menu bar is in, not the one it opens with', async () => {
+  const began = Date.now(), sizes = (after) => async () => ({ w: 992, h: Date.now() - began < after ? 673 : 648 });
+  assert.deepEqual(await settledSize(sizes(100)), { w: 992, h: 648 });
+});
+
+test('a window that keeps changing size, or is loading another page, does not hold the test up', async () => {
+  let h = 600; const began = Date.now();
+  assert.ok((await settledSize(async () => ({ w: 800, h: h++ }), 200, 300)).h > 600);
+  let n = 0;
+  assert.deepEqual(await settledSize(async () => { if (n++) throw new Error('Execution context was destroyed'); return { w: 800, h: 600 }; }, 200, 300), { w: 800, h: 600 });
+  assert.ok(Date.now() - began < 2000);
 });

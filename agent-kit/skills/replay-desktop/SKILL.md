@@ -1,6 +1,6 @@
 ---
 name: replay-desktop
-description: Jalankan dan rekam pengujian aplikasi desktop ke Replay, yaitu aplikasi Electron dengan Playwright, atau aplikasi macOS asli dengan Appium (belum diuji di aplikasi sungguhan). Pakai saat pengguna minta menguji, merekam, atau membuat tes untuk aplikasi desktop atau Mac.
+description: Jalankan dan rekam pengujian aplikasi desktop ke Replay, yaitu aplikasi Electron dengan Playwright, atau aplikasi macOS asli dengan Appium. Pakai saat pengguna minta menguji, merekam, atau membuat tes untuk aplikasi desktop atau Mac.
 ---
 
 # Replay Desktop — Pengujian Aplikasi Desktop
@@ -12,7 +12,7 @@ Hasilnya sama dengan tes web: video, Timeline, Skema, dan Panduan bergambar, di 
 | Jenis | Cara mengenali | Status |
 | --- | --- | --- |
 | **Electron** | Ada `electron` di `package.json` | Sudah diuji di macOS 15 (bagian 2) |
-| **macOS asli** (Swift, AppKit, SwiftUI, Catalyst, …) | Proyek Xcode, tanpa `electron` | **Belum diuji di aplikasi sungguhan** (bagian 3) |
+| **macOS asli** (Swift, AppKit, SwiftUI, Catalyst, …) | Proyek Xcode, tanpa `electron` | Appium + driver Mac2 (bagian 3) |
 | Windows asli (WPF, WinForms, Win32) dan Tauri | | Belum bisa direkam. Katakan apa adanya |
 
 Bila ragu, tanyakan ke pengguna. Pasang hanya yang dibutuhkan jenis itu, setelah pengguna setuju.
@@ -62,24 +62,25 @@ Opsinya sama dengan tes web (`--help`, dan `SKILL.md` skill `replay` bagian 1), 
 - `context.tracing` yang dipanggil tes sendiri dilewati selama merekam; file hasilnya ada tetapi kosong.
 - Gambar Panduan untuk halaman berisi `<webview>` diambil dari video.
 - Aplikasi hasil build yang mematikan fuse `EnableNodeCliInspectArguments` tidak bisa dibuka Playwright. Uji build tanpa fuse itu.
-- Windows dan Linux belum diuji. Di Linux tanpa layar (CI), jalankan lewat `xvfb-run`.
+- Sudah diuji di macOS 15 dan Windows 10; Linux belum. Di Linux tanpa layar (CI), jalankan lewat `xvfb-run`.
 
-## 3. Aplikasi macOS asli (belum diuji di aplikasi sungguhan)
-
-Perekam ini ditulis dari dokumentasi dan kode sumber `appium-mac2-driver` 5.7.1, dan baru dicoba dengan server Appium tiruan. **Sampaikan ini ke pengguna sebelum memasang apa pun**, dan periksa video hasilnya sebelum dibagikan.
+## 3. Aplikasi macOS asli
 
 ### Tanyakan setiap kali akan merekam (wajib)
-Driver ini hanya bisa merekam **seluruh layar utama**. Replay memotongnya ke jendela aplikasi saat merekam, jadi bagian layar lain tidak pernah disimpan, dan menutup video selama jendela itu dipindah atau aplikasi lain di depan. Yang **tidak** bisa dicegah:
-- notifikasi atau jendela lain yang menutupi jendela aplikasi ikut terekam;
-- posisi jendela hanya diperiksa di antara aksi, jadi perpindahan yang sangat singkat bisa terlewat.
+Yang direkam hanya jendela aplikasi yang dites. Notifikasi, aplikasi lain, dan lapisan gelap "Automation Running" dari macOS tidak ikut. Tetap minta persetujuan, karena:
+- isi jendela aplikasi itu terekam, termasuk data asli di dalamnya;
+- Mac **tidak bisa dipakai** selama tes: tes menggerakkan mouse dan mengetik sendiri, dan ketikan pengguna bisa masuk ke aplikasi yang dites.
 
-Minta persetujuan pengguna, dan minta mereka menyalakan mode **Fokus / Jangan Ganggu** serta tidak memakai komputer selama tes. Baru setelah itu tambahkan `--allow-screen`. Jangan menambahkannya atas inisiatif sendiri.
+Setelah pengguna setuju, baru tambahkan `--allow-screen`. Jangan menambahkannya atas inisiatif sendiri.
 
 ### Kebutuhan
-- macOS dengan **Xcode lengkap** (Command Line Tools saja tidak cukup) dan **ffmpeg**.
+- macOS 14 ke atas dengan **Xcode lengkap** (Command Line Tools saja tidak cukup) dan **ffmpeg**.
 - Node.js 22.22.2+, 24.15+, atau 26+ (syarat driver), dan Python 3.9+.
 - Di folder tes (mis. `e2e/`): `npm i -D appium@4 appium-mac2-driver webdriverio`.
-- Izin di Pengaturan Sistem > Privasi & Keamanan, diberikan oleh **pengguna sendiri**: **Aksesibilitas** untuk Xcode Helper, dan **Rekaman Layar** untuk terminal yang menjalankan tes.
+- Izin di Pengaturan Sistem > Privasi & Keamanan, diberikan oleh **pengguna sendiri**:
+  - **Aksesibilitas** untuk `WebDriverAgentRunner-Runner`. `npx appium driver run mac2 setup-accessibility` membangunnya, lalu membuka Finder dan halaman izinnya; pengguna tinggal menyeretnya ke daftar.
+  - **Perekaman Layar & Audio Sistem** untuk aplikasi tempat perintah ini berjalan (terminal atau editor).
+- Dialog yang bisa muncul saat tes mulai, dan harus dijawab **pengguna**: sandi Mac untuk "Automation Mode", dan izin merekam layar yang ditanyakan ulang macOS dari waktu ke waktu ("bypass the system private window picker"). Dialog ini mengambil fokus, jadi ketikan tes bisa hilang; ulangi tesnya setelah dijawab.
 - `npx appium driver doctor mac2` memeriksa sebagian besar syarat ini.
 
 ### Jalankan
@@ -98,12 +99,14 @@ await lapor('expect', { text: "Teks 'Tersimpan' terlihat" });
 await lapor('end', { status: 'passed' });                       // atau { status: 'failed', error: e.message }
 ```
 
-Kirim `end` juga saat tes gagal (`try/catch`). Bila nomor layar tidak ditemukan, lihat daftarnya dengan `ffmpeg -f avfoundation -list_devices true -i ""` lalu isi `--screen-device <n>`.
+Kirim `end` juga saat tes gagal (`try/catch`).
 
 ### Batasan
-- Jendela harus berada di layar utama. Menu di bilah menu tidak ada di video.
+- Jendela harus berada di layar utama. Bilah menu, dialog buka/simpan file, dan dialog izin milik macOS tidak ada di video maupun gambar Panduan.
+- Video menampilkan tempat jendela berada saat tes mulai. Langkah di jendela lain, atau setelah jendela dipindah, tetap punya gambar sendiri di Panduan.
+- Tombol tutup/kecilkan jendela tampak sebagai ikon berbagi layar, karena macOS menggantinya selama direkam.
 - Request network dan log aplikasi tidak terekam, dan katalog skenario tidak dibuat otomatis.
-- Posisi langkah di video hanya perkiraan.
+- Sudah diuji di macOS 15 (Apple silicon, satu layar Retina) dengan aplikasi SwiftUI. Dua monitor, layar non-Retina, dan Mac Intel belum diuji.
 - Tes berjalan di data asli aplikasi di Mac itu, dan sesi Appium menutup aplikasinya saat selesai. Pakai versi uji dengan bundle ID lain bila tes mengubah data.
 
 Sumber: [memulai](https://appium.github.io/appium-mac2-driver/latest/getting-started/), [perintah `macos:`](https://appium.github.io/appium-mac2-driver/latest/reference/execute-methods/), [endpoint](https://appium.github.io/appium-mac2-driver/latest/reference/endpoints/).

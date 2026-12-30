@@ -12,6 +12,18 @@ const why = (e) => String(e?.message || e).split('\n')[0];
 const within = (promise, ms) => Promise.race([promise, new Promise((_, no) => { const t = setTimeout(() => no(new Error(`tidak ada jawaban dalam ${ms / 1000} detik`)), ms); t.unref?.(); })]);
 const MAX_SIDE = 1920; // px of the longest side of the video
 
+/** Size of a window once it stays the same: Windows and Linux put the menu bar in just after the window opens, and a video keeps the size it starts with. */
+async function settledSize(measure, still = 200, most = 1500) {
+  let view = await measure(), since = Date.now();
+  const end = since + most;
+  while (Date.now() - since < still && Date.now() < end) {
+    await new Promise((ok) => setTimeout(ok, 40));
+    const now = await measure().catch(() => null); // null: it is loading another page
+    if (!now || now.w !== view.w || now.h !== view.h) { view = now || view; since = Date.now(); }
+  }
+  return view;
+}
+
 /** testInfo of the running test: `test.info()` of the @playwright/test this process loaded (also when imported as ESM). */
 function runningTest() {
   for (const [file, m] of Object.entries(require.cache)) {
@@ -54,7 +66,7 @@ module.exports = function electronRecorder({ masks, maskScript, outline, current
     if (typeof page.screencast?.start !== 'function') throw new Error('butuh Playwright 1.64 ke atas');
     // all of them: a <webview> is a page of its own, but drawn inside the window that holds it
     await Promise.all(page.context().pages().map(maskWindow));
-    const view = await quiet(() => page.evaluate(() => ({ w: innerWidth, h: innerHeight })));
+    const view = await settledSize(() => quiet(() => page.evaluate(() => ({ w: innerWidth, h: innerHeight }))));
     const k = Math.min(1, MAX_SIDE / Math.max(view.w, view.h, 1));
     const size = { width: Math.max(2, Math.round(view.w * k) & ~1), height: Math.max(2, Math.round(view.h * k) & ~1) };
     const impl = page._connection.toImpl?.(page), cast = impl?.screencast;
@@ -171,3 +183,4 @@ module.exports = function electronRecorder({ masks, maskScript, outline, current
     await context._instrumentation?.runAfterCreateBrowserContext?.(context);
   };
 };
+module.exports.settledSize = settledSize;

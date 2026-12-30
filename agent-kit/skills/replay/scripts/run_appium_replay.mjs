@@ -7,7 +7,8 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { screenDevice, startProxy, trackHelpers } from './appium_proxy.mjs';
+import { startProxy, trackHelpers } from './appium_proxy.mjs';
+import { buildCamera, startCamera } from './mac_camera.mjs';
 import { KINDS, connected, describeChoices, resolveChoice, saveChoice, savedChoice } from './device_choice.mjs';
 import { PYTHON_MISSING, findPython, runPython } from './python.mjs';
 import { cmdLine } from './spawn_command.mjs';
@@ -33,18 +34,17 @@ Contoh:    node run_appium_replay.mjs --title "Uji proyek baru" --device usb -- 
   --no-mask              jangan tutup kolom rahasia
   --keep-helpers         biarkan aplikasi pembantu Appium di perangkat; bawaan: yang dipasang oleh sesi ini dihapus lagi
 
-Aplikasi macOS asli (driver mac2; belum diuji di aplikasi sungguhan):
+Aplikasi macOS asli (driver mac2):
   --mac                  tes berjalan di Mac ini, bukan di HP. Butuh --allow-screen
-  --allow-screen         pengguna setuju layar Mac ini direkam selama tes. Yang disimpan hanya bagian jendela aplikasi,
-                         tetapi notifikasi atau jendela lain yang menutupinya ikut terlihat. Tanyakan setiap kali
-  --screen-device <n>    nomor layar utama di ffmpeg (avfoundation), bila tidak ditemukan sendiri
+  --allow-screen         pengguna setuju layar Mac ini direkam selama tes. Yang direkam hanya jendela aplikasi yang dites;
+                         notifikasi dan aplikasi lain tidak ikut. Tanyakan setiap kali
 
 Perintah tes menerima REPLAY_RECORD=1 dan APPIUM_URL (juga APPIUM_HOST, APPIUM_PORT); sambungkan klien Appium ke sana.`;
 
 function parseArgs(argv) {
   const o = { title: 'Pengujian mobile', projectRoot: process.cwd(), pause: 400, mask: true };
   const sep = argv.indexOf('--'), head = sep < 0 ? argv : argv.slice(0, sep);
-  const values = { '--title': 'title', '--project-root': 'projectRoot', '--avd': 'avd', '--device': 'device', '--udid': 'udid', '--appium-url': 'appiumUrl', '--appium-log': 'appiumLog', '--pause': 'pause', '--screen-device': 'screenDevice' };
+  const values = { '--title': 'title', '--project-root': 'projectRoot', '--avd': 'avd', '--device': 'device', '--udid': 'udid', '--appium-url': 'appiumUrl', '--appium-log': 'appiumLog', '--pause': 'pause' };
   for (let i = 0; i < head.length; i++) {
     const a = head[i];
     if (a === '-h' || a === '--help') { console.log(HELP); process.exit(0); }
@@ -132,23 +132,26 @@ function checkMac() {
   if (!opt.command.length) { console.error(HELP); process.exit(2); }
   if (!opt.allowScreen) {
     throw new Stop(`layar Mac ini akan direkam selama tes, jadi tanyakan dulu ke pengguna:
-  - yang disimpan hanya bagian layar tempat jendela aplikasi berada, dan ditutup saat aplikasi itu tidak di depan
-  - notifikasi atau jendela lain yang menutupi jendela itu tetap ikut terlihat; nyalakan mode Fokus / Jangan Ganggu
-  - perekam macOS ini belum diuji di aplikasi sungguhan; periksa videonya sebelum dibagikan
+  - yang direkam hanya jendela aplikasi yang dites; notifikasi dan aplikasi lain tidak ikut
+  - Mac ini tidak bisa dipakai selama tes: tes menggerakkan mouse dan mengetik sendiri
 Bila pengguna setuju, jalankan lagi dengan --mac --allow-screen.`);
   }
   if (!opt.appiumUrl) {
     const xcode = spawnSync('xcode-select', ['-p'], { encoding: 'utf8' }).stdout?.trim();
     if (!xcode || /CommandLineTools/.test(xcode)) throw new Stop('Xcode tidak ditemukan. Driver mac2 membutuhkan Xcode lengkap (Command Line Tools saja tidak cukup).');
   }
-  if (opt.screenDevice !== undefined && !/^\d+$/.test(opt.screenDevice)) throw new Stop('--screen-device harus berupa angka.');
 }
 
-/** ffmpeg's number of the main display of this Mac. */
-function macScreen() {
-  const screen = opt.screenDevice ?? screenDevice(spawnSync('ffmpeg', ['-hide_banner', '-f', 'avfoundation', '-list_devices', 'true', '-i', ''], { encoding: 'utf8', timeout: 30_000 }).stderr);
-  if (screen === null) throw new Stop('ffmpeg tidak menemukan layar Mac ini ("Capture screen 0"). Isi nomornya dengan --screen-device.');
-  return screen;
+/** The program that films the app's window, once it may do so. */
+async function macCamera(dir) {
+  let c;
+  try { c = startCamera(buildCamera(dir)); } catch (e) { throw new Stop(`perekam layar tidak bisa disiapkan. Butuh macOS 14 ke atas dan Xcode.\n${e.message}`); }
+  const { ok, error } = await c.ask('check');
+  if (ok) return c;
+  await c.close();
+  throw new Stop(error === 'izin'
+    ? 'layar belum boleh direkam. Minta pengguna menyalakan izin untuk aplikasi tempat perintah ini berjalan (terminal, editor) di Pengaturan Sistem > Privasi & Keamanan > Perekaman Layar & Audio Sistem, lalu buka ulang aplikasi itu.'
+    : `perekam layar tidak bisa dijalankan (${error}).`);
 }
 
 async function freePort(from, to, step = 1) {
@@ -269,21 +272,14 @@ for (const tool of ['ffmpeg', 'ffprobe']) {
   }
 }
 
-let screen = null;
-try {
-  if (opt.mac) screen = macScreen();
-} catch (e) {
-  console.error(`Replay: ${e.message}`);
-  process.exit(2);
-}
-
-let emulator = null, appium = null, proxy = null, test = null, removeHelpers = null;
+let emulator = null, appium = null, proxy = null, camera = null, test = null, removeHelpers = null;
 const tmp = mkdtempSync(path.join(os.tmpdir(), 'replay-mobile-'));
 let exitCode = 1, interrupted = false, cleaning = null;
 
 /** Runs once; whoever asks again waits for the same cleanup. */
 const cleanup = () => (cleaning ??= cleanUp());
 async function cleanUp() {
+  await camera?.close();
   if (appium && appium.exitCode === null && appium.signalCode === null) {
     const ended = new Promise((ok) => appium.once('exit', ok));
     appium.kill();
@@ -312,8 +308,9 @@ try {
     if (id) removeHelpers = trackHelpers((...args) => adb(['-s', id, ...args]));
     else if (!udid && online.length > 1) console.error('Replay: ada beberapa perangkat Android, jadi aplikasi pembantu Appium tidak akan dihapus setelah tes. Pilih perangkatnya dengan --udid.');
   }
+  if (opt.mac) camera = await macCamera(tmp);
   const target = opt.appiumUrl?.replace(/\/$/, '') || await startAppium();
-  proxy = await startProxy({ target, outDir: tmp, udid, pause: opt.pause, mask: opt.mask, screen, deviceClock: async () => (opt.mac ? null : deviceClock(udid)) });
+  proxy = await startProxy({ target, outDir: tmp, udid, pause: opt.pause, mask: opt.mask, camera, deviceClock: async () => (opt.mac ? null : deviceClock(udid)) });
   exitCode = await run(opt.command, {
     ...process.env, REPLAY_RECORD: '1', APPIUM_URL: `http://127.0.0.1:${proxy.port}`, APPIUM_HOST: '127.0.0.1', APPIUM_PORT: String(proxy.port),
     ...(emulator ? { REPLAY_DISPOSABLE: '1' } : {}),

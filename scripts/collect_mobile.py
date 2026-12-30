@@ -113,15 +113,6 @@ def reason(raw, actions):
     return plain_error(msg)
 
 
-def mac_start(video, raw):
-    """Wall-clock ms of the first frame of a macOS recording: when it was stopped minus its length, but not outside the
-    time between asking to record and the answer (ffmpeg writes no clock into the file)."""
-    probe = _run('ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', video)
-    try: at = raw['recStop'] - float(probe.stdout.strip()) * 1000
-    except (KeyError, ValueError): at = raw['recStart']
-    return min(max(at, raw['recAsked']), raw['recStart'])
-
-
 def _run(*args):
     try: return subprocess.run([str(a) for a in args], capture_output=True, text=True, encoding='utf-8', errors='replace')
     except OSError as err: return subprocess.CompletedProcess(args, 1, '', f'{args[0]}: {err}')  # not installed
@@ -154,15 +145,13 @@ def render_video(src, out, raw, actions, start):
     if not enc: return False
     end = max(0.0, (raw['endedAt'] - start) / 1000)
     vf = ['fps=25', f'tpad=stop_mode=clone:stop_duration={max(0.0, end - length):.3f}']
-    mac = raw.get('platform') == 'mac'
-    # macOS: nothing after the last look at the window; when the first frame was made is known only roughly, so covers are wider
-    early, late = (raw['recStart'], raw['recAsked']) if mac else (start, start)
-    if mac: vf.append(f'trim=end={max(.1, end):.3f}')
+    if raw.get('platform') == 'mac':  # secret fields were last looked at then
+        vf.append(f'trim=end={max(.1, end):.3f}')
     vp = raw.get('viewport') or next((a['viewport'] for a in raw['actions'] if a.get('viewport')), None)
     k = vw / vp['w'] if vp else 1
     fits = lambda v: bool(v) and abs(v['w'] / v['h'] - vw / vh) < .02  # not while the phone is turned
     for m in raw.get('masks') or []:
-        vf.append(_box(m['box'], k, COVER, 'fill', 4, ((m['from'] - early) / 1000 - .1, (m['to'] - late) / 1000 + .1)))
+        vf.append(_box(m['box'], k, COVER, 'fill', 4, ((m['from'] - start) / 1000 - .1, (m['to'] - start) / 1000 + .1)))
     for a in actions:
         if a.get('outline') and fits(a.get('viewport')):
             t = (a['t'] - start) / 1000
@@ -194,7 +183,8 @@ def build(folder, raw, video_out):
     start = exact = None
     if src.is_file() and raw.get('recStart'):
         exact = first_frame_ms(src, raw.get('clockOffset'))
-        start = exact if exact is not None else mac_start(src, raw) if raw.get('platform') == 'mac' else raw['recStart']
+        if raw.get('platform') == 'mac': exact = raw['recStart']  # mac_camera says when its first frame was made
+        start = exact if exact is not None else raw['recStart']
     prev = 0
     for a in actions:  # the target was measured at `seen`; before that (or before the previous action) it may have been elsewhere
         if a.get('box') and a.get('seen') and a.get('inVideo') is not False:

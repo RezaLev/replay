@@ -2,6 +2,17 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.11.1 (2026-12-30): Rekaman aplikasi Mac diperbaiki
+
+Kit `cfd90dccdd05`
+
+- **Rekaman aplikasi macOS asli sudah diuji di aplikasi sungguhan**, dan hasilnya diperbaiki. Dulu videonya tertutup lapisan gelap "Automation Running" dari macOS.
+- **Hanya jendela aplikasi yang dites yang direkam.** Notifikasi dan aplikasi lain tidak lagi ikut terlihat, juga di gambar Panduan. Karena itu butuh macOS 14 ke atas, dan opsi `--screen-device` dihapus.
+- **Tes aplikasi Mac lebih cepat:** setelah kolom sandi hilang dari layar, tiap pengisian kolom tidak lagi tertahan sekitar 9 detik.
+- Aplikasi Mac yang ditutup lalu dibuka lagi di tengah tes tetap terekam, dan posisi langkah di videonya sekarang tepat.
+- **Electron sudah diuji di Windows.** Strip abu-abu yang kadang muncul di bawah videonya sudah hilang.
+- Untuk mendapatkannya, perbarui kit agen di proyek Anda.
+
 ## 1.11.0 (2026-12-30): Rekam aplikasi desktop
 
 Kit `838f7a014311`
