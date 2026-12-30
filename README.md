@@ -1,6 +1,6 @@
 # Replay
 
-Aplikasi web untuk memutar dan membagikan rekaman pengujian web (Playwright) dan aplikasi Android (Appium) (video + timeline langkah + detail request network + console log), dilengkapi autentikasi in-app, API key ter-scope, endpoint **MCP HTTP**, serta dukungan deployment penuh gratis di **Cloudflare (Workers + D1 + R2)**.
+Aplikasi web untuk memutar dan membagikan rekaman pengujian web dan aplikasi Electron (Playwright) serta aplikasi Android (Appium) (video + timeline langkah + detail request network + console log), dilengkapi autentikasi in-app, API key ter-scope, endpoint **MCP HTTP**, serta dukungan deployment penuh gratis di **Cloudflare (Workers + D1 + R2)**.
 
 - **Panduan deploy gratis ke Cloudflare:** [docs/deploy-cloudflare.md](docs/deploy-cloudflare.md)
 - **Prompt setup AI Agent (Skill, MCP, Script, CI):** [public/agent-setup.txt](public/agent-setup.txt) (GitHub: [agent-setup.txt](https://github.com/RezaLev/replay/blob/main/public/agent-setup.txt) · Raw: [raw](https://raw.githubusercontent.com/RezaLev/replay/main/public/agent-setup.txt))
@@ -16,6 +16,7 @@ Aplikasi web untuk memutar dan membagikan rekaman pengujian web (Playwright) dan
 - **Tab Skema (laporan terbaca):** tiap folder proyek punya tab *Skema* berisi skenario terbaru dengan Langkah, Ekspektasi, Bukti, tombol **Buka replay**, dan menu **Ekspor** (PDF / Excel / CSV / Markdown) via `GET /api/replay/export?projectId=…&format=…`. Langkah dibuat otomatis saat `collect.py` memproses trace (`skema.json` per rekaman; tabel D1 `scenarios` di Cloudflare — jalankan ulang `wrangler d1 execute replay-db --remote --file=workers/schema.sql`). Nilai pada kolom password disamarkan.
 - **Player sinkron:** memutar video `.webm`/`.mp4` (mendukung HTTP `Range` 206), melompat langsung ke timestamp tiap langkah, inspeksi payload/respons network dan log console, serta catatan langkah (annotations).
 - **Aplikasi mobile Android:** tes Appium (native, Flutter, React Native/Expo) direkam lewat `run_appium_replay.mjs` di emulator, HP wireless, atau HP kabel. Hasilnya sama dengan web, kecuali request network yang tidak terekam. iOS belum diuji. Lihat [Rekam aplikasi mobile](#rekam-aplikasi-mobile-android).
+- **Aplikasi desktop:** tes Playwright untuk aplikasi **Electron** direkam lewat runner yang sama dengan web, tanpa mengubah tes. Aplikasi **macOS asli** direkam lewat Appium, tetapi **belum diuji di aplikasi sungguhan**. Aplikasi Windows asli belum didukung. Lihat [Rekam aplikasi desktop](#rekam-aplikasi-desktop).
 - **Auth & API key:** pendaftaran akun admin pertama di `/login.html`, sesi cookie `httpOnly` (PBKDF2 SHA-256), manajemen API key `rk_…` dengan scope granular (`read`, `write`, `share`), serta monitor kuota penyimpanan.
 - **MCP HTTP endpoint (`/mcp`):** JSON-RPC 2.0 langsung tanpa dependency eksternal (`list_projects`, `list_recordings`, `get_recording`, `get_failure_summary`, `get_storage_stats`, `get_share_link`, `add_annotation`, `manage_recording`, `manage_folder`, `request_upload`, `commit_recording`).
 - **Upload aman hemat bandwidth:** di Cloudflare, `request_upload` / `POST /api/replay/upload/init` menerbitkan **R2 Presigned PUT URL** sekali pakai (30 menit) sehingga file video — dan gambar Panduan lewat `guideImages` → `guideUploadUrls` — diunggah langsung ke R2 tanpa membebani CPU/limit body Worker.
@@ -60,6 +61,7 @@ Cara termudah memasang Replay ke proyek lain (baik untuk AI coding agent maupun 
 Isi paket `replay-agent-kit.zip`:
 - `skills/replay/SKILL.md` + `scripts/collect.py`, `trace_capture.py`, `guide_boxes.mjs` (mengukur kotak elemen Panduan langkah untuk trace Playwright baru lewat Chromium headless milik proyek; nonaktifkan dengan `REPLAY_GUIDE_BOXES=0`), `localize.py` (teks langkah & pesan error berbahasa Indonesia), `record_hook.cjs` + `mask_secrets.js` (memblur kolom rahasia dan memberi outline pada elemen sebelum tiap aksi saat merekam, dimuat otomatis oleh runner), `run_playwright_replay.mjs` (runner Playwright lintas repo dengan `--trace=on`, `REPLAY_RECORD=1`, dan upload otomatis ke `REPLAY_URL`).
 - `skills/replay-mobile/SKILL.md` (petunjuk agent untuk tes aplikasi Android, dipasang hanya bila Anda memilih Mobile) + `run_appium_replay.mjs`, `appium_proxy.mjs`, `device_choice.mjs`, dan `collect_mobile.py` di `skills/replay/scripts/`.
+- `skills/replay-desktop/SKILL.md` (petunjuk agent untuk tes aplikasi desktop, dipasang hanya bila Anda memilih Desktop) + `record_electron.cjs` di `skills/replay/scripts/`.
 - `mcp/mcp-config.example.json` (template MCP HTTP `/mcp`).
 - `ci/github-actions-replay.yml` (template workflow CI/CD tanpa agent — cukup isi GitHub Secrets `REPLAY_URL` & `REPLAY_API_KEY`).
 - `rules/AGENTS-replay-snippet.md` (snippet rule opsional untuk `AGENTS.md` / `CLAUDE.md`).
@@ -102,6 +104,24 @@ node "<skill-dir>/scripts/run_appium_replay.mjs" --title "Uji aplikasi" --projec
 | `usb` | HP sungguhan, paling stabil | Berjalan di data asli HP, sama seperti `wireless` |
 
 Klien Appium di tes harus memakai alamat dari `APPIUM_URL`. Cara menyiapkan perangkat, menghubungkan tes, dan memecahkan masalah ada di halaman **Panduan → Aplikasi mobile** di web Replay.
+
+### Rekam aplikasi desktop
+
+**Electron.** Butuh Node.js 20+, Python 3.9+, `@playwright/test` 1.64+, dan `npx playwright install chromium`. Tes yang memakai `_electron.launch()` tidak perlu diubah:
+
+```sh
+node "<skill-dir>/scripts/run_playwright_replay.mjs" --title "Uji aplikasi kasir" --project-root "$PWD" -- tests/kasir.spec.js
+```
+
+Yang direkam hanya isi jendela aplikasi, bukan layar komputer. Sudah diuji di macOS 15; Windows dan Linux belum.
+
+**macOS asli (belum diuji di aplikasi sungguhan).** Butuh Xcode lengkap, ffmpeg, Appium 4, dan driver Mac2:
+
+```sh
+node "<skill-dir>/scripts/run_appium_replay.mjs" --mac --allow-screen --title "Uji aplikasi kas" --project-root "$PWD" -- npm test
+```
+
+`--allow-screen` berarti Anda setuju layar Mac direkam. Hasilnya dipotong ke jendela aplikasi, tetapi notifikasi atau jendela lain yang menutupinya ikut terlihat. Rinciannya ada di halaman **Panduan → Aplikasi desktop** di web Replay.
 
 ---
 

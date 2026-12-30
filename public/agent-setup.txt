@@ -4,7 +4,7 @@ Berikan URL file ini ke AI coding agent Anda (Claude Code, Codex, Cursor, Antigr
 
 ---
 
-Kamu diminta men-setup **Replay** pada proyek/lingkungan kerja ini secara lengkap agar dapat merekam tes aplikasi (web dan/atau mobile), mengunggah rekaman ke server Replay (hemat bandwidth via R2 Presigned PUT URL), dan melakukan debugging lewat MCP.
+Kamu diminta men-setup **Replay** pada proyek/lingkungan kerja ini secara lengkap agar dapat merekam tes aplikasi (web, mobile, dan/atau desktop), mengunggah rekaman ke server Replay (hemat bandwidth via R2 Presigned PUT URL), dan melakukan debugging lewat MCP.
 
 ## Langkah 0 — Tanyakan dulu: mau menguji apa? (wajib)
 Sebelum mengunduh atau memasang apa pun, tanyakan ke pengguna **jenis aplikasi yang mau diuji**. Boleh pilih lebih dari satu; pakai alat tanya-jawab pilihan ganda bila ada. Lewati pertanyaan hanya bila pengguna sudah menyebutkannya di permintaan ini. Jangan menyimpulkan sendiri dari isi repo; isi repo hanya untuk memberi saran.
@@ -13,11 +13,16 @@ Sebelum mengunduh atau memasang apa pun, tanyakan ke pengguna **jenis aplikasi y
 | --- | --- | --- |
 | **Web** | `skills/replay` | Playwright di repo target (`@playwright/test` + browser Chromium), bila belum ada |
 | **Mobile (Android)** | `skills/replay` + `skills/replay-mobile` | Appium, driver UiAutomator2, dan `webdriverio` di folder `e2e/`; ffmpeg; Android SDK (`adb`). Emulator hanya bila pengguna memilihnya |
-| **Desktop** | belum ada | Perekam aplikasi desktop **belum tersedia**. Katakan apa adanya, jangan memasang apa pun untuk pilihan ini, lalu lanjutkan dengan pilihan lainnya |
+| **Desktop: Electron** | `skills/replay` + `skills/replay-desktop` | Playwright 1.64+ di repo target (`@playwright/test` + browser Chromium), bila belum ada |
+| **Desktop: macOS asli** (belum diuji di aplikasi sungguhan) | `skills/replay` + `skills/replay-desktop` | Xcode lengkap, ffmpeg, Appium 4, driver Mac2, dan `webdriverio` di folder `e2e/` |
 
-- Pasang **hanya** yang dibutuhkan pilihan pengguna. Bila memilih Web saja, jangan memasang Appium, ffmpeg, atau Android SDK. Bila memilih Mobile saja, lewati Langkah 4 dan jangan memasang Playwright.
-- `skills/replay` selalu dipasang untuk Web maupun Mobile, karena berisi script unggah dan petunjuk MCP yang dipakai keduanya.
-- Sebutkan apa yang akan dipasang dan minta izin sebelum memasang program di komputer pengguna (ffmpeg, Android SDK, emulator sekitar 8,5 GB).
+- Bila pengguna memilih **Desktop**, tanyakan lagi: aplikasinya **Electron** atau **macOS asli**? Isi repo (mis. `electron` di `package.json`) boleh dipakai untuk memberi saran.
+- Sebelum memasang apa pun untuk **macOS asli**, sampaikan bahwa perekamnya belum diuji di aplikasi sungguhan dan akan merekam layar Mac itu (dipotong ke jendela aplikasi). Lanjutkan hanya bila pengguna setuju.
+- Aplikasi **Windows asli** (WPF, WinForms, Win32) dan iOS belum bisa direkam. Katakan apa adanya, jangan memasang apa pun untuk itu, lalu lanjutkan dengan pilihan lainnya.
+
+- Pasang **hanya** yang dibutuhkan pilihan pengguna. Bila memilih Web saja, jangan memasang Appium, ffmpeg, atau Android SDK. Bila memilih Mobile atau macOS asli saja, lewati Langkah 4 dan jangan memasang Playwright.
+- `skills/replay` selalu dipasang, apa pun pilihannya, karena berisi script perekam dan unggah serta petunjuk MCP yang dipakai semuanya.
+- Sebutkan apa yang akan dipasang dan minta izin sebelum memasang program di komputer pengguna (ffmpeg, Android SDK, emulator sekitar 8,5 GB, Xcode).
 - Bila nanti pengguna mau menambah jenis lain, ulangi dari sini untuk jenis itu saja.
 
 ## Langkah 1 — Kumpulkan konfigurasi dengan aman
@@ -48,8 +53,9 @@ Selanjutnya, di Windows baca `/tmp/replay-agent-kit` sebagai `$env:TEMP\replay-a
 Isi zip:
 - `README.md`
 - `skills/replay/SKILL.md`, `skills/replay/VERSION` (versi kit)
-- `skills/replay/scripts/run_playwright_replay.mjs`, `collect.py`, `import_scenarios.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`, `record_hook.cjs`, `mask_secrets.js`, `python.mjs`, `spawn_command.mjs`; untuk aplikasi mobile: `run_appium_replay.mjs`, `appium_proxy.mjs`, `device_choice.mjs`, `collect_mobile.py`
+- `skills/replay/scripts/run_playwright_replay.mjs`, `collect.py`, `import_scenarios.py`, `trace_capture.py`, `guide_boxes.mjs`, `localize.py`, `record_hook.cjs`, `record_electron.cjs`, `mask_secrets.js`, `python.mjs`, `spawn_command.mjs`; untuk aplikasi mobile dan macOS asli: `run_appium_replay.mjs`, `appium_proxy.mjs`, `device_choice.mjs`, `collect_mobile.py`
 - `skills/replay-mobile/SKILL.md` (hanya dipasang bila pengguna memilih Mobile)
+- `skills/replay-desktop/SKILL.md` (hanya dipasang bila pengguna memilih Desktop)
 - `mcp/mcp-config.example.json`
 - `ci/github-actions-replay.yml`
 - `rules/AGENTS-replay-snippet.md`
@@ -70,9 +76,11 @@ Isi zip:
 2. **Pasang Skill & Script** dengan menyalin `/tmp/replay-agent-kit/skills/replay/` ke direktori skill agen pengguna (mis. `~/.agents/skills/replay/`, `~/.codex/skills/replay/`, atau `.cursor/skills/replay/`), pastikan izin eksekusi script tetap terjaga.
 3. **Set environment upload** (opsional jika ingin menjalankan script `run_playwright_replay.mjs` / `collect.py` langsung dari terminal): ekspor `REPLAY_URL` dan `REPLAY_API_KEY` di environment lokal (jangan commit ke repo).
 
-   Bila pengguna memilih **Mobile**, salin juga `/tmp/replay-agent-kit/skills/replay-mobile/` ke direktori yang sama, di sebelah `replay/`. Bila tidak, jangan dipasang.
+   Bila pengguna memilih **Mobile**, salin juga `/tmp/replay-agent-kit/skills/replay-mobile/` ke direktori yang sama, di sebelah `replay/`. Bila memilih **Desktop**, salin `/tmp/replay-agent-kit/skills/replay-desktop/` dengan cara yang sama. Yang tidak dipilih jangan dipasang.
 
 ## Langkah 4 — Hanya bila memilih Web: siapkan Playwright di repo target
+(Untuk aplikasi Electron ikuti Langkah 4c; `use.video` dan `use.trace` di bawah tidak berlaku untuknya.)
+
 Periksa apakah proyek ini memiliki `playwright.config.ts` / `.js` / `.mjs`:
 - Jika ada, cek opsi `use.video` dan `use.trace`. Pastikan keduanya menyala saat `process.env.REPLAY_RECORD` aktif agar tes **passed maupun failed** terekam penuh:
   ```ts
@@ -100,12 +108,25 @@ Periksa apakah proyek ini memiliki `playwright.config.ts` / `.js` / `.mjs`:
 4. Sambungkan klien Appium ke `APPIUM_URL`, dan laporkan judul, langkah, serta hasil dengan perintah `replay: start|step|expect|end` lewat satu helper (contoh di `skills/replay-mobile/SKILL.md` bagian 5).
 5. Jangan menjalankan tes yang menghapus data aplikasi di HP pengguna (`skills/replay-mobile/SKILL.md` bagian 3).
 
+## Langkah 4c — Hanya bila memilih Desktop
+**Electron**
+1. Cek `@playwright/test` di repo target. Bila belum ada atau di bawah 1.64, tawarkan memasangnya: `npm i -D @playwright/test`, lalu `npx playwright install chromium` (perekam video dan gambar Panduan memakainya).
+2. Bila sudah ada tes yang memakai `_electron.launch()`, **jangan diubah**; tes itu langsung bisa direkam dengan `run_playwright_replay.mjs`. Hapus hanya `recordVideo` di `electron.launch()` bila ada, setelah pengguna setuju.
+3. Bila belum ada tes, tawarkan contoh di `skills/replay-desktop/SKILL.md` bagian 2, dengan folder data sementara supaya data asli aplikasi tidak dipakai.
+
+**macOS asli (belum diuji di aplikasi sungguhan)**
+1. Cek yang sudah ada: `xcode-select -p` (harus menunjuk ke Xcode, bukan CommandLineTools), `ffmpeg -version`, dan `node --version` (22.22.2+, 24.15+, atau 26+). Minta pengguna memasang yang kurang; jangan memasang Xcode sendiri.
+2. Tawarkan folder `e2e/` dengan `package.json` sendiri (`appium@4`, `appium-mac2-driver`, `webdriverio`), lalu jalankan `npx appium driver doctor mac2`.
+3. Izin **Aksesibilitas** dan **Rekaman Layar** diberikan pengguna sendiri di Pengaturan Sistem.
+4. Sambungkan klien Appium ke `APPIUM_URL`, isi `appium:bundleId`, dan laporkan langkah dengan `replay: start|step|expect|end` (`skills/replay-desktop/SKILL.md` bagian 3).
+5. Tanyakan persetujuan merekam layar **setiap kali akan menguji**; baru setelah itu pakai `--mac --allow-screen`.
+
 ## Memperbarui kit
-Kit yang terpasang punya versi di `<skill-dir>/VERSION`; server menyebut versi terbarunya sebagai `kitVersion` (respons `upload/init`, hasil MCP `request_upload`, dan `GET <REPLAY_URL>/api/replay/kit-version`). Saat versinya berbeda, `collect.py` mencetak peringatan `Replay: kit agen Anda sudah usang …` (unggahan tetap berjalan). Untuk memperbarui, ulangi Langkah 2 lalu salin seluruh isi `/tmp/replay-agent-kit/skills/replay/` (termasuk `VERSION`) menimpa folder skill. Bila `replay-mobile` terpasang, salin juga `/tmp/replay-agent-kit/skills/replay-mobile/`; bila belum, tanyakan dulu sebelum menambahkannya. Jangan menghapus folder skill lebih dulu, karena `<skill-dir>/recordings/` berisi rekaman yang disimpan lokal. Di CI yang mengunduh kit setiap job, kit selalu terbaru.
+Kit yang terpasang punya versi di `<skill-dir>/VERSION`; server menyebut versi terbarunya sebagai `kitVersion` (respons `upload/init`, hasil MCP `request_upload`, dan `GET <REPLAY_URL>/api/replay/kit-version`). Saat versinya berbeda, `collect.py` mencetak peringatan `Replay: kit agen Anda sudah usang …` (unggahan tetap berjalan). Untuk memperbarui, ulangi Langkah 2 lalu salin seluruh isi `/tmp/replay-agent-kit/skills/replay/` (termasuk `VERSION`) menimpa folder skill. Bila `replay-mobile` terpasang, salin juga `/tmp/replay-agent-kit/skills/replay-mobile/`; begitu juga `replay-desktop`. Bila belum terpasang, tanyakan dulu sebelum menambahkannya. Jangan menghapus folder skill lebih dulu, karena `<skill-dir>/recordings/` berisi rekaman yang disimpan lokal. Di CI yang mengunduh kit setiap job, kit selalu terbaru.
 
 ## Langkah 5 — Verifikasi & Laporkan
 1. Panggil MCP tool `list_projects` dan `get_storage_stats` untuk memastikan autentikasi + koneksi ke `<REPLAY_URL>/mcp` berhasil.
-2. Cek script helper siap pakai: `node <skill-dir>/scripts/run_playwright_replay.mjs --help` (Web), `node <skill-dir>/scripts/run_appium_replay.mjs --devices` (Mobile), `node --check <skill-dir>/scripts/guide_boxes.mjs`, dan `python3 -m py_compile <skill-dir>/scripts/collect.py <skill-dir>/scripts/collect_mobile.py <skill-dir>/scripts/import_scenarios.py <skill-dir>/scripts/trace_capture.py <skill-dir>/scripts/localize.py`.
+2. Cek script helper siap pakai: `node <skill-dir>/scripts/run_playwright_replay.mjs --help` (Web), `node <skill-dir>/scripts/run_appium_replay.mjs --devices` (Mobile), `node <skill-dir>/scripts/run_appium_replay.mjs --help` (macOS asli), `node --check <skill-dir>/scripts/record_electron.cjs` (Electron), `node --check <skill-dir>/scripts/guide_boxes.mjs`, dan `python3 -m py_compile <skill-dir>/scripts/collect.py <skill-dir>/scripts/collect_mobile.py <skill-dir>/scripts/import_scenarios.py <skill-dir>/scripts/trace_capture.py <skill-dir>/scripts/localize.py`.
 3. Hapus file sementara `/tmp/replay-agent-kit` dan `/tmp/replay-agent-kit.zip`.
 4. Bila Anda mengunggah rekaman uji coba, verifikasi dari hasil `commit_recording` (`eventCount` > 0, `hasVideo`, `guideSteps`, `guideImages` = jumlah gambar yang di-PUT, tanpa `guideMissingImages`, `skema: true`) lalu `get_recording` (`includeEvents: false`: `startedAt`, `batchId`, `video`, `panduan` dengan `image` per langkah) — lihat `SKILL.md` bagian 3. Sebutkan ke pengguna bila ada yang hilang; jangan melaporkan sukses tanpa verifikasi.
 5. Laporkan ke pengguna jenis pengujian yang dipilih, lokasi config MCP, folder skill terpasang, perubahan config Playwright/rule (jika ada), dan hasil uji koneksi MCP — **tanpa menampilkan nilai lengkap API key**.

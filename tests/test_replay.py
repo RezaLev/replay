@@ -201,6 +201,8 @@ class BuildKitTest(unittest.TestCase):
                     'skills/replay/scripts/run_playwright_replay.mjs',
                     'skills/replay-mobile/SKILL.md',
                     'skills/replay/scripts/device_choice.mjs',
+                    'skills/replay-desktop/SKILL.md',
+                    'skills/replay/scripts/record_electron.cjs',
                     'mcp/mcp-config.example.json',
                     'ci/github-actions-replay.yml',
                     'rules/AGENTS-replay-snippet.md',
@@ -221,6 +223,18 @@ class BuildKitTest(unittest.TestCase):
         mobile = (Path(build_kit.KIT_DIR) / 'skills/replay-mobile/SKILL.md').read_text(encoding='utf-8')
         for option in ('--device emulator', '--device wireless', '--device usb', '--save-device', '--forget-device', '--devices'):
             self.assertIn(option, mobile)
+
+    def test_setup_offers_desktop_and_says_what_is_untested(self):
+        root, kit = Path(build_kit.ROOT), Path(build_kit.KIT_DIR)
+        setup = (root / 'public' / 'agent-setup.txt').read_text(encoding='utf-8')
+        desktop = (kit / 'skills/replay-desktop/SKILL.md').read_text(encoding='utf-8')
+        self.assertNotIn('belum tersedia', setup)
+        self.assertIn('**Electron** atau **macOS asli**?', setup)
+        for doc in (setup, desktop, (root / 'README.md').read_text(encoding='utf-8'), (root / 'src/Guide.tsx').read_text(encoding='utf-8')):
+            self.assertRegex(doc, '(?i)belum diuji di aplikasi sungguhan'); self.assertIn('--allow-screen', doc)
+        runner = (kit / 'skills/replay/scripts/run_appium_replay.mjs').read_text(encoding='utf-8')
+        for option in ('--mac', '--allow-screen', '--screen-device'):
+            self.assertIn(option, desktop); self.assertIn(option, runner)
 
 
 class LocalizeTest(unittest.TestCase):
@@ -554,6 +568,47 @@ class MobileTest(unittest.TestCase):
             self.assertGreater(grey(run / 'video.mp4', 3.0), 230)
             self.assertLess(grey(run / 'guide' / '001.jpg'), 200)
 
+    def test_mac_step_texts(self):
+        for action, text in (
+            ({'kind': 'click', 'el': {'cls': 'XCUIElementTypeButton', 'desc': 'Masuk'}}, 'Klik tombol **Masuk**'),
+            ({'kind': 'click', 'el': {'cls': 'XCUIElementTypeMenuItem', 'desc': 'Simpan sebagai...'}}, 'Klik menu **Simpan sebagai...**'),
+            ({'kind': 'click', 'el': {'cls': 'XCUIElementTypePopUpButton', 'text': 'IDR'}}, 'Klik pilihan **IDR**'),
+            ({'kind': 'rightclick', 'el': {'cls': 'XCUIElementTypeStaticText', 'text': 'Nota 1'}}, 'Klik kanan **Nota 1**'),
+            ({'kind': 'click', 'from': {'x': 1, 'y': 2}}, 'Klik layar'), ({'kind': 'scroll'}, 'Gulir layar'), ({'kind': 'key', 'value': 'Cmd+s'}, 'Tekan tombol **Cmd+s**'),
+        ):
+            self.assertEqual(collect_mobile.action_text(action, True), text)
+
+    @unittest.skipUnless(shutil.which('ffmpeg'), 'butuh ffmpeg')
+    def test_mac_recording_covers_other_apps_and_ends_with_the_last_look(self):
+        t = self.T0; whole = {'x': 0, 'y': 0, 'w': 1e5, 'h': 1e5}; box = {'x': 100, 'y': 100, 'w': 60, 'h': 30}; vp = {'w': 400, 'h': 300}
+        with tempfile.TemporaryDirectory() as d:
+            src = Path(d) / 'in' / '001'; src.mkdir(parents=True)
+            subprocess.run(['ffmpeg', '-v', 'error', '-y', '-f', 'lavfi', '-i', 'color=white:s=800x600:d=6:r=15', '-pix_fmt', 'yuv420p', str(src / 'video.mp4')], check=True)
+            # asked at 0, answered at 400 ms; 6 s long and stopped at 6200 -> the first frame was made at 200
+            raw = {'platform': 'mac', 'viewport': vp, 'title': 'Masuk', 'status': 'passed', 'startedAt': t + 400, 'recAsked': t, 'recStart': t + 400, 'recStop': t + 6200, 'clockOffset': None, 'endedAt': t + 5200,
+                   'steps': [], 'expects': [], 'logs': [], 'masks': [{'from': t + 2200, 'to': t + 3200, 'box': whole}],
+                   'actions': [{'kind': 'click', 't': t + 1500, 'seen': t + 1000, 'el': {'cls': 'XCUIElementTypeButton', 'desc': 'Masuk'}, 'box': box, 'viewport': vp, 'step': 0},
+                               {'kind': 'click', 't': t + 4500, 'seen': t + 4000, 'el': {'cls': 'XCUIElementTypeButton', 'desc': 'Simpan'}, 'box': box, 'viewport': vp, 'inVideo': False, 'step': 0}]}
+            (src / 'raw.json').write_text(json.dumps(raw), encoding='utf-8')
+            with contextlib.redirect_stderr(io.StringIO()), unittest.mock.patch.dict(os.environ):
+                os.environ.pop('REPLAY_URL', None)
+                collect_mobile.collect_mobile(src.parent, Path(d) / 'app', 'Uji', root=Path(d) / 'rec')
+            run = next((Path(d) / 'rec').glob('*/*/run.json')).parent
+            meta, guide = (json.loads((run / f).read_text(encoding='utf-8')) for f in ('run.json', 'guide.json'))
+            self.assertEqual((meta['videoStart'], meta['approximate']), (trace_capture.iso(t + 200), True))
+            one, two = guide['steps']
+            self.assertEqual((one['outline'], one.get('inVideo'), two.get('outline'), two['inVideo']), (500, None, None, False))
+            def pixel(at, x=350, y=20):
+                out = subprocess.run(['ffmpeg', '-v', 'error', '-ss', str(at), '-i', str(run / 'video.mp4'), '-frames:v', '1', '-vf', f'scale=400:300,crop=4:4:{x}:{y},scale=1:1,format=rgb24', '-f', 'rawvideo', '-'], capture_output=True).stdout
+                return tuple(out[:3])
+            self.assertGreater(min(pixel(1.0)), 230)
+            for at in (1.95, 2.5, 3.2): self.assertLess(max(pixel(at)), 200)  # wider than 2.0-3.0: the start is known only roughly
+            self.assertGreater(min(pixel(3.6)), 230)
+            self.assertLess(pixel(1.1, 95, 110)[1], 160)    # the outline sits left of the button ...
+            self.assertGreater(min(pixel(4.1, 95, 110)), 230)  # ... but not for a step in another window
+            info = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'stream=duration', '-of', 'csv=p=0', str(run / 'video.mp4')], capture_output=True, text=True).stdout
+            self.assertAlmostEqual(float(info), 5.0, delta=.1)
+
     def test_without_ffmpeg_the_raw_video_is_never_kept(self):
         with tempfile.TemporaryDirectory() as d, unittest.mock.patch.dict(os.environ, {'PATH': ''}):
             os.environ.pop('REPLAY_URL', None)
@@ -565,6 +620,62 @@ class MobileTest(unittest.TestCase):
             run = next((Path(d) / 'rec').glob('*/*/run.json'))
             self.assertFalse((run.parent / 'video.mp4').exists())
             self.assertIsNone(json.loads(run.read_text(encoding='utf-8'))['video'])
+
+
+class ElectronTest(unittest.TestCase):
+    W0 = 1_700_000_000_000
+
+    def trace(self, path, clicks):
+        """A trace with a click per (pageId, ms since the start)."""
+        lines = [{'type': 'context-options', 'wallTime': self.W0, 'monotonicTime': 1000, 'options': {}}]
+        for i, (page, at) in enumerate(clicks):
+            lines += [{'type': 'before', 'callId': f'c{i}', 'class': 'Frame', 'method': 'click', 'startTime': 1000 + at, 'params': {'selector': f'text=T{i}'}},
+                      {'type': 'frame-snapshot', 'snapshot': {'callId': f'c{i}', 'pageId': page, 'frameId': 'f', 'snapshotName': f'before@c{i}', 'timestamp': 1000 + at, 'frameUrl': 'file:///x/index.html', 'html': ['HTML', {}]}}]
+        def request(name, at):
+            return {'snapshot': {'_resourceType': 'fetch', 'pageref': 'utama', 'startedDateTime': trace_capture.iso(self.W0 + at), 'request': {'method': 'GET', 'url': f'http://x.test/{name}'}, 'response': {'status': 200, 'content': {'mimeType': 'application/json', 'text': '{}'}}}}
+        with zipfile.ZipFile(path, 'w') as z:
+            z.writestr('0-trace.trace', '\n'.join(map(json.dumps, lines)))
+            z.writestr('0-trace.network', '\n'.join(map(json.dumps, [request('lama', -5000), request('baru', 100)])))
+            z.writestr('1-trace.network', json.dumps(request('baru', 100)))
+
+    def window(self, page, start, end, file='v'):
+        return {'page': page, 'start': self.W0 + start, 'end': self.W0 + end, 'file': file}
+
+    def test_video_is_of_the_window_the_test_used(self):
+        with tempfile.TemporaryDirectory() as d:
+            t = Path(d) / 't.zip'; self.trace(t, [('splash', 100), ('utama', 2000), ('utama', 3000)])
+            splash, main, idle = self.window('splash', 0, 1000), self.window('utama', 1000, 4000), self.window('latar', 0, 9000)
+            with zipfile.ZipFile(t) as z:
+                self.assertIs(trace_capture.main_window(z, [splash, main, idle]), main)
+                # the same window filmed again after the test (Playwright reopens its trace for afterAll)
+                self.assertIs(trace_capture.main_window(z, [self.window('utama', 6000, 6100), main]), main)
+            self.trace(t, [])
+            with zipfile.ZipFile(t) as z: self.assertIs(trace_capture.main_window(z, [splash, idle]), idle)
+
+    def test_requests_of_earlier_tests_and_repeats_are_left_out(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.dict(os.environ, {'REPLAY_GUIDE_BOXES': '0'}):
+            t = Path(d) / 't.zip'; self.trace(t, [('utama', 2000)])
+            out = trace_capture.capture(t, d, [self.window('utama', 50, 4000, 'utama.webm')])
+            self.assertEqual((out['videoFile'], out['videoStart']), ('utama.webm', trace_capture.iso(self.W0 + 50)))
+            self.assertEqual([e['url'].rsplit('/', 1)[-1] for e in out['events'] if e.get('metode')], ['baru'])
+            web = trace_capture.capture(t, d)  # a browser test: as before
+            self.assertNotIn('videoFile', web)
+            self.assertEqual(len([e for e in web['events'] if e.get('metode')]), 3)
+
+    def test_page_address_does_not_tell_where_the_project_is(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertEqual(trace_capture.page_address((Path(d) / 'ruang kas/index.html').as_uri() + '#/masuk', d), 'ruang kas/index.html#/masuk')
+        self.assertEqual(trace_capture.page_address('file:///Users/sari/App.app/index.html', '/lain'), 'index.html')
+        self.assertEqual(trace_capture.page_address('http://x.test/a'), 'http://x.test/a')
+        self.assertIsNone(trace_capture.page_address(None))
+
+    def test_window_videos_must_lie_in_the_results_folder(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d).resolve(); (root / 'hasil').mkdir(); (root / 'hasil/a.webm').write_bytes(b'x'); (root / 'luar.webm').write_bytes(b'x')
+            rows = [{'page': 'p', 'start': 1, 'end': 2, 'file': str(root / f)} for f in ('hasil/a.webm', 'luar.webm', 'hasil/tidak-ada.webm')]
+            att = lambda body: {'attachments': [{'name': 'electron-windows', 'body': base64.b64encode(body).decode()}]}
+            self.assertEqual([Path(w['file']).name for w in collect.electron_windows(att(json.dumps(rows).encode()), root / 'hasil')], ['a.webm'])
+            self.assertEqual(collect.electron_windows(att(b'bukan json'), root), [])
 
 
 class GuideBoxesTest(unittest.TestCase):

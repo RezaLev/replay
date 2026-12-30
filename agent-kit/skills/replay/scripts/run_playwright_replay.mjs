@@ -97,7 +97,6 @@ if (!findPython()) {
 function hookEnv() {
   const env = { REPLAY_MASK: mask ? '1' : '0', REPLAY_ACTION_PAUSE: String(pause) };
   const hook = path.join(scriptDir, 'record_hook.cjs');
-  if (!mask && !pause) return env;
   if (!existsSync(hook)) {
     console.error('Replay: record_hook.cjs tidak ditemukan; kolom rahasia akan terlihat di video.');
     return env;

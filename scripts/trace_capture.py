@@ -1,7 +1,7 @@
 """Extract bounded, redacted evidence from a Playwright trace without exporting the trace."""
 import base64, json, os, re, shutil, subprocess, sys, tempfile, zipfile
 from datetime import datetime, timezone
-from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, quote
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, quote, unquote
 from pathlib import Path
 from localize import localize_action, localize_expect, matcher_arg, describe_locator, short_url, MASK, SECRET_EL
 
@@ -443,6 +443,33 @@ def video_page(z):
         if best is None or (wall,start)<best[0]: best=((wall,start),pid,start)
     return (best[1],best[2]) if best else (None,None)
 
+def main_window(z, windows):
+    """The Electron window (record_electron.cjs: {'page','start','end','file'}, ms) whose video tells the test: the one
+    with the most user actions while it was filmed (not a splash screen, a hidden window, or the part before / after
+    the test when several tests share an app). Without any action: the one filmed longest."""
+    tcalls=_test_calls(z); acts=[]
+    for name in (x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
+        base=None; at={}; page={}
+        for line in z.read(name).splitlines():
+            try:j=json.loads(line)
+            except ValueError:continue
+            if j.get('type')=='context-options': base=j.get('wallTime',0)-j.get('monotonicTime',0)
+            elif j.get('type')=='before' and base is not None and (j.get('class'),j.get('method')) in GUIDE_METHODS: at[j.get('callId')]=base+j.get('startTime',0)
+            elif j.get('type')=='frame-snapshot':
+                sn=j.get('snapshot') or {}; page.setdefault(sn.get('callId'),sn.get('pageId'))
+        acts+=[(page.get(c),t) for c,t in at.items() if not (tcalls.get(c) or {}).get('hidden')]
+    return max(windows,key=lambda w:(sum(1 for p,t in acts if p==w['page'] and w['start']-1000<=t<=w['end']+1000),w['end']-w['start']),default=None)
+
+def page_address(url, project_root=None):
+    """Page URL for the guide. A file of a desktop app: its path in the project (else its name), not where this
+    computer keeps it, which would show the name of whoever ran the test."""
+    if not url or not str(url).lower().startswith('file:'): return scrub(url) if url else None
+    u=urlsplit(url); path=unquote(u.path); name=path.rsplit('/',1)[-1]
+    if project_root:
+        try: name=Path(re.sub(r'^/(?=[A-Za-z]:)','',path)).resolve().relative_to(Path(project_root).resolve()).as_posix()
+        except (ValueError,OSError): pass
+    return name+(f'#{u.fragment}' if u.fragment and not SECRET.search(u.fragment) else '')
+
 def _guide_text(action, title, params, locator, entry, target=(None,None)):
     """Indonesian instruction for a step (values of secret fields stay masked)."""
     p=dict(params or {}); p['locator']=p.get('locator') or locator or ''
@@ -821,7 +848,7 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
             box={'x':bx['x'],'y':bx['y'],'w':bx['width'],'h':bx['height']} if isinstance(bx,dict) and action!='goto' else None
             point={'x':pt['x'],'y':pt['y']} if isinstance(pt,dict) and action!='goto' else None
             steps.append({'_t':marker+base,'action':action,'text':str(scrub(text))[:300],'waktu':iso(base+marker),
-                'url':scrub(url) if url else None,'pageTitle':None,
+                'url':page_address(url,project_root),'pageTitle':None,
                 'ref':pick[1] if pick else None,'viewport':viewport,'box':box,'point':point,'_cid':cid,'_snap':inp.get('snap'),
                 '_page':page,'_mono':marker,'_start':start,'_end':end if isinstance(end,(int,float)) else start,'_fl':fl,'_psnaps':psnaps.get(page) or [],'_calls':page_calls.get(page) or [],
                 '_outline':outlined[-1][1] if outlined else None,'_group':tc and tc.get('step'),'_base':base,'_failed':cid==final or (err and cid not in nodes),'_logs':lg})
@@ -917,19 +944,21 @@ def guide(z, project_root=None, _ignore_recorded=False, vpage=None):
     _NODE_CACHE.clear()
     return {'v':1,'steps':out}, images
 
-def capture(file, project_root=None):
+def capture(file, project_root=None, windows=None):
+    """windows: videos of an Electron app's windows (see main_window); the result's 'videoFile' is the one to show."""
     events=[]; video_start=None; page_id=None
-    explicit_steps=0; fallback_steps=[]
+    explicit_steps=0; fallback_steps=[]; began=float('inf')
     with zipfile.ZipFile(file) as z:
         # the video is of the fixture page (first context), not of whichever trace file sorts first
-        page_id,video_start=video_page(z)
+        window=main_window(z,windows) if windows else None
+        page_id,video_start=(window['page'],window['start']) if window else video_page(z)
         call_page={}
         for name in sorted(x for x in z.namelist() if x.endswith('.trace') and x!='test.trace'):
             base=None
             for line in z.read(name).splitlines():
                 try:j=json.loads(line)
                 except ValueError:continue
-                if j.get('type')=='context-options':base=j.get('wallTime',0)-j.get('monotonicTime',0)
+                if j.get('type')=='context-options':base=j.get('wallTime',0)-j.get('monotonicTime',0); began=min(began,j.get('wallTime',0))
                 if j.get('type')=='frame-snapshot':
                     sn=j.get('snapshot') or {}
                     if sn.get('callId') and sn.get('pageId'): call_page.setdefault(sn['callId'],sn['pageId'])
@@ -971,7 +1000,11 @@ def capture(file, project_root=None):
         except (ValueError,KeyError,TypeError,OSError,zipfile.BadZipFile) as err:
             g,gi={'v':1,'steps':[]},{}; warn_unreadable('panduan tidak dibuat dari trace',err)
         shown=[]; secrets=secret_values(z,shown=shown)
+    if windows:  # an app shared by hooks and tests has several trace parts, each listing the earlier requests
+        # (and those of the tests before this one)
+        seen=set(); fresh=lambda e: (k:=json.dumps(e,sort_keys=True)) not in seen and not seen.add(k) and str(e['waktu'])>=iso(began)[:19]
+        events=[e for e in events if not e.get('metode') or fresh(e)]
     # a value typed into a secret field is masked everywhere else it shows up (other fills, titles, logs, bodies)
     events=_redact(events,secrets); skema=_redact({'langkah':sc['langkah'],'ekspektasi':sc['ekspektasi']},secrets)
     if g['steps']: g=_redact(g,secrets)
-    return {'guide':g if g['steps'] else None,'guideImages':gi,'events':events,'videoStart':iso(video_start) if video_start is not None else None,'hasExplicitSteps':explicit_steps>0,'skema':skema,'secretValues':secrets,'secretShown':bool(shown)}
+    return {'guide':g if g['steps'] else None,'guideImages':gi,'events':events,'videoStart':iso(video_start) if video_start is not None else None,'hasExplicitSteps':explicit_steps>0,'skema':skema,'secretValues':secrets,'secretShown':bool(shown),**({'videoFile':window['file']} if window else {})}
