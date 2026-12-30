@@ -2,6 +2,12 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.13.3 (2026-12-30): Rekaman aplikasi native lebih ringkas
+
+- **Tombol salin perintah tidak lagi muncul untuk rekaman Android, Mac, dan Windows native**, karena perintahnya hanya berlaku untuk tes Playwright. Di tab Batch dan Skema, perintah ulang hanya berisi tes web dan Electron.
+- **Panel Network dan Console disembunyikan di rekaman native.** Daftar Langkah menempati kolom kanan, dan nama langkah yang panjang tampil utuh. Penanda error tetap ada di timeline dan langkah.
+- Berlaku juga di link publik dan untuk rekaman lama. Rekaman web dan Electron tidak berubah.
+
 ## 1.13.2 (2026-12-30): Mulai di sini pindah ke sidebar
 
 - **Tombol Mulai di sini sekarang ada di sidebar**, di atas Panduan, lengkap dengan hitungan langkahnya. Di ponsel, tombolnya ada di menu ☰. Tombol yang melayang di atas halaman dihapus.
