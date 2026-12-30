@@ -1,6 +1,7 @@
 import { zipSync, strToU8 } from 'fflate';
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import type { Hasil, ReportData, ReportFormat } from './types.ts';
+import { LOGO_PNG } from './logo.ts';
 
 export const LABEL: Record<Hasil, string> = { passed: 'Berhasil', failed: 'Gagal', flaky: 'Tidak stabil', skipped: 'Belum dijalankan' };
 const HEAD = ['ID', 'Skenario', 'Langkah', 'Ekspektasi', 'Hasil'];
@@ -74,7 +75,8 @@ export async function toPdf(d: ReportData): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const safe = (t: string) => [...plain(t)].map((c) => { try { font.encodeText(c); return c; } catch { return '?'; } }).join('');
+  // Characters Helvetica (WinAnsi) can't encode become '?'; line breaks are kept so wrap() can split on them.
+  const safe = (t: string) => [...plain(t)].map((c) => { if (c === '\n') return c; try { font.encodeText(c); return c; } catch { return '?'; } }).join('');
   const W = 595, H = 842, M = 36, size = 8, lead = 10.5;
   const ratios = [0.08, 0.22, 0.31, 0.28, 0.11];
   const widths = ratios.map((r) => r * (W - 2 * M));
@@ -93,22 +95,41 @@ export async function toPdf(d: ReportData): Promise<Uint8Array> {
   };
   let page = doc.addPage([W, H]);
   let y = H - M;
-  const text = (t: string, x: number, yy: number, f = font, s = size) => page.drawText(t, { x, y: yy, size: s, font: f, color: rgb(0.1, 0.1, 0.12) });
+  const INK = rgb(0.1, 0.1, 0.12), MUTED = rgb(0.42, 0.42, 0.47), LINE = rgb(0.86, 0.86, 0.89), PRIMARY = rgb(0.43, 0.23, 0.96);
+  const text = (t: string, x: number, yy: number, f = font, s = size, color = INK) => page.drawText(safe(t), { x, y: yy, size: s, font: f, color });
   const header = () => {
+    page.drawRectangle({ x: M, y: y - 14, width: W - 2 * M, height: 14, color: rgb(0.96, 0.96, 0.98) });
     let x = M;
-    HEAD.forEach((h, i) => { text(h, x + 3, y - 8, bold); x += widths[i]; });
+    HEAD.forEach((h, i) => { text(h, x + 3, y - 10, bold); x += widths[i]; });
     y -= 14;
     page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 0.8, color: rgb(0.2, 0.2, 0.2) });
     y -= 4;
   };
   const fresh = () => { page = doc.addPage([W, H]); y = H - M; header(); };
   const m = d.summary;
-  text('Laporan Hasil Pengujian', M, y - 14, bold, 16); y -= 34;
-  text(d.projectName, M, y, bold, 11); y -= 14;
-  text(`Dibuat pada: ${stamp(d.generatedAt)}`, M, y); y -= 20;
-  text('Ringkasan', M, y, bold, 11); y -= 14;
-  for (const l of [`Total pengecekan: ${m.total}`, `Tingkat keberhasilan: ${rateText(d)}`, `Berhasil: ${m.passed}   Gagal: ${m.failed}   Tidak stabil: ${m.flaky}   Belum dijalankan: ${m.skipped}`, verdict(d)]) { text(l, M, y); y -= lead; }
-  y -= 8;
+  // Brand row: logo + name top-left, generation time top-right.
+  page.drawImage(await doc.embedPng(LOGO_PNG), { x: M, y: y - 16, width: 16, height: 16 });
+  text('Replay', M + 21, y - 12, bold, 10);
+  const made = `Dibuat ${stamp(d.generatedAt)}`;
+  text(made, W - M - font.widthOfTextAtSize(made, 8), y - 12, font, 8, MUTED);
+  y -= 50;
+  // Title, then the folder as its subtitle.
+  text('Laporan Hasil Pengujian', M, y, bold, 20); y -= 18;
+  text(d.projectName, M, y, font, 11, MUTED); y -= 14;
+  page.drawLine({ start: { x: M, y }, end: { x: W - M, y }, thickness: 1.2, color: PRIMARY }); y -= 24;
+  // Summary: one row of stat boxes, then the verdict.
+  text('Ringkasan', M, y, bold, 12); y -= 10;
+  const stats: [string, string][] = [['Total', `${m.total}`], ['Keberhasilan', rateText(d)], ['Berhasil', `${m.passed}`], ['Gagal', `${m.failed}`], ['Tidak stabil', `${m.flaky}`], ['Belum dijalankan', `${m.skipped}`]];
+  const bw = (W - 2 * M) / stats.length;
+  stats.forEach(([label, value], i) => {
+    const x = M + i * bw;
+    page.drawRectangle({ x: x + (i ? 3 : 0), y: y - 40, width: bw - 3, height: 40, borderColor: LINE, borderWidth: 0.8 });
+    text(label, x + (i ? 3 : 0) + 8, y - 13, font, 7.5, MUTED);
+    text(value, x + (i ? 3 : 0) + 8, y - 32, bold, 14);
+  });
+  y -= 56;
+  text(verdict(d), M, y, bold, 9.5, m.failed || m.flaky ? rgb(0.78, 0.16, 0.16) : INK); y -= 28;
+  text('Skenario pengujian', M, y, bold, 12); y -= 10;
   header();
   for (const row of cells(d)) {
     const cols = row.map((c, i) => wrap(c, widths[i], font));
@@ -126,10 +147,13 @@ export async function toPdf(d: ReportData): Promise<Uint8Array> {
   const ev = d.scenarios.filter((s) => s.bukti);
   if (ev.length) {
     if (y < M + 40) fresh();
-    y -= 10; text('Bukti kegagalan', M, y, bold, 11); y -= 14;
+    y -= 18; text('Bukti kegagalan', M, y, bold, 12); y -= 16;
     for (const s of ev) for (const l of wrap(`${s.id} ${s.name}: ${s.bukti}`, W - 2 * M, font)) { if (y < M) fresh(); text(l, M, y); y -= lead; }
   }
-  doc.getPages().forEach((p, i, a) => p.drawText(`Halaman ${i + 1} / ${a.length}`, { x: W - M - 60, y: 18, size: 7, font, color: rgb(0.4, 0.4, 0.4) }));
+  doc.getPages().forEach((p, i, a) => {
+    p.drawText(safe(`Replay · Laporan Hasil Pengujian · ${d.projectName}`), { x: M, y: 18, size: 7, font, color: MUTED });
+    p.drawText(`Halaman ${i + 1} / ${a.length}`, { x: W - M - 50, y: 18, size: 7, font, color: MUTED });
+  });
   return doc.save();
 }
 
