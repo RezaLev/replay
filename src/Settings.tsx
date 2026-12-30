@@ -284,10 +284,10 @@ export default function Settings({ user, onNotify, onShowGettingStarted }: Setti
       {onShowGettingStarted && <section className="set-section">
         <div className="set-info">
           <h2 className="adm-h2">Mulai di sini</h2>
-          <p className="adm-sub">Panel langkah awal di kiri bawah. Tampilkan lagi bila sudah ditutup.</p>
+          <p className="adm-sub">Panel langkah awal, dibuka dari sidebar. Tampilkan lagi bila sudah ditutup; langkah yang selesai tetap tercentang.</p>
         </div>
         <div className="set-content">
-          <button type="button" className="ui-btn" onClick={onShowGettingStarted}><Icon name="sparkles" size={15} />Tampilkan lagi</button>
+          <button type="button" className="ui-btn" onClick={onShowGettingStarted}><Icon name="list-checks" size={15} />Tampilkan lagi</button>
         </div>
       </section>}
     </div>

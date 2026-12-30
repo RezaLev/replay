@@ -22,6 +22,8 @@ interface SidebarProps {
   adminActive?: boolean;
   guideActive?: boolean;
   changelogActive?: boolean;
+  /** "Mulai di sini" item; null once the user closed the panel. */
+  gettingStarted?: { count: number; total: number; open: boolean; onToggle: () => void } | null;
   user?: AuthUser | null;
   /** Desktop icon-rail mode (64px). Ignored on mobile, which keeps the drawer. */
   collapsed?: boolean;
@@ -54,7 +56,7 @@ function LogoutDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm
   </UiDialog>;
 }
 
-export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onChangelog, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, changelogActive = false, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
+export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onChangelog, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, changelogActive = false, gettingStarted, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
   const appName = useBrandName();
   const [menu, setMenu] = useState<FolderMenuState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -220,6 +222,9 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
         <button type="button" role="menuitem" className="danger" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('delete', p); }}><Icon name="trash" size={15} /><span>Hapus folder</span></button>
       </div>}
       <nav className="sb-nav sb-bottom-nav" aria-label="Bantuan dan pengaturan">
+        {gettingStarted && <button type="button" aria-label={`Mulai di sini, ${gettingStarted.count} dari ${gettingStarted.total} selesai`} aria-expanded={gettingStarted.open} data-tip={`Mulai di sini · ${gettingStarted.count}/${gettingStarted.total}`} className={`sb-link${gettingStarted.open ? ' active' : ''}`} onClick={() => { close(); gettingStarted.onToggle(); }}>
+          <Icon name="list-checks" size={15} /><span>Mulai di sini</span><small className="sb-count" aria-hidden="true">{gettingStarted.count}/{gettingStarted.total}</small>
+        </button>}
         {onGuide && <button type="button" aria-label="Panduan" data-tip="Panduan" className={`sb-link${guideActive ? ' active' : ''}`} onClick={() => { close(); onGuide(); }}>
           <Icon name="guide" size={15} /><span>Panduan</span>
         </button>}

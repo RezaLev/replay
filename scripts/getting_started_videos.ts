@@ -4,12 +4,14 @@
  *
  *   REPLAY_EMAIL=… REPLAY_PASSWORD=… node scripts/getting_started_videos.ts [baseUrl]
  *
+ * Needs ffmpeg to cut the blank page at the start. Bump `?v=` in src/GettingStarted.tsx afterwards.
  * The signed-in email and folder path are replaced on screen, because the clips ship to every user.
  * ponytail: clips are committed as static assets (~1 MB each); move to R2 if they grow.
  */
 import { chromium, type Page } from '@playwright/test';
 import { mkdirSync, rmSync } from 'node:fs';
 import path from 'node:path';
+import { trimBlankStart } from './trim_blank_start.ts';
 
 const base = process.argv[2] || 'http://127.0.0.1:5180';
 const email = process.env.REPLAY_EMAIL;
@@ -80,7 +82,7 @@ const clips: [string, (page: Page) => Promise<void>][] = [
     await glide(page, '.set-keyform button'); await wait(page, 1500);
   }],
   ['02', async page => { // first run: install the kit through an AI agent
-    await page.goto('/panduan'); await wait(page, 800);
+    await page.goto('/panduan'); await wait(page, 1500);
     await scrollTo(page, 'guide-agent');
     if (await has(page, '#guide-setup-url')) await glide(page, '#guide-setup-url');
     await wait(page, 1000);
@@ -102,7 +104,7 @@ const clips: [string, (page: Page) => Promise<void>][] = [
     await page.keyboard.press('Escape'); await wait(page, 400);
   }],
   ['05', async page => { // CI
-    await page.goto('/panduan'); await wait(page, 800);
+    await page.goto('/panduan'); await wait(page, 1500);
     await scrollTo(page, 'guide-ci'); await wait(page, 1200);
     await page.mouse.wheel(0, 320); await wait(page, 1500);
   }],
@@ -125,6 +127,7 @@ for (const [name, act] of clips) {
   await wait(page, 500);
   await context.close();
   await page.video()!.saveAs(path.join(out, `${name}.webm`));
+  trimBlankStart(path.join(out, `${name}.webm`));
   console.log(`getting-started/${name}.webm`);
 }
 await browser.close();

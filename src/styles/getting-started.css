@@ -1,51 +1,21 @@
-/* ===== Getting started ("Mulai di sini"): floating panel bottom-left, minimizes to a pill ===== */
-/* Dark surface even in light mode, so the panel stands out from the page; buttons inside pick up these tokens. */
-.gs-panel, .gs-pill, .gs-confirm {
-  --background: #221f33;
-  --card: #1c1a2b;
-  --foreground: #ecebf3;
-  --text: #ecebf3;
-  --text-2: #c4c1d4;
-  --text-3: #9a96ad;
-  --muted-foreground: #a9a5bc;
-  --border: #34314a;
-  --input: #3d3a55;
-  --accent: #2a2740;
-  --accent-foreground: #ecebf3;
-  --muted: #26233a;
-  --primary-soft: #3a2f6b;
-  --primary-strong: #c9b8ff;
-  --shadow-xs: none;
-  color-scheme: dark;
-}
+/* ===== Getting started ("Mulai di sini"): panel next to the sidebar, opened from its sidebar item ===== */
 .gs-panel .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-.gs-panel, .gs-pill {
+.gs-panel {
   position: fixed;
   left: calc(256px + 16px);
   bottom: 16px;
   z-index: 80;
 }
-.app-shell.is-rail .gs-panel, .app-shell.is-rail .gs-pill { left: calc(48px + 16px); }
-
-.gs-pill {
-  display: inline-flex; align-items: center; gap: 8px;
-  height: 38px; padding: 0 14px;
-  border: 1px solid var(--border); border-radius: 999px;
-  background: var(--card); color: var(--text); box-shadow: 0 0 0 1px rgb(255 255 255 / .06), var(--shadow-lg);
-  font: inherit; font-size: 13px; cursor: pointer;
-}
-.gs-pill strong { color: var(--primary-strong); font-weight: 600; }
-.gs-pill:hover { border-color: var(--primary); }
-.gs-pill:focus-visible { outline: 0; box-shadow: var(--focus), var(--shadow-md); }
+.app-shell.is-rail .gs-panel { left: calc(48px + 16px); }
 
 .gs-panel {
   width: min(820px, calc(100vw - 256px - 32px));
-  max-height: min(560px, calc(100vh - 32px));
+  max-height: min(604px, calc(100vh - 32px));
   display: flex; flex-direction: column;
   background: var(--card); color: var(--text);
   border: 1px solid var(--border); border-radius: var(--radius-xl);
-  box-shadow: 0 0 0 1px rgb(255 255 255 / .06), 0 28px 60px -12px rgb(12 8 30 / .55), 0 8px 20px -8px rgb(12 8 30 / .35);
+  box-shadow: 0 28px 60px -12px rgb(12 8 30 / .28), 0 8px 20px -8px rgb(12 8 30 / .16);
   overflow: hidden;
 }
 .app-shell.is-rail .gs-panel { width: min(820px, calc(100vw - 48px - 32px)); }
@@ -78,8 +48,8 @@
 .gs-detail { display: flex; flex-direction: column; gap: 10px; padding: 16px 20px 18px; overflow: auto; min-width: 0; }
 .gs-detail h3 { margin: 0; font-size: 17px; font-weight: 600; }
 .gs-detail > p { margin: 0; color: var(--text-2); font-size: 13.5px; }
-.gs-media { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--muted); aspect-ratio: 16 / 9; }
-.gs-media video { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.gs-media { border: 1px solid var(--border); border-radius: var(--radius-lg); overflow: hidden; background: var(--muted); aspect-ratio: 1100 / 650; } /* the clips' own size: no bars beside them */
+.gs-media video { display: block; width: 100%; height: 100%; object-fit: contain; background: var(--muted); }
 .gs-media-empty { display: grid; place-items: center; width: 100%; height: 100%; color: var(--text-3); }
 .gs-foot { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .gs-doc { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; color: var(--text-2); font: inherit; font-size: 13px; text-decoration: underline; cursor: pointer; }
@@ -103,18 +73,17 @@
 .gs-done-art .gs-check { width: 16px; height: 16px; border: 0; background: var(--success); color: #fff; }
 .gs-done-badge { position: absolute; top: -18px; right: -18px; display: grid; place-items: center; width: 44px; height: 44px; border: 3px solid var(--card); border-radius: 50%; background: var(--primary); color: var(--primary-foreground); }
 
-/* Close confirmation (dark, stronger dim behind) */
-dialog.ui-dialog.gs-confirm { width: min(440px, calc(100vw - 32px)); background: var(--card); color: var(--text); border-color: var(--border); }
-dialog.ui-dialog.gs-confirm::backdrop { background: rgb(12 8 30 / .6); }
+/* Close confirmation */
+dialog.ui-dialog.gs-confirm { width: min(440px, calc(100vw - 32px)); }
 .gs-confirm .ui-dialog-head h2 { margin-top: 12px; }
 .gs-confirm-icon { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--input); border-radius: var(--radius-md); background: var(--primary-soft); color: var(--primary-strong); }
 
 /* Phone / tablet: sidebar is a drawer, so the panel becomes a bottom sheet without the video. */
 @media (max-width: 900px) {
-  .gs-panel, .gs-pill, .app-shell.is-rail .gs-panel, .app-shell.is-rail .gs-pill { left: 12px; bottom: 12px; }
+  .gs-panel, .app-shell.is-rail .gs-panel { left: 12px; bottom: 12px; }
   .gs-panel, .gs-panel.big, .app-shell.is-rail .gs-panel, .app-shell.is-rail .gs-panel.big { width: calc(100vw - 24px); max-height: 80vh; }
   .gs-body { grid-template-columns: minmax(0, 1fr); }
   .gs-steps { border-right: 0; border-bottom: 1px solid var(--border); display: flex; overflow-x: auto; gap: 4px; }
   .gs-step { white-space: nowrap; }
-  .gs-media, .gs-head-actions .ui-btn:first-child { display: none; }
+  .gs-media, .gs-video-note, .gs-panel:not(.gs-complete) .gs-head-actions .ui-btn:first-child { display: none; }
 }

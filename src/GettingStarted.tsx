@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import './styles/getting-started.css';
 import { Icon } from './icons.tsx';
 import { pref } from './pref.ts';
@@ -6,7 +6,7 @@ import UiDialog from './UiDialog.tsx';
 import type { Project } from './types';
 
 /**
- * "Mulai di sini": floating getting-started panel (bottom-left, minimizes to a pill). It is a shortcut
+ * "Mulai di sini": getting-started panel next to the sidebar, opened from its sidebar item. It is a shortcut
  * that redirects into the app and the Panduan page; Panduan itself stays plain docs.
  * Step completion comes from data the app already has (API keys, recordings, CI batch ids) plus
  * per-browser flags set by markStep() when the user does something for the first time.
@@ -34,16 +34,11 @@ const STEPS: { id: StepId; title: string; text: string; guide: string; action: s
 
 const FLAG = (id: StepId) => `replay.gs.${id}`;
 const MODE_KEY = 'replay.gs.mode';
+/** '1' once the completion screen was dismissed: reopening then shows the steps instead. */
+const SEEN_KEY = 'replay.gs.seen';
 const EVENT = 'replay-gs';
-/** Clips recorded by scripts/getting_started_videos.ts, one per step. */
-const VIDEO = (i: number) => `/getting-started/${String(i + 1).padStart(2, '0')}.webm`;
-
-/** "Tampilkan lagi" (Pengaturan): forget the per-browser flags and open the panel again. */
-function restart() {
-  for (const id of ['player', 'skema', 'share', 'ci'] as StepId[]) pref.set(FLAG(id), '');
-  pref.set(MODE_KEY, 'open');
-  window.dispatchEvent(new Event(EVENT));
-}
+/** Clips recorded by scripts/getting_started_videos.ts, one per step. Bump v when they change: browsers cache them. */
+const VIDEO = (i: number) => `/getting-started/${String(i + 1).padStart(2, '0')}.webm?v=2`;
 
 /** Record that the user did a step once (Player opened, Skema opened, folder shared/exported, CI marked). */
 export function markStep(id: StepId) {
@@ -84,10 +79,16 @@ export function useGettingStarted(projects: Project[], loggedIn: boolean) {
   // First visit: open for a user without recordings; everyone else starts minimized.
   const effective: Mode = mode ?? (runs.length ? 'min' : 'open');
   const setMode = (m: Mode) => { pref.set(MODE_KEY, m); setModeState(m); };
-  return { done, count, total: STEPS.length, mode: effective, setMode, empty: runs.length === 0, allDone: count === STEPS.length, restart };
+  const allDone = count === STEPS.length;
+  /** "Tampilkan lagi" (Pengaturan): open the panel again, keeping the finished steps. */
+  const reopen = () => { if (allDone) pref.set(SEEN_KEY, '1'); setMode('open'); };
+  /** Completion screen: all steps done and not dismissed yet. */
+  const finished = allDone && pref.get(SEEN_KEY) !== '1';
+  const dismiss = () => { pref.set(SEEN_KEY, '1'); setMode('closed'); };
+  return { done, count, total: STEPS.length, mode: effective, setMode, empty: runs.length === 0, allDone, finished, reopen, dismiss };
 }
 
-export default function GettingStarted({ done, count, total, mode, setMode, empty, allDone, actions }: ReturnType<typeof useGettingStarted> & { actions: StepActions }) {
+export default function GettingStarted({ done, count, total, mode, setMode, empty, allDone, finished, dismiss, actions }: ReturnType<typeof useGettingStarted> & { actions: StepActions }) {
   // Until the user picks a step, show the first one not done yet (done-state loads async, e.g. API keys).
   const [picked, setPicked] = useState<number | null>(null);
   const firstOpen = STEPS.findIndex(s => !done[s.id]);
@@ -99,7 +100,7 @@ export default function GettingStarted({ done, count, total, mode, setMode, empt
   // Nothing recorded yet: show the steps on every visit (page load), even if minimized or closed before.
   useEffect(() => { if (empty && mode !== 'open') setMode('open'); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Just finished the last step: open once more to show the completion screen (unless already dismissed).
-  useEffect(() => { if (allDone && mode === 'min') setMode('open'); }, [allDone]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (finished && mode === 'min') setMode('open'); }, [finished]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (mode !== 'open') return;
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape' && !confirming) setMode('min'); };
@@ -107,22 +108,23 @@ export default function GettingStarted({ done, count, total, mode, setMode, empt
     return () => document.removeEventListener('keydown', esc);
   }, [mode, setMode, confirming]);
 
-  if (mode === 'closed') return null;
-  if (mode === 'min') {
-    return (
-      <button type="button" className="gs-pill" onClick={() => setMode('open')} aria-label={`Buka Mulai di sini, ${count} dari ${total} selesai`}>
-        <Icon name="sparkles" size={15} /><span>Mulai di sini</span><strong>{count}/{total}</strong>
-      </button>
-    );
-  }
+  // Phone: the steps are one scrolling row, keep the chosen one in view.
+  const stepsRef = useRef<HTMLOListElement>(null);
+  useEffect(() => {
+    const list = stepsRef.current;
+    const item = list?.children[sel] as HTMLElement | undefined;
+    if (list && item) list.scrollLeft += item.getBoundingClientRect().left - list.getBoundingClientRect().left - (list.clientWidth - item.offsetWidth) / 2;
+  }, [sel, mode]);
 
-  if (allDone) {
+  if (mode !== 'open') return null;
+
+  if (finished) {
     return (
       <section className="gs-panel gs-complete" role="dialog" aria-label="Mulai di sini selesai" aria-modal="false">
         <header className="gs-head">
           <div><h2>Mulai di sini</h2><p>{total} dari {total} langkah selesai</p></div>
           <div className="gs-head-actions">
-            <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon" onClick={() => setMode('closed')} aria-label="Tutup" title="Tutup"><Icon name="close" size={15} /></button>
+            <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon" onClick={dismiss} aria-label="Tutup" title="Tutup"><Icon name="close" size={15} /></button>
           </div>
         </header>
         <div className="gs-done">
@@ -135,7 +137,7 @@ export default function GettingStarted({ done, count, total, mode, setMode, empt
           </div>
           <h3>Langkah awal selesai</h3>
           <p>Semua langkah sudah Anda kerjakan. Tampilkan lagi kapan saja dari <strong>Pengaturan</strong>.</p>
-          <button type="button" className="ui-btn ui-btn-primary" autoFocus onClick={() => setMode('closed')}>Mengerti</button>
+          <button type="button" className="ui-btn ui-btn-primary" autoFocus onClick={dismiss}>Mengerti</button>
         </div>
       </section>
     );
@@ -154,7 +156,7 @@ export default function GettingStarted({ done, count, total, mode, setMode, empt
   return (
     <section className={`gs-panel${big ? ' big' : ''}`} role="dialog" aria-label="Mulai di sini" aria-modal="false">
       <header className="gs-head">
-        <div><h2>Mulai di sini</h2><p>{total} video singkat · 1 menit · {count} selesai</p></div>
+        <div><h2>Mulai di sini</h2><p><span className="gs-video-note">{total} video singkat · 1 menit · </span>{count} dari {total} selesai</p></div>
         <div className="gs-head-actions">
           <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon" onClick={() => setBig(b => !b)} aria-label={big ? 'Perkecil' : 'Perbesar'} title={big ? 'Perkecil' : 'Perbesar'}><Icon name={big ? 'minimize' : 'maximize'} size={15} /></button>
           <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon" onClick={() => setMode('min')} aria-label="Sembunyikan sementara" title="Sembunyikan sementara"><Icon name="minus" size={15} /></button>
@@ -162,7 +164,7 @@ export default function GettingStarted({ done, count, total, mode, setMode, empt
         </div>
       </header>
       <div className="gs-body">
-        <ol className="gs-steps">
+        <ol className="gs-steps" ref={stepsRef}>
           {STEPS.map((s, i) => (
             <li key={s.id}>
               <button type="button" className={`gs-step${i === sel ? ' active' : ''}${done[s.id] ? ' done' : ''}`} aria-current={i === sel ? 'step' : undefined} onClick={() => setSel(i)}>

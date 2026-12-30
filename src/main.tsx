@@ -430,6 +430,9 @@ function App() {
     onLogout: logout,
     onAddFolder: () => setFolderModal({ action: 'create' }),
     onFolderAction: (action: 'rename' | 'delete' | 'share', project: Project) => setFolderModal({ action, project }),
+    gettingStarted: libraryReady && gs.mode !== 'closed'
+      ? { count: gs.count, total: gs.total, open: gs.mode === 'open', onToggle: () => gs.setMode(gs.mode === 'open' ? 'min' : 'open') }
+      : null,
     user: authUser,
     collapsed: sidebarCollapsed,
     onToggleCollapsed: toggleSidebar,
@@ -501,7 +504,7 @@ function App() {
             onOpenRun={(projectId, runId) => navigate({ view: 'player', projectId, runId })}
           />
         )}
-        {route.view === 'settings' && <Settings user={authUser} onNotify={showToast} onShowGettingStarted={gs.restart} />}
+        {route.view === 'settings' && <Settings user={authUser} onNotify={showToast} onShowGettingStarted={gs.reopen} />}
         {route.view === 'admin' && <Admin user={authUser} onNotify={showToast} />}
         {route.view === 'guide' && <Guide onNotify={showToast} />}
         {route.view === 'changelog' && <Changelog />}
