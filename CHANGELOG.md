@@ -2,6 +2,10 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.13.4 (2026-12-30): Link publik folder bisa dibuka lagi
+
+- **Link publik folder di versi Cloudflare sekarang terbuka tanpa login.** Sebelumnya pengunjung malah diarahkan ke halaman masuk. Link publik satu rekaman tidak terkena masalah ini.
+
 ## 1.13.3 (2026-12-30): Rekaman aplikasi native lebih ringkas
 
 - **Tombol salin perintah tidak lagi muncul untuk rekaman Android, Mac, dan Windows native**, karena perintahnya hanya berlaku untuk tes Playwright. Di tab Batch dan Skema, perintah ulang hanya berisi tes web dan Electron.
