@@ -2,6 +2,19 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.14.0 (2026-12-30): Halaman Panduan lebih mudah diikuti
+
+Kit `7ac104ef964d`
+
+- **Daftar isi Panduan sekarang ada di ponsel dan tablet**, melayang di bawah layar bersama tombol **Ke atas**.
+- **Jalur baru untuk penonton**: kartu **Menonton & berbagi**. Bagian Membaca hasil dan Berbagi pindah ke depan, sebelum Mobile, Desktop, dan CI.
+- **Playwright manual ditulis ulang dari nol**: unduh kit, siapkan config, jalankan, lalu periksa hasilnya. Mulai cepat menjelaskan tanda bahwa rekaman berhasil terkirim.
+- **Penjelasan baru**: mengulang tes yang gagal, mengarsipkan dan menghapus rekaman, arti Kit, Wrapper, MCP, dan Flaky, serta satu daftar **Batas dan kuota**.
+- **Tiap bagian Panduan punya tautan sendiri**, misalnya `/panduan#guide-share`, jadi bisa dikirim ke orang lain.
+- Di ponsel, tabel Panduan tampil sebagai kartu sehingga semua kolom terbaca tanpa digeser.
+- Panel Mulai di sini tidak lagi menutupi halaman Panduan. Buka dari sidebar bila diperlukan.
+- Kit hanya berubah di petunjuknya; cara merekam tetap sama, jadi memperbaruinya tidak mendesak.
+
 ## 1.13.4 (2026-12-30): Link publik folder bisa dibuka lagi
 
 - **Link publik folder di versi Cloudflare sekarang terbuka tanpa login.** Sebelumnya pengunjung malah diarahkan ke halaman masuk. Link publik satu rekaman tidak terkena masalah ini.
