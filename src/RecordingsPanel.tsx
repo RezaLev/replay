@@ -76,8 +76,8 @@ function RecordingRow({ run, project, showOwner, onOpen, menuOpen, menu }: Recor
           {run.shareVisibility === 'public' && <span className="ui-badge ui-badge-accent ui-badge-nodot" title={run.shareExpiresAt ? `Berlaku hingga ${date(run.shareExpiresAt)}` : 'Aktif tanpa kedaluwarsa'}>Publik</span>}
         </span>
       </td>
-      <td className="ui-num">{run.eventCount ?? '—'}</td>
-      <td className="ui-num">{run.noteCount ? run.noteCount : ''}</td>
+      {!run.deleted && <td className="ui-num">{run.eventCount ?? '—'}</td>}
+      {!run.deleted && <td className="ui-num">{run.noteCount ? run.noteCount : ''}</td>}
       <td className="ui-num" title={longLength(run.duration)}>{shortLength(run.duration)}</td>
       {showOwner && (
         <td>
@@ -161,7 +161,7 @@ function RecordingCard({ run, project, onOpen, menuOpen, menu }: RecordingRowPro
   return (
     <article className={`lib-card${menuOpen ? ' menu-open' : ''}${run.deleted ? ' is-deleted' : ''}`} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)}>
       <CardThumb run={run} hovered={hovered && !menuOpen} />
-      {menu && <div className="lib-card-menu">{menu}</div>}
+      {menu && !run.deleted && <div className="lib-card-menu">{menu}</div>}
       <div className="lib-card-body">
         <button type="button" className="lib-open lib-card-open" disabled={run.deleted} tabIndex={run.deleted ? -1 : undefined} aria-label={`Buka rekaman ${run.title}`} onClick={() => { if (!run.deleted) onOpen(project, run); }}>
           {suite && <span className="lib-card-suite" title={suite}>{suite}</span>}
@@ -180,6 +180,7 @@ function RecordingCard({ run, project, onOpen, menuOpen, menu }: RecordingRowPro
             {run.shareVisibility === 'public' && <span className="ui-badge ui-badge-accent ui-badge-nodot" title={run.shareExpiresAt ? `Berlaku hingga ${date(run.shareExpiresAt)}` : 'Aktif tanpa kedaluwarsa'}>Publik</span>}
           </span>
         </div>
+        {run.deleted && menu}
       </div>
     </article>
   );
@@ -249,6 +250,7 @@ export default function RecordingsPanel({ entries, loading, error, onRefresh, on
   }, [view]);
 
   const showOwner = recordings.some(x => x.run.access && x.run.access !== 'owner');
+  const trashView = recordings.some(x => x.run.deleted); // the row buttons take the room of two columns
   const filtered = Boolean(q) || statusFilter !== 'all';
   const filters: [StatusFilter, string][] = [['all', 'Semua'], ['passed', 'Berhasil'], ['failed', 'Gagal']];
   const rowProps = ({ project, run }: Entry) => {
@@ -330,9 +332,9 @@ export default function RecordingsPanel({ entries, loading, error, onRefresh, on
                   <th className="lib-col-thumb"><span className="sr-only">Pratinjau</span></th>
                   <th>Skenario</th>
                   <th>Status</th>
-                  <th>Folder</th>
-                  <th className="ui-num">Event</th>
-                  <th className="ui-num">Catatan</th>
+                  <th className="lib-col-folder">Folder</th>
+                  {!trashView && <th className="ui-num">Event</th>}
+                  {!trashView && <th className="ui-num">Catatan</th>}
                   <th className="ui-num">Durasi</th>
                   {showOwner && <th>Pemilik</th>}
                   <th>Waktu</th>

@@ -258,6 +258,13 @@ export async function emptyTrash(): Promise<{ ok: true }> {
   return { ok: true };
 }
 
+async function restoreAll(): Promise<{ ok: true }> {
+  for (const project of await library()) {
+    for (const run of project.trash) await manageRunAction({ action: 'restore', projectId: project.id, runId: run.id });
+  }
+  return { ok: true };
+}
+
 export interface ManageRunInput {
   action?: string;
   projectId?: string;
@@ -273,6 +280,7 @@ export async function manageRunAction(input: ManageRunInput): Promise<{ ok: true
   invalidateLibrary();
   const { action, projectId, runId, title, destinationId, expiresIn, index, note } = input;
   if (action === 'empty-trash') return emptyTrash();
+  if (action === 'restore-all') return restoreAll();
   if (!validIds(projectId, runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
 
   const folder = action === 'restore' || action === 'purge' ? path.join(root, '.trash', projectId!, runId!) : path.join(root, projectId!, runId!);
@@ -302,7 +310,19 @@ export async function manageRunAction(input: ManageRunInput): Promise<{ ok: true
     invalidateLibrary();
     return { ok: true };
   }
-  if (action === 'purge' || action === 'delete') {
+  if (action === 'delete') {
+    const target = path.join(root, '.trash', projectId!, runId!);
+    await rm(target, { recursive: true, force: true }); // an older copy with the same id
+    await mkdir(path.dirname(target), { recursive: true });
+    if (record.share) {
+      delete record.share; // the public link ends for good, like archiving
+      await writeRun(folder, record);
+    }
+    await rename(folder, target);
+    invalidateLibrary();
+    return { ok: true };
+  }
+  if (action === 'purge') {
     await rm(folder, { recursive: true });
     invalidateLibrary();
     return { ok: true };

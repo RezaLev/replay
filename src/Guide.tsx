@@ -105,7 +105,7 @@ const MCP_TOOLS: [string, string, ReactNode][] = [
   ['get_storage_stats', 'read', <>Pemakaian penyimpanan total dan per folder.</>],
   ['get_share_link', 'share', <>Buat/perbarui tautan publik rekaman (<code>1d</code>, <code>7d</code>, <code>30d</code>, <code>never</code>).</>],
   ['add_annotation', 'write', <>Catatan pada langkah; <code>target: "panduan"</code> mengisi deskripsi langkah Panduan bergambar.</>],
-  ['manage_recording', 'write', <>rename, move, archive, unarchive, delete, atau <code>revoke-share</code> (butuh <code>share</code>).</>],
+  ['manage_recording', 'write', <>rename, move, archive, unarchive, delete (masuk Tempat sampah), atau <code>revoke-share</code> (butuh <code>share</code>).</>],
   ['manage_folder', 'write', <>create, rename, atau delete folder (opsional pindahkan rekaman dulu).</>],
   ['request_upload', 'write', <>Langkah 1 unggah manual: token + URL PUT video &amp; gambar (berlaku 30 menit).</>],
   ['commit_recording', 'write', <>Langkah 2 unggah manual: simpan event, skema, dan langkah Panduan bergambar.</>],
@@ -536,7 +536,7 @@ node ${KIT}/scripts/run_playwright_replay.mjs --title "Uji checkout" --project-r
         <ul className="doc-list">
           <li><strong>Ubah nama</strong> dan <strong>Pindahkan ke folder</strong>.</li>
           <li><strong>Arsipkan</strong> menyembunyikan rekaman tanpa menghapusnya. Buka lewat ikon <strong>Arsip</strong> di kanan atas <strong>Semua rekaman</strong>, lalu pilih <strong>Keluarkan dari arsip</strong> untuk mengembalikannya.</li>
-          <li><strong>Hapus rekaman</strong> menghapus <strong>permanen</strong>, tanpa lewat Tempat sampah. Bila ragu, arsipkan saja.</li>
+          <li><strong>Hapus rekaman</strong> memindahkannya ke <strong>Tempat sampah</strong>, yang dibuka lewat ikon di sebelah Arsip. Di sana rekaman bisa <strong>dipulihkan</strong> atau <strong>dihapus permanen</strong>, satu per satu atau semuanya sekaligus. Tautan publiknya langsung mati.</li>
         </ul>
       </section>
 

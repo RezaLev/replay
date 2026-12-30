@@ -186,6 +186,8 @@ select.ui-input { appearance: auto; }
   .lib-table tr.lib-row .lib-col-title { max-width: none; width: auto; min-width: 0; }
   .lib-table tr.lib-row .lib-col-actions { grid-row: 1 / span 4; grid-column: 3; align-self: center; }
   .lib-table tr.lib-row .lib-col-time { display: block; grid-column: 2; font-size: 12px; }
+  .lib-table tr.lib-row.is-deleted .lib-col-actions { grid-row: auto; grid-column: 1 / -1; margin-top: 8px; }
+  .lib-row.is-deleted .lib-trash-actions .ui-btn { flex: 1 1 auto; }
   .report-detail { grid-template-columns: 1fr; padding-left: 16px; }
   .report-detail-row td.report-preview { display: block; max-width: 280px; padding: 0 16px 16px; }
 }
@@ -257,6 +259,16 @@ select.ui-input { appearance: auto; }
 .lib-skeleton-cards { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 20px; }
 .lib-skeleton-cards .ui-skeleton { height: 250px; border-radius: var(--radius-xl); }
 
+.lib-trash-actions { display: flex; gap: 8px; }
+.lib-trash-actions .ui-btn { height: 34px; padding: 0 12px; gap: 6px; font-size: 13px; }
+@media (max-width: 1240px) { .lib-row.is-deleted .lib-trash-actions { flex-direction: column; } }
+/* room for the title: the folder name is already under it */
+@media (min-width: 901px) and (max-width: 1240px) { .lib-table:has(.is-deleted) .lib-col-folder { display: none; } }
+@media (min-width: 901px) and (max-width: 1100px) { .lib-table:has(.is-deleted) .ui-num { display: none; } }
+@media (max-width: 900px) { .lib-row.is-deleted .lib-trash-actions { flex-direction: row; } }
+.lib-card-body > .lib-trash-actions { position: relative; z-index: 1; margin-top: 14px; }
+.lib-card-body > .lib-trash-actions .ui-btn { flex: 1 1 auto; }
+
 @media (hover: none) { .lib-card-menu { opacity: 1; } }
 @media (max-width: 900px) {
   .lib-grid, .lib-skeleton-cards { grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
@@ -303,7 +315,7 @@ select.ui-input { appearance: auto; }
 .lib-viewtoggle:focus-visible { outline: 0; box-shadow: var(--focus); }
 .lib-newfolder { margin-left: 0; }
 
-.lib-grid { grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 20px; }
+.lib-grid { grid-template-columns: repeat(auto-fill, minmax(min(300px, 100%), 1fr)); gap: 20px; }
 .lib-card { box-shadow: 0 4px 14px -6px rgb(59 31 143 / .08); }
 .lib-card-thumb { background: linear-gradient(160deg, #EFEAFD, #DCD2FB); }
 .lib-card-play { width: 48px; height: 48px; background: rgb(23 19 31 / .7); color: #fff; backdrop-filter: blur(8px); }

@@ -634,7 +634,7 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
     );
     assert.equal(cappedRes.status, 507);
 
-    // Deleting the run removes guide objects from R2
+    // Deleting moves the run to the trash; purging it there removes the guide objects from R2
     const gKey = (n: string) => `recordings/${initJson.projectId}/${initJson.runId}/${n}`;
     assert.ok(await env.BUCKET.head(gKey('guide.json')));
     assert.ok(await env.BUCKET.head(gKey('guide/001.jpg')));
@@ -656,6 +656,16 @@ test('Cloudflare Workers auth, upload (fallback PUT & R2 presigned), MCP, range 
       env,
     );
     assert.equal(delMcp.status, 200);
+    assert.ok(await env.BUCKET.head(gKey('guide.json')), 'delete only moves the run to the trash, its files stay');
+    const purge = await appWorker.fetch(
+      new Request('https://app.example.workers.dev/api/replay/recordings/action', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${rwKey.key}` },
+        body: JSON.stringify({ action: 'purge', projectId: initJson.projectId, runId: initJson.runId }),
+      }),
+      env,
+    );
+    assert.equal(purge.status, 200);
     assert.equal(await env.BUCKET.head(gKey('guide.json')), null);
     assert.equal(await env.BUCKET.head(gKey('guide/001.jpg')), null);
     assert.equal(await env.BUCKET.head(gKey('guide/003.webp')), null);
@@ -2212,6 +2222,97 @@ test('import skenario: 2000 scenarios go in a few multi-row INSERTs (≤ 100 bou
   }
 });
 
+test('tempat sampah: delete keeps the files, restore brings the run back, bulk actions touch only own folders', async () => {
+  const { sqlite, env } = await setupEnv();
+  try {
+    const now = new Date().toISOString();
+    const session = (id: string) => {
+      sqlite
+        .prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES (?, ?, 'x', 'x', 'user', 'active', ?)")
+        .run(id, `${id}@example.com`, now);
+      const token = `session-${id}`;
+      sqlite
+        .prepare('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES (?, ?, ?)')
+        .run(createHash('sha256').update(token).digest('hex'), id, new Date(Date.now() + 3600_000).toISOString());
+      return `replay_session=${token}`;
+    };
+    const owner = session('u-owner');
+    const guest = session('u-guest');
+    const other = session('u-other');
+    const P1 = 'a'.repeat(16);
+    const P2 = 'b'.repeat(16);
+    sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, 'Satu', '', 'u-owner', ?)").run(P1, now);
+    sqlite.prepare("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, 'Dua', '', 'u-other', ?)").run(P2, now);
+    const rid = (n: number) => String(n).padStart(20, '0');
+    const key = (p: string, n: number, file: string) => `recordings/${p}/${rid(n)}/${file}`;
+    const addRun = async (p: string, n: number, deleted = false) => {
+      const record = { id: rid(n), projectId: p, title: `Tes ${n}`, status: 'passed', events: [], share: { visibility: 'public', tokenHash: 'x', expiresAt: null } };
+      await env.BUCKET.put(key(p, n, 'run.json'), JSON.stringify(record));
+      await env.BUCKET.put(key(p, n, 'video.webm'), 'video');
+      sqlite
+        .prepare("INSERT INTO runs (project_id, id, title, status, video_key, video_ext, deleted_at, created_at) VALUES (?, ?, ?, 'passed', ?, 'webm', ?, ?)")
+        .run(p, rid(n), `Tes ${n}`, key(p, n, 'video.webm'), deleted ? now : null, now);
+    };
+    const share = sqlite.prepare(
+      "INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES (?, ?, ?, ?, 'u-guest', 'u-owner', ?)",
+    );
+    const count = (sql: string) => Number((sqlite.prepare(sql).get() as { n: number }).n);
+    const call = (cookie: string, path: string, body?: unknown) =>
+      appWorker.fetch(
+        new Request(`https://app.example.workers.dev${path}`, {
+          method: body ? 'POST' : 'GET',
+          headers: { Cookie: cookie, Origin: 'https://app.example.workers.dev', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+          ...(body ? { body: JSON.stringify(body) } : {}),
+        }),
+        env,
+      );
+    const act = async (cookie: string, action: string, n?: number) =>
+      (await call(cookie, '/api/replay/recordings/action', { action, ...(n ? { projectId: P1, runId: rid(n) } : {}) })).status;
+    const video = async (cookie: string) => (await call(cookie, `/replay-files/${P1}/${rid(1)}/video.webm`)).status;
+
+    await addRun(P1, 1);
+    share.run('s1', 'recording', P1, rid(1), now);
+    sqlite
+      .prepare("INSERT INTO shares (token_hash, project_id, run_id, visibility, expires_at, created_at) VALUES ('h', ?, ?, 'public', NULL, ?)")
+      .run(P1, rid(1), now);
+    assert.equal(await video(guest), 200);
+
+    // delete: trashed, not gone. The public link ends, the user share waits for a restore, others lose the video at once.
+    assert.equal(await act(owner, 'purge', 1), 404, 'an active run cannot be purged directly');
+    assert.equal(await act(other, 'delete', 1), 403);
+    assert.equal(await act(owner, 'delete', 1), 200);
+    assert.ok(await env.BUCKET.head(key(P1, 1, 'video.webm')));
+    assert.equal(count('SELECT COUNT(*) AS n FROM shares'), 0);
+    assert.equal(count('SELECT COUNT(*) AS n FROM user_shares'), 1);
+    assert.equal((await (await env.BUCKET.get(key(P1, 1, 'run.json')))!.json<{ share?: unknown }>()).share, undefined);
+    assert.equal(await video(guest), 404);
+    assert.equal(await video(owner), 200);
+    assert.equal(await act(owner, 'delete', 1), 404, 'already in the trash');
+
+    assert.equal(await act(owner, 'restore', 1), 200);
+    assert.equal(await video(guest), 200);
+
+    // Bulk actions: more than one purge round, and never someone else's trash.
+    for (let n = 2; n <= 60; n++) await addRun(P1, n, true);
+    await addRun(P2, 90, true);
+    assert.equal(await act(owner, 'restore-all'), 200);
+    assert.equal(count(`SELECT COUNT(*) AS n FROM runs WHERE project_id = '${P1}' AND deleted_at IS NULL`), 60);
+    assert.equal(count(`SELECT COUNT(*) AS n FROM runs WHERE project_id = '${P2}' AND deleted_at IS NOT NULL`), 1);
+
+    sqlite.prepare('UPDATE runs SET deleted_at = ? WHERE project_id = ? AND id <> ?').run(now, P1, rid(2));
+    assert.equal(await act(owner, 'empty-trash'), 200);
+    assert.deepEqual(sqlite.prepare('SELECT id FROM runs WHERE project_id = ?').all(P1).map((r) => (r as { id: string }).id), [rid(2)]);
+    assert.equal(count('SELECT COUNT(*) AS n FROM user_shares'), 0, 'shares of purged runs go too');
+    assert.equal(await env.BUCKET.head(key(P1, 1, 'video.webm')), null);
+    assert.equal(await env.BUCKET.head(key(P1, 60, 'run.json')), null);
+    assert.ok(await env.BUCKET.head(key(P1, 2, 'video.webm')));
+    assert.ok(await env.BUCKET.head(key(P2, 90, 'video.webm')));
+    assert.equal(await act(owner, 'empty-trash'), 200, 'an empty trash is fine');
+  } finally {
+    sqlite.close();
+  }
+});
+
 test('pertama tercatat: D1 upgrade keeps old rows; the date survives replace and merge, and recording-only shares do not get it', async () => {
   const { sqlite, env } = await setupEnv();
   try {
@@ -2345,6 +2446,50 @@ test('pertama tercatat: dev mode keeps the date too, including an old catalog.js
     await rm(file('catalog-first-seen.json'));
     await writeCatalog([A, B]);
     assert.deepEqual(await report(), { [A]: null, [B]: '2026-12-05T00:00:00.000Z' });
+  } finally {
+    await rm(tmp, { recursive: true, force: true });
+  }
+});
+
+test('tempat sampah: dev mode moves a deleted run to .trash, restores and purges it', async () => {
+  const tmp = await mkdtemp(path.join(os.tmpdir(), 'replay-dev-')); // a copy, as above
+  try {
+    for (const dir of ['scripts', 'shared']) await cp(path.join(rootDir, dir), path.join(tmp, dir), { recursive: true });
+    await writeFile(path.join(tmp, 'package.json'), '{"type":"module"}');
+    const dev = (await import(pathToFileURL(path.join(tmp, 'scripts', 'recordings.ts')).href)) as typeof import('../scripts/recordings.ts');
+    const P = 'c'.repeat(16);
+    const ids = ['1'.repeat(20), '2'.repeat(20)];
+    const write = async (id: string) => {
+      const dir = path.join(tmp, 'recordings', P, id);
+      await mkdir(dir, { recursive: true });
+      await writeFile(path.join(dir, 'run.json'), JSON.stringify({ id, projectId: P, title: id, status: 'passed', events: [], share: { visibility: 'public', tokenHash: 'x', expiresAt: null } }));
+    };
+    for (const id of ids) await write(id);
+    await writeFile(path.join(tmp, 'recordings', P, 'project.json'), JSON.stringify({ id: P, name: 'P', path: '/p' }));
+    const state = async () => {
+      const [p] = await dev.library();
+      return { runs: p.runs.map((r) => r.id).sort(), trash: p.trash.map((r) => r.id).sort() };
+    };
+    const act = (action: string, runId?: string) => dev.manageRunAction({ action, projectId: P, runId });
+
+    await act('delete', ids[0]);
+    assert.deepEqual(await state(), { runs: [ids[1]], trash: [ids[0]] });
+    await act('restore', ids[0]);
+    assert.deepEqual(await state(), { runs: ids, trash: [] });
+    assert.equal((await dev.library())[0].runs.find((r) => r.id === ids[0])?.shareVisibility, 'private');
+
+    await act('delete', ids[0]);
+    await write(ids[0]); // the same run synced again while its old copy is in the trash
+    for (const id of ids) await act('delete', id);
+    assert.deepEqual(await state(), { runs: [], trash: ids });
+    await act('restore-all');
+    assert.deepEqual(await state(), { runs: ids, trash: [] });
+
+    for (const id of ids) await act('delete', id);
+    await act('purge', ids[0]);
+    assert.deepEqual(await state(), { runs: [], trash: [ids[1]] });
+    await act('empty-trash');
+    assert.deepEqual(await state(), { runs: [], trash: [] });
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }

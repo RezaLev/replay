@@ -199,7 +199,7 @@ Pastikan juga aturan **Default Multipart Abort Rule** aktif untuk membersihkan s
 ### 4. Hemat Ukuran Rekaman Playwright & Hindari Loop Upload
 - Rekam video dengan viewport standar secukupnya (mis. 1280×720) dan hanya jalankan saat verifikasi E2E yang perlu bukti visual, bukan di setiap unit test.
 - Saat menjalankan `scripts/collect.py` secara remote (`REPLAY_URL` + `REPLAY_API_KEY`), pastikan scope API key dibatasi ke `write` saja (atau `read,write`) jika agent tidak perlu membuat link publik.
-- Hapus folder uji coba / rekaman tidak terpakai lewat UI atau MCP `manage_folder` / `manage_recording` (`action: "delete"` menghapus row D1 dan objek R2 sekaligus).
+- Hapus folder uji coba / rekaman tidak terpakai lewat UI atau MCP `manage_folder` / `manage_recording`. `manage_recording` dengan `action: "delete"` hanya memindahkan rekaman ke Tempat sampah; ruang R2 baru kosong setelah **Hapus permanen** atau **Hapus semua** di halaman Tempat sampah.
 
 ### 5. Opsi Lapisan Proteksi Tambahan (Cloudflare Access)
 Untuk tim internal, Anda bisa menambahkan **Cloudflare Zero Trust / Access** gratis hingga **50 user** di depan domain `replay-app` (biarkan `replay-share` tanpa Access agar tautan `/s/<token>` tetap bisa dibuka publik).

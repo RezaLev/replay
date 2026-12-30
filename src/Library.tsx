@@ -10,6 +10,7 @@ import HistoryModal from './HistoryModal.tsx';
 import {
   ManageDialog,
   RecordingDropdown,
+  TrashActions,
   runImmediateRecordingAction,
   type ManageTarget,
   type RecordingAction,
@@ -21,45 +22,53 @@ import SharePill from './SharePill.tsx';
 import type { LibraryTab, ListKind } from './routes.ts';
 import type { Project, RunSummary } from './types';
 
-function EmptyTrashDialog({ count, onClose, onDone, onNotify }: { count: number; onClose: () => void; onDone: () => Promise<void>; onNotify?: (text: string, tone?: 'ok' | 'error') => void }) {
+type TrashAllAction = 'restore-all' | 'empty-trash';
+
+/** Confirms an action on the whole trash: restore everything or delete everything. */
+function TrashAllDialog({ action, count, onClose, onDone, onNotify }: { action: TrashAllAction; count: number; onClose: () => void; onDone: () => Promise<void>; onNotify?: (text: string, tone?: 'ok' | 'error') => void }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const restore = action === 'restore-all';
+  const title = restore ? 'Pulihkan semua' : 'Hapus semua';
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setPending(true);
     setError('');
+    const failed = restore ? 'Gagal memulihkan rekaman.' : 'Gagal mengosongkan Tempat sampah.';
     try {
       const r = await fetch('/api/replay/recordings/action', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'empty-trash' }),
+        body: JSON.stringify({ action }),
       });
       const d = await r.json();
-      if (!r.ok) throw Error(d.error || 'Gagal mengosongkan tempat sampah.');
+      if (!r.ok) throw Error(d.error || failed);
       await onDone();
-      onNotify?.('Tempat sampah dikosongkan.');
+      onNotify?.(restore ? 'Semua rekaman dipulihkan.' : 'Tempat sampah dikosongkan.');
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Gagal mengosongkan tempat sampah.');
+      setError(err instanceof Error ? err.message : failed);
     } finally {
       setPending(false);
     }
   }
 
   return (
-    <UiDialog className="ui-dialog" onClose={onClose} aria-label="Kosongkan tempat sampah">
+    <UiDialog className="ui-dialog" onClose={onClose} aria-label={title}>
       <form onSubmit={submit}>
         <div className="ui-dialog-head">
-          <div><span className="ui-dialog-eyebrow">Tempat sampah</span><h2>Kosongkan tempat sampah</h2></div>
+          <div><span className="ui-dialog-eyebrow">Tempat sampah</span><h2>{title}</h2></div>
           <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon" onClick={onClose} aria-label="Tutup"><Icon name="close" size={16} /></button>
         </div>
         <div className="ui-dialog-body">
-          <p className="ui-dialog-text">Semua <strong>{count} rekaman</strong> di tempat sampah akan dihapus permanen dan tidak dapat dipulihkan.</p>
+          <p className="ui-dialog-text">{restore
+            ? <>Semua <strong>{count} rekaman</strong> di Tempat sampah akan dikembalikan ke folder asalnya.</>
+            : <>Semua <strong>{count} rekaman</strong> di Tempat sampah akan dihapus permanen dan tidak dapat dipulihkan.</>}</p>
           {error && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
         </div>
         <div className="ui-dialog-foot">
           <button type="button" className="ui-btn" onClick={onClose} disabled={pending}>Batal</button>
-          <button className="ui-btn ui-btn-primary ui-btn-danger" disabled={pending}>{pending ? 'Menghapus…' : 'Kosongkan'}</button>
+          <button className={`ui-btn ui-btn-primary${restore ? '' : ' ui-btn-danger'}`} disabled={pending}>{pending ? (restore ? 'Memulihkan…' : 'Menghapus…') : title}</button>
         </div>
       </form>
     </UiDialog>
@@ -89,7 +98,7 @@ interface LibraryProps {
 
 export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onGuide, onAddFolder, onShare, onNotify, tab, folderId, onTabChange, onOpenRun }: LibraryProps) {
   const [target, setTarget] = useState<ManageTarget | null>(null);
-  const [emptyTrashOpen, setEmptyTrashOpen] = useState(false);
+  const [trashAll, setTrashAll] = useState<TrashAllAction | null>(null);
   const [actionError, setActionError] = useState('');
   const [folderView, setFolderView] = useState<'skema' | 'rekaman' | 'batch'>('skema');
   const [logTarget, setLogTarget] = useState<{ projectId: string; runId: string } | null>(null);
@@ -133,15 +142,16 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   const readOnlyFolder = Boolean(selected && selected.access && selected.access !== 'owner');
   const pageSub = selected
     ? `${selected.path || 'Folder proyek'}${readOnlyFolder && selected.ownerEmail ? ` · Pemilik: ${selected.ownerEmail}` : ''}`
-    : tab === 'archive' ? 'Rekaman yang diarsipkan dapat dipulihkan.' : tab === 'trash' ? 'Rekaman yang dihapus dapat dipulihkan ke folder asal.' : 'Hasil pengujian end-to-end dari seluruh folder Anda.';
+    : tab === 'archive' ? 'Rekaman yang diarsipkan dapat dipulihkan.' : tab === 'trash' ? 'Rekaman yang dihapus disimpan di sini sampai Anda memulihkannya atau menghapusnya permanen.' : 'Hasil pengujian end-to-end dari seluruh folder Anda.';
 
   const actions = (
     <>
       {selected && skemaView && <ExportMenu projectId={selected.id} />}
       {selected && !readOnlyFolder && onShare && <button type="button" className="ui-btn lib-share" onClick={() => onShare(selected)}><Icon name="share" size={16} />Bagikan</button>}
-      {!selected && tab === 'trash' && trash.length > 0 && (
-        <button type="button" className="ui-btn ui-btn-danger" onClick={() => setEmptyTrashOpen(true)}>Kosongkan sampah</button>
-      )}
+      {!selected && tab === 'trash' && trash.length > 0 && <>
+        <button type="button" className="ui-btn" onClick={() => setTrashAll('restore-all')}><Icon name="restore" size={16} />Pulihkan semua</button>
+        <button type="button" className="ui-btn ui-btn-danger" onClick={() => setTrashAll('empty-trash')}><Icon name="trash" size={16} />Hapus semua</button>
+      </>}
       <button type="button" className={`ui-btn ui-btn-icon lib-toggle${!selected && tab === 'archive' ? ' on' : ''}`} aria-label="Arsip" aria-pressed={!selected && tab === 'archive'} title="Arsip" onClick={() => toggleView('archive')}><Icon name="archive" size={16} /></button>
       <button type="button" className={`ui-btn ui-btn-icon lib-toggle${!selected && tab === 'trash' ? ' on' : ''}`} aria-label="Tempat sampah" aria-pressed={!selected && tab === 'trash'} title="Tempat sampah" onClick={() => toggleView('trash')}><Icon name="trash" size={16} /></button>
       {onAddFolder && <button type="button" className="ui-btn ui-btn-primary lib-newfolder" onClick={onAddFolder}><Icon name="folder-plus" size={16} />Folder baru</button>}
@@ -149,7 +159,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   );
 
   const emptyTitle = selected ? 'Folder ini masih kosong' : tab === 'archive' ? 'Arsip masih kosong' : tab === 'trash' ? 'Tempat sampah kosong' : 'Belum ada rekaman';
-  const emptyText = selected ? 'Belum ada rekaman tersimpan di folder ini.' : tab === 'archive' ? 'Rekaman yang Anda arsipkan akan muncul di sini.' : tab === 'trash' ? 'Rekaman yang ada di tempat sampah dapat dipulihkan atau dihapus permanen.' : 'Jalankan pengujian untuk menambahkan rekaman di sini.';
+  const emptyText = selected ? 'Belum ada rekaman tersimpan di folder ini.' : tab === 'archive' ? 'Rekaman yang Anda arsipkan akan muncul di sini.' : tab === 'trash' ? 'Rekaman yang Anda hapus akan muncul di sini dan bisa dipulihkan.' : 'Jalankan pengujian untuk menambahkan rekaman di sini.';
 
   return (
     <>
@@ -182,6 +192,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
               if (run.access === 'shared' || run.access === 'admin') {
                 return run.deleted ? null : <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon record-manage lib-log-btn" aria-label={`Log pengujian ${run.title}`} title="Riwayat pengujian" onClick={e => { e.stopPropagation(); log(); }}><Icon name="history" size={16} /></button>;
               }
+              if (run.deleted) return <TrashActions run={run} onRestore={() => handleMenuAction(project, run, 'restore')} onPurge={() => void handleMenuAction(project, run, 'purge')} />;
               return <RecordingDropdown project={project} run={run} open={menu.open} onToggle={menu.toggle} onClose={menu.close} onAction={(p, r, a) => { menu.close(); void handleMenuAction(p, r, a); }} onLog={log} />;
             }}
           />
@@ -198,7 +209,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
           onOpenRun={onOpenRun}
         />
       )}
-      {emptyTrashOpen && <EmptyTrashDialog count={trash.length} onClose={() => setEmptyTrashOpen(false)} onDone={onRefresh} onNotify={onNotify} />}
+      {trashAll && <TrashAllDialog action={trashAll} count={trash.length} onClose={() => setTrashAll(null)} onDone={onRefresh} onNotify={onNotify} />}
     </>
   );
 }

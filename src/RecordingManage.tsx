@@ -161,6 +161,17 @@ export function RecordingDropdown({
   );
 }
 
+/** Tempat sampah: both choices stay visible on the item instead of inside the ⋯ menu. */
+export function TrashActions({ run, onRestore, onPurge }: { run: RunSummary; onRestore: () => Promise<void>; onPurge: () => void }) {
+  const [pending, setPending] = useState(false);
+  return (
+    <div className="lib-trash-actions">
+      <button type="button" className="ui-btn" disabled={pending} aria-label={`Pulihkan ${run.title}`} onClick={async () => { setPending(true); await onRestore(); setPending(false); }}><Icon name="restore" size={15} />Pulihkan</button>
+      <button type="button" className="ui-btn ui-btn-danger" disabled={pending} aria-label={`Hapus permanen ${run.title}`} onClick={onPurge}><Icon name="trash" size={15} />Hapus permanen</button>
+    </div>
+  );
+}
+
 interface ManageDialogProps {
   target: ManageTarget;
   projects: Project[];
@@ -217,7 +228,7 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
           'share-private': 'Akses publik dicabut.',
           rename: 'Nama rekaman diperbarui.',
           move: 'Rekaman dipindahkan.',
-          delete: 'Rekaman dihapus permanen.',
+          delete: 'Rekaman dipindahkan ke Tempat sampah.',
           purge: 'Rekaman dihapus permanen.',
         };
         if (msg[sentAction]) onNotify?.(msg[sentAction]);
@@ -274,14 +285,14 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
             const ownedTargets = projects.filter(p => p.id !== target.project.id && p.access !== 'shared' && p.access !== 'admin');
             return <label className="ui-field"><span>Folder tujuan</span><select className="ui-input" required value={destination} onChange={e => setDestination(e.target.value)}><option value="">Pilih folder tujuan</option>{ownedTargets.map(p => <option key={p.id} value={p.id}>{p.path ? `${p.name} — ${p.path}` : p.name}</option>)}</select>{ownedTargets.length === 0 && <small>Belum ada folder milik sendiri lain.</small>}</label>;
           })()}
-          {action === 'delete' && <p className="ui-dialog-text">Rekaman akan dihapus permanen dan tidak dapat dipulihkan.</p>}
-          {action === 'purge' && <p className="ui-dialog-text">Rekaman akan dihapus permanen dari tempat sampah.</p>}
+          {action === 'delete' && <p className="ui-dialog-text">Rekaman dipindahkan ke <strong>Tempat sampah</strong> dan masih bisa dipulihkan dari sana.{target.run.shareVisibility === 'public' && ' Tautan publiknya langsung mati dan tidak aktif lagi setelah dipulihkan.'}</p>}
+          {action === 'purge' && <p className="ui-dialog-text">Rekaman akan dihapus permanen dan tidak dapat dipulihkan.</p>}
           {error && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
         </div>
         <div className="ui-dialog-foot">
           <button type="button" className="ui-btn" onClick={onClose} disabled={pending}>{shareLink ? 'Tutup' : 'Batal'}</button>
           <button className={`ui-btn ui-btn-primary${(action === 'delete' || action === 'purge') ? ' ui-btn-danger' : ''}`} disabled={pending || (action === 'move' && !destination)}>
-            {pending ? 'Menyimpan…' : action === 'delete' || action === 'purge' ? 'Hapus permanen' : action === 'share' && visibility === 'public' ? 'Buat tautan' : 'Simpan'}
+            {pending ? 'Menyimpan…' : action === 'delete' ? 'Hapus' : action === 'purge' ? 'Hapus permanen' : action === 'share' && visibility === 'public' ? 'Buat tautan' : 'Simpan'}
           </button>
         </div>
       </form>

@@ -134,7 +134,7 @@ const TOOLS = [
   },
   {
     name: 'manage_recording',
-    description: 'Kelola rekaman: rename, move ke folder lain, archive/unarchive, delete permanen, atau revoke-share.',
+    description: 'Kelola rekaman: rename, move ke folder lain, archive/unarchive, delete (masuk Tempat sampah; dipulihkan atau dihapus permanen lewat halaman Replay), atau revoke-share.',
     inputSchema: {
       type: 'object',
       properties: {

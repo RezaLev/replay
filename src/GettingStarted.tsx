@@ -51,7 +51,8 @@ export function markStep(id: StepId) {
 export function useGettingStarted(projects: Project[], loggedIn: boolean, quiet = false) {
   const [, bump] = useState(0);
   const [hasKey, setHasKey] = useState(false);
-  const runs = projects.flatMap(p => p.runs);
+  // Trashed runs count too: whoever deleted their recordings has recorded before.
+  const runs = projects.flatMap(p => [...p.runs, ...(p.trash || [])]);
   const [mode, setModeState] = useState<Mode | null>(() => pref.get(MODE_KEY) as Mode | null);
   // On a quiet page an open panel stays minimized until the user opens it there; elsewhere it shows again.
   const [openedHere, setOpenedHere] = useState(false);

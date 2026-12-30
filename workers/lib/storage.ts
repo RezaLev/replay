@@ -343,7 +343,16 @@ export async function assertRunReadAccess(
     .first<ProjectRow>();
   if (!project) throw httpError(404, 'Rekaman atau folder tidak ditemukan.');
   if (project.owner_user_id === actor.userId) return { project, access: 'owner' };
-  if (actor.role === 'admin') return { project, access: 'admin' };
+  // Trashed runs exist only for the folder owner, also when their files are requested directly.
+  const notTrashed = async <T>(value: T): Promise<T> => {
+    const trashed = await db
+      .prepare('SELECT id FROM runs WHERE project_id = ? AND id = ? AND deleted_at IS NOT NULL')
+      .bind(projectId, runId)
+      .first<{ id: string }>();
+    if (trashed) throw httpError(404, 'Rekaman atau folder tidak ditemukan.');
+    return value;
+  };
+  if (actor.role === 'admin') return notTrashed({ project, access: 'admin' as const });
   const shared = await db
     .prepare(
       `SELECT id FROM user_shares
@@ -352,7 +361,7 @@ export async function assertRunReadAccess(
     )
     .bind(projectId, actor.userId, runId)
     .first<{ id: string }>();
-  if (shared) return { project, access: 'shared' };
+  if (shared) return notTrashed({ project, access: 'shared' as const });
   throw httpError(403, 'Anda tidak memiliki akses ke rekaman ini.');
 }
 
@@ -743,15 +752,10 @@ export async function deleteProject(
   }
 
   const { results: remaining } = await db
-    .prepare('SELECT id, video_key FROM runs WHERE project_id = ?')
+    .prepare('SELECT project_id, id, video_key FROM runs WHERE project_id = ?')
     .bind(projectId)
-    .all<{ id: string; video_key: string | null }>();
-  const r2Keys: string[] = [];
-  for (const r of remaining) {
-    r2Keys.push(runJsonKey(projectId, r.id), ...(await guideObjectKeys(bucket, projectId, r.id)));
-    if (r.video_key) r2Keys.push(r.video_key);
-  }
-  if (r2Keys.length) await bucket.delete(r2Keys);
+    .all<RunRef>();
+  await purgeRuns(db, bucket, remaining);
 
   await db.batch([
     db.prepare('DELETE FROM user_shares WHERE project_id = ?').bind(projectId),
@@ -797,6 +801,41 @@ export async function shareProjectPrivate(db: D1Database, projectId: unknown, ac
   return { ok: true };
 }
 
+type RunRef = Pick<RunRow, 'project_id' | 'id' | 'video_key'>;
+
+/** Runs purged per round: the OR list below binds two params per run and D1 allows 100 per statement. */
+const PURGE_CHUNK = 25;
+/** R2 deletes at most 1000 keys per call. */
+const R2_DELETE_MAX = 1000;
+
+/**
+ * Permanently removes runs: files, then shares and rows. In rounds, so when a large trash fails halfway
+ * the finished part stays done and a retry continues with the rest.
+ */
+async function purgeRuns(db: D1Database, bucket: R2Bucket, rows: RunRef[]): Promise<void> {
+  for (let i = 0; i < rows.length; i += PURGE_CHUNK) {
+    const chunk = rows.slice(i, i + PURGE_CHUNK);
+    const keys = (
+      await Promise.all(
+        chunk.map(async (r) => [
+          runJsonKey(r.project_id, r.id),
+          ...(await guideObjectKeys(bucket, r.project_id, r.id)),
+          ...(r.video_key ? [r.video_key] : []),
+        ]),
+      )
+    ).flat();
+    for (let k = 0; k < keys.length; k += R2_DELETE_MAX) await bucket.delete(keys.slice(k, k + R2_DELETE_MAX));
+    const anyOf = (column: string) => chunk.map(() => `(project_id = ? AND ${column} = ?)`).join(' OR ');
+    const ids = chunk.flatMap((r) => [r.project_id, r.id]);
+    await db.batch([
+      db.prepare(`DELETE FROM user_shares WHERE resource_type = 'recording' AND (${anyOf('run_scope')})`).bind(...ids),
+      db.prepare(`DELETE FROM shares WHERE ${anyOf('run_id')}`).bind(...ids),
+      db.prepare(`DELETE FROM runs WHERE ${anyOf('id')}`).bind(...ids),
+    ]);
+  }
+}
+
+/** Permanently removes every trashed run in the folders the actor owns. */
 export async function emptyTrash(db: D1Database, bucket: R2Bucket, actor: AccessActor): Promise<{ ok: true }> {
   const { results } = await db
     .prepare(
@@ -806,21 +845,32 @@ export async function emptyTrash(db: D1Database, bucket: R2Bucket, actor: Access
        WHERE r.deleted_at IS NOT NULL AND p.owner_user_id = ?`,
     )
     .bind(actor.userId)
-    .all<{ project_id: string; id: string; video_key: string | null }>();
-  if (results.length === 0) return { ok: true };
-  const r2Keys: string[] = [];
-  const projectIds = [...new Set(results.map((r) => r.project_id))];
-  for (const r of results) {
-    r2Keys.push(runJsonKey(r.project_id, r.id), ...(await guideObjectKeys(bucket, r.project_id, r.id)));
-    if (r.video_key) r2Keys.push(r.video_key);
-  }
-  if (r2Keys.length) await bucket.delete(r2Keys);
-  const placeholders = projectIds.map(() => '?').join(', ');
+    .all<RunRef>();
+  await purgeRuns(db, bucket, results);
+  return { ok: true };
+}
+
+/** Restores every trashed run in the folders the actor owns. */
+async function restoreAll(db: D1Database, actor: AccessActor): Promise<{ ok: true }> {
   await db
-    .prepare(`DELETE FROM runs WHERE deleted_at IS NOT NULL AND project_id IN (${placeholders})`)
-    .bind(...projectIds)
+    .prepare('UPDATE runs SET deleted_at = NULL WHERE deleted_at IS NOT NULL AND project_id IN (SELECT id FROM projects WHERE owner_user_id = ?)')
+    .bind(actor.userId)
     .run();
   return { ok: true };
+}
+
+/** Moves a run to the trash. Files and user shares stay for a restore; the public link ends for good, like archiving. */
+async function trashRun(db: D1Database, bucket: R2Bucket, projectId: string, runId: string): Promise<void> {
+  await db.batch([
+    db.prepare('UPDATE runs SET deleted_at = ? WHERE project_id = ? AND id = ?').bind(new Date().toISOString(), projectId, runId),
+    db.prepare('DELETE FROM shares WHERE project_id = ? AND run_id = ?').bind(projectId, runId),
+  ]);
+  const record = await bucket.get(runJsonKey(projectId, runId)).then((obj) => obj?.json<RunRecord>());
+  if (!record?.share) return;
+  delete record.share;
+  await bucket.put(runJsonKey(projectId, runId), JSON.stringify(record, null, 2), {
+    httpMetadata: { contentType: 'application/json; charset=utf-8' },
+  });
 }
 
 export async function deleteUserOwnedResources(db: D1Database, bucket: R2Bucket, userId: string): Promise<void> {
@@ -852,6 +902,7 @@ export async function manageRunAction(
   const { DB: db, BUCKET: bucket } = env;
   const { action, projectId, runId, title, destinationId, expiresIn, index, note } = input;
   if (action === 'empty-trash') return emptyTrash(db, bucket, actor);
+  if (action === 'restore-all') return restoreAll(db, actor);
   if (!validIds(projectId, runId)) throw httpError(400, 'Identitas rekaman tidak valid.');
 
   await assertProjectWriteAccess(db, projectId!, actor);
@@ -869,15 +920,12 @@ export async function manageRunAction(
     await db.prepare('UPDATE runs SET deleted_at = NULL WHERE project_id = ? AND id = ?').bind(projectId!, runId!).run();
     return { ok: true };
   }
-  if (action === 'purge' || action === 'delete') {
-    const keys = [runJsonKey(projectId!, runId!), ...(await guideObjectKeys(bucket, projectId!, runId!))];
-    if (row.video_key) keys.push(row.video_key);
-    await bucket.delete(keys);
-    await db.batch([
-      db.prepare("DELETE FROM user_shares WHERE resource_type = 'recording' AND project_id = ? AND run_scope = ?").bind(projectId!, runId!),
-      db.prepare('DELETE FROM shares WHERE project_id = ? AND run_id = ?').bind(projectId!, runId!),
-      db.prepare('DELETE FROM runs WHERE project_id = ? AND id = ?').bind(projectId!, runId!),
-    ]);
+  if (action === 'delete') {
+    await trashRun(db, bucket, projectId!, runId!);
+    return { ok: true };
+  }
+  if (action === 'purge') {
+    await purgeRuns(db, bucket, [row]);
     return { ok: true };
   }
   if (action === 'move') {
@@ -1266,7 +1314,7 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
   for (const bytes of guideImageBytes.values()) declaredBytes += bytes;
   if (declaredBytes > RECORDING_MAX_BYTES) throw httpError(413, TOO_BIG);
   if (Number(usage?.total_bytes || 0) + declaredBytes >= uploadCapBytes) {
-    throw httpError(507, 'Batas aman paket gratis R2 tercapai. Hapus rekaman lama sebelum mengunggah lagi.');
+    throw httpError(507, 'Batas aman paket gratis R2 tercapai. Hapus rekaman lama dan kosongkan Tempat sampah sebelum mengunggah lagi.');
   }
 
   const cleanTitle = typeof input.title === 'string' && input.title.trim() ? input.title.trim().slice(0, 200) : '';

@@ -25,6 +25,7 @@ export default function FolderDialog({ target, projects, onClose, onDone, onNoti
   const { action, project } = target;
   const others = projects.filter((p) => p.id !== project?.id && p.access !== 'shared' && p.access !== 'admin');
   const runCount = project?.runs?.length || 0;
+  const trashCount = project?.trash?.length || 0;
   const [name, setName] = useState(action === 'rename' ? project?.name || '' : '');
   const [folderPath, setFolderPath] = useState('');
   const [deleteMode, setDeleteMode] = useState<'purge' | 'move'>('purge');
@@ -114,6 +115,7 @@ export default function FolderDialog({ target, projects, onClose, onDone, onNoti
                 </select>
               </label>}
             </>}
+          {trashCount > 0 && <p className="ui-callout ui-callout-bad">{trashCount} rekaman folder ini di Tempat sampah ikut dihapus permanen. Pulihkan dulu bila masih diperlukan.</p>}
         </>}
         {error && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
       </div>

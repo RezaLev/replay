@@ -216,4 +216,4 @@ Bila ada yang kurang, sampaikan ke pengguna apa yang hilang dan sebabnya (mis. t
 - **`get_recording`**: baca detail rekaman (`includeEvents: false` untuk metadata & catatan saja). Bila ada Panduan, hasilnya memuat `panduan`: daftar `{ index, text, image, note? }` per langkah (`image` = langkah punya gambar).
 - **`add_annotation`**: pasang catatan review pada indeks langkah (`index`, `note`). Dengan `target: "panduan"`, isinya menjadi deskripsi langkah di tab Panduan; ambil `index`-nya dari daftar `panduan` di `get_recording`. Kosongkan `note` untuk menghapus.
 - **`get_share_link`**: buat tautan publik `replay-share` hanya jika diminta pengguna dan rekaman aman dibagikan.
-- **`manage_recording`** / **`manage_folder`**: rename, move, archive/unarchive, delete permanen, atau kelola folder proyek.
+- **`manage_recording`** / **`manage_folder`**: rename, move, archive/unarchive, delete (masuk Tempat sampah; pengguna memulihkan atau menghapusnya permanen lewat halaman Replay), atau kelola folder proyek.
