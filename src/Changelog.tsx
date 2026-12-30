@@ -11,7 +11,7 @@ function Inline({ text }: { text: string }) {
 }
 
 export default function Changelog() {
-  return <main className="adm-page doc-page">
+  return <main className="adm-page doc-page doc-page-single">
     <div className="adm-doc">
       <PageTitle title="Changelog" subtitle="Yang berubah di tiap versi Replay, terbaru di atas." />
       <div className="adm-doc-body">

@@ -165,7 +165,7 @@ select.ui-input { appearance: auto; }
 
 /* ---------- v7 redesign: settings as two-column sections ---------- */
 .adm-page { padding: 36px 48px 56px; }
-.set-page { max-width: 1120px; margin: 0; }
+.set-page { max-width: 1120px; }
 .set-page > .page-head { margin-bottom: 12px; }
 .set-section { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 48px; padding: 28px 0; border-bottom: 1px solid var(--border); }
 .set-section:last-child { border-bottom: 0; }
@@ -206,8 +206,10 @@ select.ui-input { appearance: auto; }
 }
 
 /* ---------- v7 redesign: Panduan docs page ---------- */
-.doc-page { max-width: 1160px; margin: 0; display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 56px; align-items: start; }
+.doc-page { max-width: 1160px; display: grid; grid-template-columns: minmax(0, 1fr) 220px; gap: 56px; align-items: start; }
 .doc-page .adm-doc { max-width: 780px; }
+/* no table of contents (Changelog): one centred reading column instead of an empty right track */
+.doc-page-single { grid-template-columns: minmax(0, 780px); justify-content: center; }
 .doc-page .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .doc-paths { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; margin: 28px 0 8px; }
 .doc-path {
@@ -301,7 +303,7 @@ select.ui-input { appearance: auto; }
 .doc-end { height: 1px; }
 .doc-stack { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 4px; }
 @media (max-width: 1100px) {
-  .doc-page { grid-template-columns: minmax(0, 1fr); }
+  .doc-page { grid-template-columns: minmax(0, 780px); justify-content: center; }
   .doc-toc { display: none; }
 }
 @media (max-width: 700px) {
@@ -315,7 +317,7 @@ select.ui-input { appearance: auto; }
 }
 
 /* ---------- v7 redesign: users & access ---------- */
-.adm-users-page { max-width: 1120px; margin: 0; }
+.adm-users-page { max-width: 1120px; }
 .adm-users-page > .page-head { margin-bottom: 20px; }
 .adm-tabs { display: flex; gap: 28px; margin-bottom: 20px; border-bottom: 1px solid var(--border); overflow-x: auto; }
 .adm-tabs > button {
