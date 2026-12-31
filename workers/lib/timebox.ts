@@ -10,7 +10,7 @@ import { base64UrlEncode, errStatus, httpError, jsonResponse, randomToken, readB
 // Timebox (timebox.id) integration: each user connects their own account (OAuth 2.1 authorization code + PKCE, public
 // client) or pastes an API key made in Timebox, and creates tasks from failed recordings. Tokens and keys stay on the
 // server, encrypted, and no response contains one.
-// Off unless TIMEBOX_TOKEN_KEY and a public URL are configured; the UI then only offers "Salin untuk Timebox".
+// Off unless TIMEBOX_TOKEN_KEY and a public URL are configured; the UI then shows nothing of Timebox.
 
 const DEFAULT_BASE = 'https://api.timebox.id';
 const SCOPES = 'mcp:read mcp:write';
@@ -736,13 +736,13 @@ export async function handleTimeboxRoutes(request: Request, url: URL, env: Worke
   }
 
   try {
-    if (action === 'draft') return reply(await draftFor(env, url, user));
     const cfg = timeboxConfig(env);
     if (action === 'status') {
       const conn = cfg ? await loadConnection(cfg, user.id) : null;
       return reply({ enabled: Boolean(cfg), connected: Boolean(conn), since: conn?.created_at ?? null, viaKey: conn?.client_id === VIA_KEY });
     }
     if (!cfg) return reply({ error: 'Sambungan ke Timebox belum diaktifkan di server ini.', code: 'off' }, 404);
+    if (action === 'draft') return reply(await draftFor(env, url, user));
     if (action === 'connect') {
       // The answer comes back to the public address; the session cookie only exists there when Replay was opened there.
       if (url.host !== new URL(cfg.publicUrl).host) return reply({ error: `Buka Replay lewat ${cfg.publicUrl} untuk menghubungkan Timebox.` }, 400);

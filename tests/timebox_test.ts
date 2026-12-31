@@ -465,7 +465,7 @@ test('requests from other sites, wrong types and too many attempts are refused',
   assert.equal(last, 429);
 });
 
-test('off without a valid key: nothing contacts Timebox, the draft for copying still works', async () => {
+test('off without a valid key: nothing contacts Timebox and every action answers off', async () => {
   const quiet = console.error;
   console.error = () => {};
   try {
@@ -474,7 +474,7 @@ test('off without a valid key: nothing contacts Timebox, the draft for copying s
       assert.equal((await api('owner', 'status')).body.enabled, false);
       assert.equal((await api('owner', 'connect', {})).status, 404);
       assert.equal((await api('owner', 'tasks', task())).body.code, 'off');
-      assert.equal((await api('owner', `draft?projectId=${P}&runId=${RUN}`)).status, 200);
+      assert.equal((await api('owner', `draft?projectId=${P}&runId=${RUN}`)).status, 404);
     }
     env.TIMEBOX_TOKEN_KEY = KEY;
     env.TIMEBOX_BASE_URL = 'http://api.timebox.id'; // tokens never travel without TLS

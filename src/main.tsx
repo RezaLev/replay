@@ -22,7 +22,7 @@ import FolderDialog from './FolderDialog.tsx';
 import RetentionDialog from './Retention.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
 import TimeboxFolderDialog from './TimeboxFolder.tsx';
-import TimeboxTaskDialog, { takeTimeboxResult, TIMEBOX_EVENT, timeboxStatus, type TimeboxTarget } from './TimeboxTask.tsx';
+import TimeboxTaskDialog, { takeTimeboxResult, TIMEBOX_EVENT, timeboxStatus, type TimeboxStatus, type TimeboxTarget } from './TimeboxTask.tsx';
 import { copyRunCommand } from './RerunButton.tsx';
 import { isAppium } from '../shared/recordingKind.ts';
 import { analysisPrompt, cleanFailureAnalysis } from '../shared/failureAnalysis.ts';
@@ -77,7 +77,8 @@ function App() {
   const [playerMenuOpen, setPlayerMenuOpen] = useState(false);
   const [playerManage, setPlayerManage] = useState<ManageTarget | null>(null);
   const [historyTarget, setHistoryTarget] = useState<{ projectId: string; runId: string } | null>(null);
-  const [timeboxConnected, setTimeboxConnected] = useState(false);
+  /** Off until the server says otherwise: without TIMEBOX_TOKEN_KEY nothing of Timebox is shown. */
+  const [timebox, setTimebox] = useState({ enabled: false, connected: false });
   const [timeboxFolder, setTimeboxFolder] = useState<Project | null>(null);
   const [timeboxTarget, setTimeboxTarget] = useState<TimeboxTarget | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
@@ -282,10 +283,10 @@ function App() {
     };
   }, [route, listProject, skema, currentRunId]);
 
-  // The folder menu offers "Proyek Timebox" only while Timebox is connected.
+  // Buttons need Timebox switched on at the server; the folder menu's "Proyek Timebox" also needs a connected account.
   useEffect(() => {
-    if (!authUser) return setTimeboxConnected(false);
-    const follow = (e: Event) => setTimeboxConnected(Boolean((e as CustomEvent).detail));
+    if (!authUser) return setTimebox({ enabled: false, connected: false });
+    const follow = (e: Event) => setTimebox((e as CustomEvent<TimeboxStatus>).detail);
     window.addEventListener(TIMEBOX_EVENT, follow);
     void timeboxStatus();
     return () => window.removeEventListener(TIMEBOX_EVENT, follow);
@@ -505,7 +506,7 @@ function App() {
     onAddFolder: () => setFolderModal({ action: 'create' }),
     onFolderAction: (action: 'rename' | 'delete' | 'share' | 'notify', project: Project) => setFolderModal({ action, project }),
     onRetention: setRetentionFolder,
-    onTimeboxProject: timeboxConnected ? setTimeboxFolder : undefined,
+    onTimeboxProject: timebox.enabled && timebox.connected ? setTimeboxFolder : undefined,
     gettingStarted: libraryReady && gs.mode !== 'closed'
       ? { count: gs.count, total: gs.total, open: gs.mode === 'open', onToggle: () => gs.setMode(gs.mode === 'open' ? 'min' : 'open') }
       : null,
@@ -534,7 +535,7 @@ function App() {
       {historyCount > 1 && <span className="history-btn-count">{historyCount}</span>}
     </button>
   ) : null;
-  const timeboxButton = route.view === 'player' && recording?.meta && recording.status === 'failed' && !playerRun?.deleted ? (
+  const timeboxButton = timebox.enabled && route.view === 'player' && recording?.meta && recording.status === 'failed' && !playerRun?.deleted ? (
     <button type="button" className="ui-btn history-btn tb-btn" aria-haspopup="dialog" title="Buat tugas Timebox dari rekaman gagal ini" onClick={() => setTimeboxTarget({ ...recording.meta!, projectName: playerProject?.name })}>
       <Icon name="circle-check" size={16} /><span className="tb-btn-label">Buat tugas Timebox</span>
     </button>
@@ -586,12 +587,12 @@ function App() {
             onTabChange={(tab) => navigate({ view: 'library', tab, folderId: null })}
             onFolderChange={(folderId) => navigate({ view: 'library', tab: 'recordings', folderId })}
             onOpenRun={(projectId, runId) => navigate({ view: 'player', projectId, runId })}
-            onTimebox={setTimeboxTarget}
+            onTimebox={timebox.enabled ? setTimeboxTarget : undefined}
           />
         )}
         {route.view === 'settings' && <Settings user={authUser} onNotify={showToast} onShowGettingStarted={gs.reopen} />}
         {route.view === 'admin' && <Admin user={authUser} onNotify={showToast} />}
-        {route.view === 'guide' && <Guide onNotify={showToast} />}
+        {route.view === 'guide' && <Guide onNotify={showToast} timebox={timebox.enabled} />}
         {route.view === 'changelog' && <Changelog />}
         {(route.view === 'player' || route.view === 'demo') && (
           <div className="player-col rp-page">

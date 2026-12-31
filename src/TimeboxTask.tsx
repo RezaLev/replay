@@ -27,13 +27,17 @@ async function api<T>(action: string, body?: unknown): Promise<T> {
   return data;
 }
 
-/** Fired with every known state of the connection (detail: connected), so the folder menu follows it. */
+/** Fired with every answer of the server (detail: TimeboxStatus), so buttons and menus follow it. */
 export const TIMEBOX_EVENT = 'replay:timebox';
 /** Local dev mode has no such endpoint: same as "off". */
 export async function timeboxStatus(): Promise<TimeboxStatus> {
-  const status = await api<TimeboxStatus>('status').catch((): TimeboxStatus => ({ enabled: false, connected: false, since: null }));
-  window.dispatchEvent(new CustomEvent(TIMEBOX_EVENT, { detail: status.enabled && status.connected }));
-  return status;
+  try {
+    const status = await api<TimeboxStatus>('status');
+    window.dispatchEvent(new CustomEvent(TIMEBOX_EVENT, { detail: status }));
+    return status;
+  } catch {
+    return { enabled: false, connected: false, since: null };
+  }
 }
 /** The user's Timebox projects and the default of a folder; with runId for anyone who can open that recording. */
 export const timeboxProjects = (projectId: string, runId?: string) =>

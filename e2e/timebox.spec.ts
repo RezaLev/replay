@@ -233,21 +233,48 @@ test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({
   });
 });
 
-test('integrasi mati di server: hanya tombol salin; rekaman berhasil tidak punya tombol tugas', async ({ page }) => {
-  await page.route('**/api/replay/timebox/status', (r) => r.fulfill({ json: { enabled: false, connected: false, since: null } }));
+test('integrasi mati di server: Timebox tidak terlihat di mana pun; rekaman berhasil tidak punya tombol tugas', async ({ page }) => {
+  let enabled = false;
+  await page.route('**/api/replay/timebox/status', (r) => r.fulfill({ json: { enabled, connected: false, since: null } }));
   await login(page);
-  await page.goto(run.url);
-  await page.getByRole('button', { name: 'Buat tugas Timebox' }).click();
-  const dialog = page.getByRole('dialog', { name: 'Buat tugas Timebox' });
-  await expect(dialog.getByRole('button', { name: 'Salin untuk Timebox' })).toBeEnabled();
-  await expect(dialog.getByRole('button', { name: /Hubungkan|Buat tugas/ })).toHaveCount(0);
-  if (SHOTS) await page.screenshot({ path: `${SHOTS}/timebox-off-1280.png` });
-  await page.goto('/settings');
-  await expect(page.getByRole('heading', { name: 'Penyimpanan' })).toBeVisible();
-  await expect(page.getByRole('heading', { name: 'Timebox' })).toHaveCount(0);
+  /** Opens a page and waits until it knows whether Timebox is on. */
+  const open = async (path: string) => {
+    const known = page.waitForResponse('**/api/replay/timebox/status');
+    await page.goto(path);
+    await known;
+  };
+  const taskItem = page.getByRole('menuitem', { name: 'Buat tugas Timebox' });
+  const openCardMenu = async () => {
+    await page.getByRole('button', { name: /^Kelola rekaman/ }).first().click();
+    await expect(page.getByRole('menuitem', { name: /^Log pengujian/ })).toBeVisible();
+  };
+  const places: [string, () => Promise<void>][] = [
+    [run.url, () => expect(page.getByRole('button', { name: 'Riwayat pengujian' })).toBeVisible()],
+    [`/folders/${run.projectId}?tab=rekaman`, openCardMenu],
+    ['/settings', () => expect(page.getByRole('heading', { name: 'Penyimpanan' })).toBeVisible()],
+    ['/panduan', () => expect(page.getByRole('heading', { name: 'Mengelola rekaman' })).toBeVisible()],
+  ];
+  for (const [path, ready] of places) {
+    await test.step(`Mati: ${path}`, async () => {
+      await open(path);
+      await ready();
+      await expect(page.locator('body')).not.toContainText(/tugas Timebox|di Timebox|akun Timebox/);
+      await expect(taskItem).toHaveCount(0);
+      if (path === '/settings') await expect(page.getByRole('heading', { name: 'Timebox' })).toHaveCount(0);
+    });
+  }
+
+  enabled = true; // the same places with the integration on
+  await open(run.url);
+  await expect(page.getByRole('button', { name: 'Buat tugas Timebox' })).toBeVisible();
+  await open(`/folders/${run.projectId}?tab=rekaman`);
+  await openCardMenu();
+  await expect(taskItem).toBeVisible();
+  await open('/panduan');
+  await expect(page.getByRole('heading', { name: 'Buat tugas di Timebox' })).toBeVisible();
 
   const passed = await uploadRecording({ projectName: `Timebox ok ${Date.now().toString(36)}`, title: 'a.spec.ts › lulus' });
-  await page.goto(passed.url);
+  await open(passed.url);
   await expect(page.getByRole('button', { name: 'Riwayat pengujian' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Buat tugas Timebox' })).toHaveCount(0);
 });
