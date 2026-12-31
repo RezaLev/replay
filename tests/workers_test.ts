@@ -6,7 +6,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import appWorker from '../workers/app.ts';
+import appWorker, { APP_SECURITY_HEADERS } from '../workers/app.ts';
 import { CLEANUP_CRON, EMAIL_CRON } from '../workers/lib/cron.ts';
 import shareWorker, { SHARE_ROUTE_RE } from '../workers/share.ts';
 import type {
@@ -2630,4 +2630,10 @@ test('cron: emails and cleanup run on their own schedules, the same ones as in w
     return n;
   };
   assert.deepEqual([await jobs(EMAIL_CRON), await jobs(CLEANUP_CRON), await jobs()], [1, 2, 3]);
+});
+
+test('public/_headers: static files on Cloudflare get the same security headers as the Worker sends', async () => {
+  const lines = (await readFile(new URL('../public/_headers', import.meta.url), 'utf8')).split('\n').filter((l) => l.trim() && !l.startsWith('#'));
+  assert.equal(lines.shift(), '/*');
+  assert.deepEqual(Object.fromEntries(lines.map((l) => { const at = l.indexOf(':'); return [l.slice(0, at).trim(), l.slice(at + 1).trim()]; })), APP_SECURITY_HEADERS);
 });
