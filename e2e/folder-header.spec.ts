@@ -11,7 +11,7 @@ test('header folder: tombol aksi turun ke baris baru di ponsel, halaman tidak be
   });
 
   // Skema punya tombol paling banyak (Ekspor, Bagikan, Arsip, Tempat sampah, Folder baru).
-  for (const tab of ['Skema', 'Rekaman', 'Batch']) {
+  for (const tab of ['Skema', 'Rekaman', 'Batch', 'Tren']) {
     await test.step(`Tab ${tab}: semua tombol header di dalam layar pada lebar 320–414px`, async () => {
       await page.setViewportSize({ width: 1280, height: 720 });
       await page.getByRole('tab', { name: tab }).click();

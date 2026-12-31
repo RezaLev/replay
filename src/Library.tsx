@@ -3,6 +3,7 @@ import './styles/library.css';
 import { Icon } from './icons.tsx';
 import Report, { ExportMenu } from './Report.tsx';
 import Batches from './Batches.tsx';
+import Trends from './Trends.tsx';
 import { markStep } from './GettingStarted.tsx';
 import { copyRunCommand } from './RerunButton.tsx';
 import { groupBatches } from '../shared/batch.ts';
@@ -100,7 +101,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   const [target, setTarget] = useState<ManageTarget | null>(null);
   const [trashAll, setTrashAll] = useState<TrashAllAction | null>(null);
   const [actionError, setActionError] = useState('');
-  const [folderView, setFolderView] = useState<'skema' | 'rekaman' | 'batch'>('skema');
+  const [folderView, setFolderView] = useState<'skema' | 'rekaman' | 'batch' | 'tren'>('skema');
   const [logTarget, setLogTarget] = useState<{ projectId: string; runId: string } | null>(null);
   const selected = useMemo(() => (folderId ? projects.find(p => p.id === folderId) || null : null), [folderId, projects]);
 
@@ -123,6 +124,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   useEffect(() => { setFolderView('skema'); }, [folderId]);
   const skemaView = Boolean(selected) && tab === 'recordings' && folderView === 'skema';
   const batchView = Boolean(selected) && tab === 'recordings' && folderView === 'batch';
+  const trendView = Boolean(selected) && tab === 'recordings' && folderView === 'tren';
   useEffect(() => { if (skemaView) markStep('skema'); }, [skemaView]);
   // Grouped from the library payload, which is already access-filtered (recording-only shares see only their runs).
   const batches = useMemo(() => groupBatches(selected ? selected.runs.filter(r => !r.archivedAt) : []), [selected]);
@@ -170,9 +172,10 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
             <button type="button" role="tab" aria-selected={folderView === 'rekaman'} onClick={() => setFolderView('rekaman')}>Rekaman <span className="ui-count" aria-hidden="true">{selected.runs.filter(r => !r.archivedAt).length}</span></button>
             <button type="button" role="tab" aria-selected={folderView === 'skema'} onClick={() => setFolderView('skema')}>Skema</button>
             <button type="button" role="tab" aria-selected={folderView === 'batch'} onClick={() => setFolderView('batch')}>Batch <span className="ui-count" aria-hidden="true">{batches.filter(b => b.batchId).length}</span></button>
+            <button type="button" role="tab" aria-selected={folderView === 'tren'} onClick={() => setFolderView('tren')}>Tren</button>
           </div>
         )}
-        {skemaView && selected ? <Report project={selected} canImport={!readOnlyFolder} onNotify={onNotify} onOpen={(p, r) => onOpen(p, r, 'skema')} onLog={run => setLogTarget({ projectId: selected.id, runId: run.id })} /> : batchView && selected ? <Batches project={selected} batches={batches} onNotify={onNotify} onOpen={(p, r) => onOpen(p, r, 'batch')} /> : (
+        {skemaView && selected ? <Report project={selected} canImport={!readOnlyFolder} onNotify={onNotify} onOpen={(p, r) => onOpen(p, r, 'skema')} onLog={run => setLogTarget({ projectId: selected.id, runId: run.id })} /> : batchView && selected ? <Batches project={selected} batches={batches} onNotify={onNotify} onOpen={(p, r) => onOpen(p, r, 'batch')} /> : trendView && selected ? <Trends project={selected} onOpen={(p, r) => onOpen(p, r)} /> : (
           <RecordingsPanel
             entries={view}
             loading={loading}
