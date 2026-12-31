@@ -6,6 +6,7 @@ import { PageTitle } from './TopBar.tsx';
 import { Icon } from './icons.tsx';
 import { pref } from './pref.ts';
 import GuideView, { clearPendingZoom, type GuideImageUrl, type GuideRecordings } from './GuideView.tsx';
+import StepThread, { useDiscussion, type DiscussionTarget } from './StepThread.tsx';
 import { hasGuideMarks } from './VideoHighlight.tsx';
 import VideoPlayer, { type TimelineMark, type VideoPlayerHandle } from './VideoPlayer.tsx';
 import type { GuideData, GuideStep } from '../shared/guide.ts';
@@ -29,6 +30,8 @@ export interface PlayerProps {
   approximate?: boolean;
   annotations?: Record<string, string>;
   onAnnotate?: ((index: number, note: string) => Promise<void>) | null;
+  /** Recording whose step replies are shown; only for logged-in viewers, never on public pages. */
+  discussion?: DiscussionTarget | null;
   headingActions?: React.ReactNode;
   /** Panduan langkah (Tango-style guide); the Video | Panduan toggle only appears when present. */
   guide?: GuideData | null;
@@ -75,6 +78,7 @@ export default function Player({
   approximate = false,
   annotations = {},
   onAnnotate = null,
+  discussion = null,
   headingActions = null,
   guide = null,
   guideImageUrl = () => '',
@@ -97,9 +101,7 @@ export default function Player({
   const [selected, setSelected] = useState<ReplayEvent | null>(null);
   const [copiedField, setCopiedField] = useState<string | null>(null);
   const [openNote, setOpenNote] = useState<number | null>(null);
-  const [noteDraft, setNoteDraft] = useState('');
-  const [noteSaving, setNoteSaving] = useState(false);
-  const [noteError, setNoteError] = useState('');
+  const talk = useDiscussion(discussion);
   const [hl, setHl] = useState<boolean>(storedHl);
   const toggleHl = () => setHl(v => { pref.set(HL_KEY, v ? '0' : '1'); return !v; });
   const hasMarks = hasGuideMarks(guide);
@@ -244,13 +246,6 @@ export default function Player({
   }), [steps, errorMarks]);
   let nearest = -1;
   if (videoSrc) { let best = Infinity; visible.forEach((e, i) => { const d = Math.abs(offset(e) - now); if (d < best) { best = d; nearest = i; } }); }
-  async function saveNote(i: number) {
-    if (!onAnnotate || noteSaving) return;
-    setNoteSaving(true); setNoteError('');
-    try { await onAnnotate(i, noteDraft); setOpenNote(null); }
-    catch (e) { setNoteError(e instanceof Error ? e.message : 'Catatan gagal disimpan.'); }
-    finally { setNoteSaving(false); }
-  }
 
   useEffect(clearPendingZoom, []);
 
@@ -291,6 +286,7 @@ export default function Player({
     const el = stepRefs.current[activeStep];
     const list = el?.closest('.rp-steps-list');
     if (!el || !(list instanceof HTMLElement) || activeStep < 0) return;
+    if (document.activeElement?.closest('.st-panel')) return; // someone is reading or writing in a step's thread
     // Scroll only the steps list, never the page/stage (keeps the video in view during playback).
     const top = el.getBoundingClientRect().top - list.getBoundingClientRect().top + list.scrollTop;
     const bottom = top + el.offsetHeight;
@@ -342,7 +338,7 @@ export default function Player({
   const stepList = <section className="rp-steps" aria-label="Langkah">
         <div className="rp-pane-head"><h2>Langkah</h2><span className="rp-count">{steps.length}</span></div>
         {approximate && <p className="rp-approx">Waktu pada video bersifat perkiraan.</p>}
-        <div className={`rp-steps-list${onAnnotate ? ' can-note' : ''}`}>{steps.length ? steps.map((item, i) => { const note = noteMap[i]; const open = openNote === i; return <div className="rp-step-item" key={`${stamp(item)}-${i}`}><button type="button" className={`rp-step${i === activeStep ? ' active' : ''}${note && !open ? ' has-note' : ''}`} aria-current={i === activeStep ? 'step' : undefined} disabled={!videoSrc || item.inVideo === false} title={item.inVideo === false ? 'Terjadi di jendela browser lain yang tidak ada di video' : undefined} ref={el => { stepRefs.current[i] = el; }} onClick={() => seekStep(i)}><span className="rp-step-num">{i + 1}</span><span className="rp-step-main"><span className="rp-step-line"><span className="rp-step-name" title={item.langkah}>{item.langkah}</span><span className="rp-step-flag">{stepHasError[i] && <span className="rp-step-err" title="Ada error pada langkah ini"><span className="rp-err-dot" aria-hidden="true" />Error</span>}</span><span className="rp-step-time" title={`Pukul ${clock(item)} WIB`}>{formatTimeMs(offset(item))}</span></span>{note && !open && <span className="rp-step-note">{note}</span>}</span></button>{onAnnotate && <button type="button" className={`rp-note-toggle${note ? ' has-note' : ''}`} aria-label={note ? `Edit catatan langkah ${i + 1}` : `Tambah catatan langkah ${i + 1}`} aria-expanded={open} onClick={() => { setNoteError(''); setNoteDraft(note || ''); setOpenNote(open ? null : i); }}><Icon name="edit" size={15} /></button>}{open && onAnnotate && <div className="rp-note-edit"><textarea className="ui-input" rows={2} maxLength={2000} autoFocus value={noteDraft} placeholder="Catatan untuk langkah ini…" onChange={e => setNoteDraft(e.target.value)} onKeyDown={e => { if (e.key === 'Escape') setOpenNote(null); else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); saveNote(i); } }} />{noteError && <p className="rp-note-error">{noteError}</p>}<div className="rp-note-actions"><button type="button" className="ui-btn" disabled={noteSaving} onClick={() => setOpenNote(null)}>Batal</button><button type="button" className="ui-btn ui-btn-primary" disabled={noteSaving} onClick={() => saveNote(i)}>{noteSaving ? 'Menyimpan…' : 'Simpan'}</button></div></div>}</div>; }) : <div className="rp-empty">Belum ada langkah dalam rekaman ini.</div>}</div>
+        <div className={`rp-steps-list${onAnnotate || talk.state === 'ready' || talk.state === 'error' ? ' can-note' : ''}`}>{steps.length ? steps.map((item, i) => { const note = noteMap[i]; const open = openNote === i; return <div className="rp-step-item" key={`${stamp(item)}-${i}`}><button type="button" className={`rp-step${i === activeStep ? ' active' : ''}${note && !open ? ' has-note' : ''}`} aria-current={i === activeStep ? 'step' : undefined} disabled={!videoSrc || item.inVideo === false} title={item.inVideo === false ? 'Terjadi di jendela browser lain yang tidak ada di video' : undefined} ref={el => { stepRefs.current[i] = el; }} onClick={() => seekStep(i)}><span className="rp-step-num">{i + 1}</span><span className="rp-step-main"><span className="rp-step-line"><span className="rp-step-name" title={item.langkah}>{item.langkah}</span><span className="rp-step-flag">{stepHasError[i] && <span className="rp-step-err" title="Ada error pada langkah ini"><span className="rp-err-dot" aria-hidden="true" />Error</span>}</span><span className="rp-step-time" title={`Pukul ${clock(item)} WIB`}>{formatTimeMs(offset(item))}</span></span>{note && !open && <span className="rp-step-note">{note}</span>}</span></button><StepThread index={i} note={note} onAnnotate={onAnnotate} talk={talk} open={open} onToggle={v => setOpenNote(v ? i : null)} /></div>; }) : <div className="rp-empty">Belum ada langkah dalam rekaman ini.</div>}</div>
         {appium && <div className="rp-foot">{keys}</div>}
       </section>;
   const side = appium ? stepList : inspector;

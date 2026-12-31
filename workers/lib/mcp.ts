@@ -15,6 +15,7 @@ import {
   validIds,
   readGuide,
 } from './storage.ts';
+import { replyOutline } from './comments.ts';
 import { GUIDE_MAX_IMAGE_BYTES, GUIDE_MAX_UPLOAD_IMAGES, RECORDING_MAX_BYTES, guideOutline, mb } from '../../shared/guide.ts';
 import { httpError, jsonResponse, readBodyText, type ApiScope, type AuthCredential, type ProjectWithRuns } from './types.ts';
 
@@ -62,7 +63,7 @@ const TOOLS = [
   },
   {
     name: 'get_recording',
-    description: 'Ambil detail satu rekaman (set includeEvents=false untuk metadata & catatan saja tanpa seluruh event; eventCount, video, startedAt, batchId dan panduan = daftar langkah Panduan {index, text, image}). Pakai juga untuk memverifikasi hasil commit_recording.',
+    description: 'Ambil detail satu rekaman (set includeEvents=false untuk metadata & catatan saja tanpa seluruh event; eventCount, video, startedAt, batchId, panduan = daftar langkah Panduan {index, text, image}, dan replies = balasan pada langkah {index, author, time, text}). Pakai juga untuk memverifikasi hasil commit_recording.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -313,7 +314,8 @@ async function callTool(name: string, args: Record<string, unknown>, cred: AuthC
       if (!validIds(projectId, runId)) throw httpError(400, 'projectId/runId tidak valid.');
       const { record } = await readRun(env.DB, env.BUCKET, projectId, runId, actor);
       const panduan = guideOutline(await readGuide(env.BUCKET, projectId, runId), record.guideNotes);
-      const withGuide = panduan ? { panduan } : {};
+      const replies = await replyOutline(env.DB, projectId, runId);
+      const withGuide = { ...(panduan ? { panduan } : {}), ...(replies.length ? { replies } : {}) };
       if (args.includeEvents === false) {
         const { events, ...rest } = record;
         return { ...rest, eventCount: Array.isArray(events) ? events.length : 0, ...withGuide };

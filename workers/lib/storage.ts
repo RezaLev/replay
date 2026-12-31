@@ -25,6 +25,7 @@ import { KIT_VERSION } from '../../shared/kitVersion.ts';
 import { HISTORY_LIMIT, toAttempt, type RunHistory } from '../../shared/history.ts';
 import { INVALID_BATCH_MESSAGE, parseBatch } from '../../shared/batch.ts';
 import { assertShareInviteAllowed, cleanEmailInput, insertInvitedUser, rateLimited, sendInviteEmail, type AuthMailEnv } from './auth.ts';
+import { withReplyCounts } from './comments.ts';
 import {
   httpError,
   randomHex,
@@ -402,7 +403,7 @@ async function withShareStatus(db: D1Database, projects: ProjectWithRuns[], shar
 }
 
 export async function library(db: D1Database, actor: AccessActor, shareBase = ''): Promise<ProjectWithRuns[]> {
-  return withShareStatus(db, await libraryRaw(db, actor), shareBase);
+  return withReplyCounts(db, await withShareStatus(db, await libraryRaw(db, actor), shareBase), actor);
 }
 
 async function libraryRaw(db: D1Database, actor: AccessActor): Promise<ProjectWithRuns[]> {

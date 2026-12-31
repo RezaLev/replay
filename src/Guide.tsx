@@ -101,7 +101,7 @@ const ENV_VARS: [string, ReactNode][] = [
 const MCP_TOOLS: [string, string, ReactNode][] = [
   ['list_projects', 'read', <>Daftar folder + ringkasan rekaman; folder berkatalog membawa <code>catalog {'{ scenarios, notRun }'}</code>.</>],
   ['list_recordings', 'read', <>Cari rekaman lintas folder (filter <code>projectId</code>, <code>status</code>, <code>query</code>, arsip; maks 200).</>],
-  ['get_recording', 'read', <>Detail satu rekaman. <code>includeEvents: false</code> untuk metadata, catatan, dan daftar <code>panduan</code>.</>],
+  ['get_recording', 'read', <>Detail satu rekaman. <code>includeEvents: false</code> untuk metadata, catatan, balasan, dan daftar <code>panduan</code>.</>],
   ['get_failure_summary', 'read', <>Ringkasan debugging: langkah, request 4xx/5xx, console error/warning.</>],
   ['get_storage_stats', 'read', <>Pemakaian penyimpanan total dan per folder.</>],
   ['get_share_link', 'share', <>Buat/perbarui tautan publik rekaman (<code>1d</code>, <code>7d</code>, <code>30d</code>, <code>never</code>).</>],
@@ -128,9 +128,9 @@ const REST: [string, string, string][] = [
 
 const ACCESS: [string, string, string, string, string, string][] = [
   ['Pemilik folder', 'Semua', 'Lengkap', 'Ya', 'Ya', 'Kelola, import, bagikan, catatan'],
-  ['Admin', 'Semua folder', 'Lengkap', 'Ya', 'Ya', 'Baca-saja'],
-  ['Penerima folder', 'Semua di folder', 'Lengkap', 'Ya', 'Ya', 'Baca-saja'],
-  ['Penerima rekaman', 'Yang dibagikan saja', 'Skenario rekaman itu, tanpa katalog', 'Rekaman itu saja', 'Tidak', 'Baca-saja'],
+  ['Admin', 'Semua folder', 'Lengkap', 'Ya', 'Ya', 'Baca-saja, bisa membalas'],
+  ['Penerima folder', 'Semua di folder', 'Lengkap', 'Ya', 'Ya', 'Baca-saja, bisa membalas'],
+  ['Penerima rekaman', 'Yang dibagikan saja', 'Skenario rekaman itu, tanpa katalog', 'Rekaman itu saja', 'Tidak', 'Baca-saja, bisa membalas'],
   ['Tautan publik folder', 'Semua yang aktif, tanpa login', 'Lengkap + ekspor', 'Ya', 'Ya', 'Tidak'],
   ['Tautan publik rekaman', 'Satu rekaman, tanpa login', 'Tidak', 'Tidak', 'Tidak', 'Tidak'],
 ];
@@ -497,7 +497,7 @@ node ${KIT}/scripts/run_playwright_replay.mjs --title "Uji checkout" --project-r
         <p>Di atas pemutar ada dua tampilan: <strong>Video</strong> dan <strong>Panduan</strong> (langkah bergambar).</p>
         <DocTable label="Bagian halaman rekaman" head={['Bagian', 'Isi']} rows={[
           ['Video', <>Pemutar dengan satu timeline untuk langkah, request, dan error. Klik atau geser untuk pindah waktu.</>],
-          ['Langkah', <>Daftar langkah tes dengan waktu dan penanda <em>Error</em>. Klik untuk melompat ke momen itu di video. Pemilik bisa menambah <strong>catatan</strong> per langkah (ikon pensil).</>],
+          ['Langkah', <>Daftar langkah tes dengan waktu dan penanda <em>Error</em>. Klik untuk melompat ke momen itu di video. Ikon balon membuka <strong>diskusi</strong>: pemilik menulis catatan, dan semua yang punya akses (dengan login) bisa membalas serta menyebut orang dengan <code>@</code>. Balasan tidak tampil di tautan publik.</>],
           ['Network', <>Hanya untuk web dan Electron. Request XHR/fetch dengan metode, path, dan status (4xx/5xx ditandai merah). Ikon mata membuka detail <em>Request payload</em> dan <em>Response body</em>.</>],
           ['Console', <>Hanya untuk web dan Electron. Log console browser; angka di tab menjadi merah bila ada error. Tombol <strong>Error</strong> menyaring hanya yang bermasalah, dan kolom cari tersedia di kedua tab.</>],
           ['Panduan', <>Langkah bergambar ala tutorial dengan sorotan elemen yang diklik, dikelompokkan per <code>test.step</code>. Tiap langkah punya <strong>Lihat di video</strong>; pemilik bisa menulis deskripsi. <strong>Ekspor</strong>: unduh sebagai skill <code>SKILL.md</code>, salin HTML/Markdown, atau simpan PDF.</>],
