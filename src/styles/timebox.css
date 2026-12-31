@@ -1,0 +1,16 @@
+/* ---------- Timebox: "Buat tugas" dialog + Pengaturan section ---------- */
+dialog.ui-dialog.tb-dialog { width: min(600px, calc(100vw - 32px)); }
+.tb-dialog .tb-desc { height: auto; min-height: 180px; padding: 10px 12px; font: 400 13px/1.5 var(--mono); resize: vertical; }
+.tb-state { display: flex; align-items: center; gap: 10px; color: var(--muted-foreground); font-size: 14px; }
+.tb-state .spinner { width: 18px; height: 18px; }
+.tb-connect { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; padding: 14px 16px; border-radius: var(--radius-xl); background: var(--muted); }
+.tb-connect p { flex: 1 1 220px; margin: 0; font-size: 14px; line-height: 1.5; }
+.tb-link { display: inline-flex; align-items: center; gap: 4px; color: inherit; font-weight: 600; text-decoration: underline; }
+.tb-foot { flex-wrap: wrap; }
+.tb-account { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.tb-account-actions { display: flex; gap: 8px; margin-left: auto; }
+/* Phone: the recording page's header only has room for the icon; the label stays for screen readers. */
+@media (max-width: 900px) {
+  .page-head-compact .page-actions .tb-btn { width: 36px; padding: 0; }
+  .tb-btn-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+}

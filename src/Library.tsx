@@ -94,9 +94,11 @@ interface LibraryProps {
   onFolderChange: (folderId: string | null) => void;
   /** Opens a run by id (from the "Log" / Riwayat pengujian modal). */
   onOpenRun: (projectId: string, runId: string) => void;
+  /** Opens "Buat tugas Timebox" for a failed run. */
+  onTimebox?: (target: { projectId: string; runId: string; projectName: string }) => void;
 }
 
-export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onGuide, onAddFolder, onShare, onNotify, tab, folderId, onTabChange, onOpenRun }: LibraryProps) {
+export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onGuide, onAddFolder, onShare, onNotify, tab, folderId, onTabChange, onOpenRun, onTimebox }: LibraryProps) {
   const [target, setTarget] = useState<ManageTarget | null>(null);
   const [trashAll, setTrashAll] = useState<TrashAllAction | null>(null);
   const [actionError, setActionError] = useState('');
@@ -193,7 +195,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
                 return run.deleted ? null : <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon record-manage lib-log-btn" aria-label={`Log pengujian ${run.title}`} title="Riwayat pengujian" onClick={e => { e.stopPropagation(); log(); }}><Icon name="history" size={16} /></button>;
               }
               if (run.deleted) return <TrashActions run={run} onRestore={() => handleMenuAction(project, run, 'restore')} onPurge={() => void handleMenuAction(project, run, 'purge')} />;
-              return <RecordingDropdown project={project} run={run} open={menu.open} onToggle={menu.toggle} onClose={menu.close} onAction={(p, r, a) => { menu.close(); void handleMenuAction(p, r, a); }} onLog={log} />;
+              return <RecordingDropdown project={project} run={run} open={menu.open} onToggle={menu.toggle} onClose={menu.close} onAction={(p, r, a) => { menu.close(); void handleMenuAction(p, r, a); }} onLog={log} onTimebox={onTimebox && (() => onTimebox({ projectId: project.id, runId: run.id, projectName: project.name }))} />;
             }}
           />
         )}

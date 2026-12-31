@@ -148,6 +148,7 @@ Semua opsional. Tanpa konfigurasi ini aplikasi tetap jalan: login email + kata s
 | `MAIL_FROM` | var | Pengirim, mis. `Replay <noreply@domain-anda.com>`. Domainnya harus terverifikasi di Resend. Default `onboarding@resend.dev` (hanya bisa mengirim ke email pemilik akun Resend). |
 | `GOOGLE_CLIENT_ID` | var | OAuth Client ID (Web application) dari Google Cloud Console. |
 | `GOOGLE_CLIENT_SECRET` | **secret** | Pasangan Client ID di atas. Tombol "Masuk dengan Google" muncul kalau keduanya terisi. |
+| `TIMEBOX_TOKEN_KEY` | **secret** | Kunci enkripsi token Timebox, 32 byte acak (`openssl rand -base64 32`). Tanpa ini, rekaman gagal hanya punya tombol salin untuk Timebox. Jalankan dulu migrasinya, lihat [operations.md](operations.md) bagian 4. |
 
 Var ditulis di `[vars]` [workers/wrangler.app.toml](../workers/wrangler.app.toml) (deploy menimpa var yang diisi lewat dashboard). Secret dipasang sekali dan tidak tersentuh deploy:
 

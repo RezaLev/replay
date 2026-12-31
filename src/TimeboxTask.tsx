@@ -1,0 +1,221 @@
+import { useEffect, useState } from 'react';
+import './styles/timebox.css';
+import { Icon } from './icons.tsx';
+import { pref } from './pref.ts';
+import UiDialog from './UiDialog.tsx';
+import { buildTaskDraft, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX, taskClipboardText, type TaskDraft } from '../shared/timeboxTask.ts';
+
+type Notify = (text: string, tone?: 'ok' | 'error') => void;
+export interface TimeboxStatus { enabled: boolean; connected: boolean; since: string | null }
+interface TimeboxProject { id: string; name: string; team: string | null; inbox: boolean }
+
+const API = '/api/replay/timebox/';
+const PROJECT_KEY = 'replay.timeboxProject';
+const DRAFT_KEY = 'replay.timeboxDraft';
+
+class ApiError extends Error {
+  readonly code: string;
+  constructor(message: string, code: string) { super(message); this.code = code; }
+}
+
+async function api<T>(action: string, body?: unknown): Promise<T> {
+  const res = await fetch(API + action, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => null) as (T & { error?: string; code?: string }) | null;
+  if (!res.ok || !data) throw new ApiError(data?.error || 'Permintaan gagal. Coba lagi.', data?.code || '');
+  return data;
+}
+
+/** Local dev mode has no such endpoint: same as "off". */
+export const timeboxStatus = () => api<TimeboxStatus>('status').catch((): TimeboxStatus => ({ enabled: false, connected: false, since: null }));
+export const timeboxDisconnect = () => api<{ revoked: boolean }>('disconnect', {});
+/** Leaves the page for Timebox's consent screen; the server sends the browser back to `returnTo`. */
+export async function timeboxConnect(returnTo: string): Promise<void> {
+  location.assign((await api<{ url: string }>('connect', { returnTo })).url);
+}
+
+const RESULTS: Record<string, string> = {
+  ok: 'Timebox terhubung.',
+  denied: 'Timebox tidak dihubungkan karena izin ditolak.',
+  state: 'Waktu menghubungkan Timebox sudah habis. Coba lagi.',
+  scope: 'Timebox tidak memberi izin untuk membuat tugas. Coba lagi dan setujui semua izin.',
+  busy: 'Terlalu banyak percobaan. Coba lagi nanti.',
+};
+
+/** Reads and removes the ?timebox=… left by the way back from Timebox. */
+export function takeTimeboxResult(): { ok: boolean; text: string } | null {
+  const query = new URLSearchParams(location.search);
+  const result = query.get('timebox');
+  if (result === null) return null;
+  query.delete('timebox');
+  history.replaceState(null, '', location.pathname + (query.size ? `?${query}` : '') + location.hash);
+  return { ok: result === 'ok', text: Object.hasOwn(RESULTS, result) ? RESULTS[result] : 'Timebox gagal dihubungkan. Coba lagi.' };
+}
+
+/** Text of the task: from the server (knows the stored error message), in local dev mode built here from run.json. */
+async function loadDraft(projectId: string, runId: string, projectName?: string): Promise<TaskDraft> {
+  try {
+    return await api<TaskDraft>(`draft?projectId=${projectId}&runId=${runId}`);
+  } catch {
+    const res = await fetch(`/replay-files/${projectId}/${runId}/run.json`);
+    if (!res.ok) throw Error('Rekaman tidak bisa dibaca.');
+    const run = await res.json() as { title: string; events?: unknown[] };
+    return buildTaskDraft({ title: run.title, projectName, events: run.events, link: `${location.origin}/recordings/${projectId}/${runId}` });
+  }
+}
+
+/** What the user had typed before leaving for the consent screen. */
+function takeSavedDraft(runId: string): TaskDraft | null {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(DRAFT_KEY) || 'null') as (TaskDraft & { runId: string }) | null;
+    sessionStorage.removeItem(DRAFT_KEY);
+    return saved?.runId === runId ? { title: String(saved.title), description: String(saved.description) } : null;
+  } catch {
+    return null;
+  }
+}
+
+export interface TimeboxTarget {
+  projectId: string;
+  runId: string;
+  projectName?: string;
+  /** Why connecting just failed. */
+  notice?: string;
+}
+
+/** "Buat tugas Timebox" for one failed recording. Copying always works; creating needs a connected account. */
+export default function TimeboxTaskDialog({ target, onClose, onNotify }: { target: TimeboxTarget; onClose: () => void; onNotify?: Notify }) {
+  const { projectId, runId, projectName, notice = '' } = target;
+  const [status, setStatus] = useState<TimeboxStatus | null>(null);
+  const [draft, setDraft] = useState<TaskDraft | null>(null);
+  const [projects, setProjects] = useState<TimeboxProject[] | null>(null);
+  const [project, setProject] = useState('');
+  const [pending, setPending] = useState<'' | 'create' | 'connect'>('');
+  const [error, setError] = useState(notice);
+  const [copied, setCopied] = useState(false);
+  const [created, setCreated] = useState<{ url: string | null; where: string } | null>(null);
+
+  const edit = (change: Partial<TaskDraft>) => { setDraft(d => d && { ...d, ...change }); setCopied(false); };
+
+  /** The connection has ended: offer to connect again instead of the project list. */
+  const fail = (e: unknown) => {
+    setError(e instanceof Error ? e.message : 'Permintaan gagal. Coba lagi.');
+    const code = e instanceof ApiError ? e.code : '';
+    if (code === 'reconnect' || code === 'not_connected') setStatus(s => s && { ...s, connected: false });
+    if (code === 'off') setStatus(s => s && { ...s, enabled: false });
+  };
+
+  useEffect(() => {
+    let live = true;
+    const saved = takeSavedDraft(runId);
+    Promise.resolve(saved || loadDraft(projectId, runId, projectName)).then(d => { if (live) setDraft(d); }, e => { if (live) fail(e); });
+    timeboxStatus().then(s => { if (live) setStatus(s); });
+    return () => { live = false; };
+  }, [projectId, runId]);
+
+  const connected = Boolean(status?.enabled && status.connected);
+  useEffect(() => {
+    if (!connected) return;
+    let live = true;
+    api<{ projects: TimeboxProject[] }>('projects').then(d => {
+      if (!live) return;
+      const last = pref.get(PROJECT_KEY);
+      setProjects(d.projects);
+      setProject((d.projects.find(p => p.id === last) || d.projects.find(p => p.inbox))?.id || '');
+    }, e => { if (live) { setProjects([]); fail(e); } });
+    return () => { live = false; };
+  }, [connected]);
+
+  async function copy() {
+    if (!draft) return;
+    try {
+      await navigator.clipboard.writeText(taskClipboardText(draft));
+      setCopied(true);
+      onNotify?.('Teks tugas disalin. Tempel di Timebox.');
+    } catch {
+      setError('Gagal menyalin ke clipboard. Salin teksnya secara manual dari kolom di atas.');
+    }
+  }
+
+  async function create(e: React.FormEvent) {
+    e.preventDefault();
+    if (!draft || !connected || pending) return;
+    setPending('create'); setError('');
+    try {
+      const made = await api<{ url: string | null }>('tasks', { projectId, runId, ...draft, timeboxProjectId: project });
+      if (project) pref.set(PROJECT_KEY, project);
+      setCreated({ url: made.url, where: projects?.find(p => p.id === project)?.name || 'Inbox' });
+    } catch (err) {
+      fail(err);
+    } finally {
+      setPending('');
+    }
+  }
+
+  async function connect() {
+    setPending('connect'); setError('');
+    try {
+      if (draft) try { sessionStorage.setItem(DRAFT_KEY, JSON.stringify({ runId, ...draft })); } catch { /* storage unavailable */ }
+      await timeboxConnect(`/recordings/${projectId}/${runId}`);
+    } catch (e) {
+      setPending('');
+      fail(e);
+    }
+  }
+
+  const loading = !status || (!draft && (!error || error === notice));
+  const copyButton = <button type="button" className={`ui-btn${connected ? '' : ' ui-btn-primary'}`} disabled={!draft} onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={15} />{copied ? 'Tersalin' : 'Salin untuk Timebox'}</button>;
+
+  return (
+    <UiDialog className="ui-dialog tb-dialog" onClose={onClose} aria-label="Buat tugas Timebox">
+      <form onSubmit={create}>
+        <div className="ui-dialog-head">
+          <div><span className="ui-dialog-eyebrow">Rekaman gagal</span><h2>Buat tugas Timebox</h2></div>
+          <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon" onClick={onClose} aria-label="Tutup"><Icon name="close" size={16} /></button>
+        </div>
+        <div className="ui-dialog-body">
+          {created ? (
+            <div className="ui-callout ui-callout-ok" role="status">
+              Tugas dibuat di <strong>{created.where}</strong>.
+              {created.url && <> <a className="tb-link" href={created.url} target="_blank" rel="noopener noreferrer">Buka tugas di Timebox<Icon name="external" size={14} /></a></>}
+            </div>
+          ) : loading ? (
+            <div className="tb-state" role="status"><span className="spinner" /> Menyiapkan tugas…</div>
+          ) : <>
+            {!status.enabled && <p className="ui-dialog-text">Salin teks ini, lalu tempel sebagai tugas baru di Timebox.</p>}
+            {draft && <>
+              <label className="ui-field"><span>Judul</span>
+                <input className="ui-input" required maxLength={TASK_TITLE_MAX} value={draft.title} onChange={e => edit({ title: e.target.value })} />
+              </label>
+              <label className="ui-field"><span>Deskripsi</span>
+                <textarea className="ui-input tb-desc" rows={10} maxLength={TASK_DESCRIPTION_MAX} value={draft.description} onChange={e => edit({ description: e.target.value })} />
+              </label>
+            </>}
+            {draft && connected && (
+              <label className="ui-field"><span>Proyek Timebox</span>
+                <select className="ui-input" value={project} disabled={!projects} onChange={e => setProject(e.target.value)}>
+                  {!projects ? <option value="">Memuat proyek…</option> : <>
+                    {!projects.some(p => p.inbox) && <option value="">Inbox</option>}
+                    {projects.map(p => <option key={p.id} value={p.id}>{p.team ? `${p.team} · ${p.name}` : p.name}</option>)}
+                  </>}
+                </select>
+              </label>
+            )}
+            {status.enabled && !status.connected && (
+              <div className="tb-connect">
+                <p>Hubungkan akun Timebox Anda agar tugas bisa dibuat langsung dari sini.</p>
+                <button type="button" className="ui-btn" disabled={Boolean(pending)} onClick={connect}><Icon name="link" size={15} />{pending === 'connect' ? 'Membuka Timebox…' : 'Hubungkan Timebox'}</button>
+              </div>
+            )}
+          </>}
+          {error && !created && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
+        </div>
+        <div className="ui-dialog-foot tb-foot">
+          {created ? <button type="button" className="ui-btn ui-btn-primary" onClick={onClose}>Selesai</button> : <>
+            {copyButton}
+            {connected && <button className="ui-btn ui-btn-primary" disabled={!draft?.title.trim() || !projects || Boolean(pending)}>{pending === 'create' ? 'Membuat…' : 'Buat tugas'}</button>}
+          </>}
+        </div>
+      </form>
+    </UiDialog>
+  );
+}

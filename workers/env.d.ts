@@ -104,6 +104,10 @@ export interface WorkerEnv {
   /** "Sign in with Google" is shown only when both are set. Redirect URI: <public URL>/api/auth/google/callback */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
+  /** Timebox integration (workers/lib/timebox.ts): 32 random bytes as base64. Not set = off, the UI only offers copying. */
+  TIMEBOX_TOKEN_KEY?: string;
+  /** Timebox API address; default https://api.timebox.id. */
+  TIMEBOX_BASE_URL?: string;
 }
 
 export interface ExecutionContext {

@@ -18,6 +18,7 @@ import {
   type UserRow,
 } from './auth.ts';
 import { deleteUserOwnedResources } from './storage.ts';
+import { forgetTimeboxUser } from './timebox.ts';
 import {
   errStatus,
   httpError,
@@ -259,6 +260,7 @@ export async function deleteAdminUser(env: WorkerEnv, actorId: string, targetId:
   }
 
   await deleteUserOwnedResources(env.DB, env.BUCKET, targetId);
+  await forgetTimeboxUser(env, targetId);
   await env.DB.prepare('DELETE FROM users WHERE id = ?').bind(targetId).run();
   return { ok: true };
 }
