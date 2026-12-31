@@ -2,6 +2,10 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.20.0 (2026-12-31): Penerima tugas, tenggat, dan poin Timebox
+
+- **Dialog Buat tugas Timebox punya tiga kolom baru:** Ditugaskan ke, Tenggat, dan Poin (perkiraan jam). Semuanya boleh dikosongkan. Pilihan orangnya mengikuti anggota proyek Timebox yang dipilih.
+
 ## 1.19.0 (2026-12-31): Proyek Timebox per folder
 
 - **Tiap folder bisa punya proyek Timebox default**, lewat menu ⋯ folder → **Proyek Timebox**. Proyek itu langsung terpilih saat membuat tugas dari rekaman gagal di folder tersebut, juga untuk orang yang Anda beri akses. Menunya muncul setelah Timebox terhubung.
