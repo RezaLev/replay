@@ -28,6 +28,7 @@ test.afterAll(async () => {
 });
 
 test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({ page, context }) => {
+  test.setTimeout(120_000); // one long journey, close to the usual minute on a busy machine
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE_URL });
   await login(page);
   const dialog = page.getByRole('dialog', { name: 'Buat tugas Timebox' });
@@ -79,6 +80,10 @@ test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({
     await page.keyboard.press('Escape'); // closes the list, not the dialog
     await expect(dialog.getByRole('option')).toHaveCount(0);
     await pickOption(dialog, 'Ditugaskan ke', 'Adi');
+    const access = dialog.getByRole('group', { name: 'Akses penerima tugas' });
+    await expect(access).toContainText('Adi (adi@timebox.test) belum punya akses');
+    await expect(access.getByRole('button', { name: 'Bagikan folder' })).toBeInViewport({ ratio: 1 }); // the form scrolls to it
+    if (SHOTS) await page.screenshot({ path: `${SHOTS}/timebox-access-1280.png` });
     const due = dialog.getByRole('button', { name: /^Tenggat/ });
     const calendar = dialog.getByRole('dialog', { name: 'Pilih tanggal' });
     await due.click();
@@ -111,9 +116,18 @@ test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({
     await expect(calendar).toHaveCount(0);
     await dialog.getByLabel('Poin (jam)').fill('1.5');
     await shot('connected');
+    await pickOption(dialog, 'Ditugaskan ke', 'Reza (Anda)'); // no warning about yourself
+    await expect(access).toHaveCount(0);
+    await pickOption(dialog, 'Ditugaskan ke', 'Adi');
+    await access.getByRole('button', { name: 'Rekaman ini saja' }).click(); // no account yet: an invitation
+    await expect(dialog.getByRole('status')).toContainText('Undangan registrasi dikirim ke adi@timebox.test');
+    await expect(access).toHaveCount(0);
+    await shot('shared');
+    const shares = await (await page.request.get(`/api/replay/shares?projectId=${run.projectId}&runId=${run.runId}`)).json() as { items: { email: string }[] };
+    expect(shares.items.map((i) => i.email)).toEqual(['adi@timebox.test']);
     mock.expireAccess(); // the server renews the token by itself
     await dialog.getByRole('button', { name: 'Buat tugas', exact: true }).click();
-    await expect(dialog.getByRole('status')).toContainText('Tugas dibuat di Web');
+    await expect(dialog.getByRole('status').first()).toContainText('Tugas dibuat di Web');
     await expect(dialog.getByRole('link', { name: 'Buka tugas di Timebox' })).toHaveAttribute('href', `${mock.base}/app/task/t-1`);
     expect(mock.tasks).toHaveLength(1);
     expect(mock.tasks[0]).toMatchObject({ content: 'Bayar kartu gagal', project_id: 'p-web', assignee_id: 'u-adi', due_date: '2027-01-05', point: 1.5 });
@@ -214,10 +228,27 @@ test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({
     mock.keys.set(key, ['create', 'read']);
     await dialog.getByRole('button', { name: 'Simpan key' }).click();
     await pickOption(dialog, 'Proyek Timebox', 'Tim QA · Web');
+    const access = dialog.getByRole('group', { name: 'Akses penerima tugas' });
+    await pickOption(dialog, 'Ditugaskan ke', 'Adi'); // invited to this recording before
+    await expect(dialog.getByRole('button', { name: 'Buat tugas', exact: true })).toBeEnabled();
+    await expect(access).toHaveCount(0);
+    const list = `/api/replay/shares?projectId=${run.projectId}&runId=${run.runId}`;
+    const [{ id }] = (await (await page.request.get(list)).json() as { items: { id: string }[] }).items;
+    expect((await page.request.delete(`/api/replay/shares?id=${id}`, { headers: { Origin: BASE_URL } })).ok()).toBe(true);
+    await pickOption(dialog, 'Proyek Timebox', 'Inbox');
+    await pickOption(dialog, 'Proyek Timebox', 'Tim QA · Web');
+    await pickOption(dialog, 'Ditugaskan ke', 'Adi');
+    await expect(access).toBeVisible();
     const before = mock.tasks.length;
     await dialog.getByRole('button', { name: 'Buat tugas', exact: true }).click();
     await expect(dialog.getByRole('link', { name: 'Buka tugas di Timebox' })).toHaveAttribute('href', new RegExp(`^${mock.base}/task/[a-f0-9-]{36}$`));
     expect(mock.tasks).toHaveLength(before + 1);
+    await shot('created-no-access'); // the task exists, sharing is still possible
+    await access.getByRole('button', { name: 'Bagikan folder' }).click();
+    await expect(access).toHaveCount(0);
+    await expect(dialog).toContainText(/adi@timebox\.test/);
+    const folderShares = await (await page.request.get(`/api/replay/shares?projectId=${run.projectId}`)).json() as { items: { email: string }[] };
+    expect(folderShares.items.map((i) => i.email)).toEqual(['adi@timebox.test']);
 
     await page.goto('/settings');
     const section = page.getByRole('region', { name: 'Timebox' });

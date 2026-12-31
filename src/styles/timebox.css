@@ -16,6 +16,9 @@ dialog.ui-dialog.tb-dialog { width: min(600px, calc(100vw - 32px)); }
 .tb-key-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .tb-account + .tb-key { margin-top: 12px; }
 .tb-connect-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tb-access { display: grid; gap: 12px; scroll-margin-bottom: 24px; padding: 14px 16px; overflow-wrap: anywhere; }
+.tb-access p { margin: 0; }
+.tb-note { margin: 0; color: var(--muted-foreground); font-size: 13px; line-height: 1.5; }
 .tb-link { display: inline-flex; align-items: center; gap: 4px; color: inherit; font-weight: 600; text-decoration: underline; }
 .tb-foot { flex-wrap: wrap; }
 .tb-account { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }

@@ -64,6 +64,7 @@ const landing = async (user: string | null, callback: string, session?: string) 
 };
 const connect = async (user: string) => assert.equal(await landing(user, await mock.approve(await startUrl(user))), '/settings?timebox=ok');
 const task = (extra: Record<string, unknown> = {}) => ({ projectId: P, runId: RUN, title: 'Tes gagal: login', description: 'Langkah', ...extra });
+const people = (project = 'p-web', run = RUN) => `people?project=${project}&projectId=${P}&runId=${run}`;
 const row = (user: string) => sqlite.prepare('SELECT * FROM timebox_connections WHERE user_id = ?').get(user) as Record<string, any> | undefined;
 
 before(async () => { mock = await startTimeboxMock(); });
@@ -405,9 +406,9 @@ test('assignee, due date and points: the same over OAuth and with an API key', a
     if (via === 'oauth') await connect('owner');
     else await api('owner', 'key', { key: API_KEY });
     assert.equal((await api('owner', 'projects')).body.me, 'u-me', via);
-    // sorted, without the account of a team key, and without email addresses
-    assert.deepEqual((await api('owner', 'people?project=p-web')).body, { people: [{ id: 'u-adi', name: 'Adi' }, { id: 'u-me', name: 'Reza' }] }, via);
-    assert.deepEqual((await api('owner', 'people?project=p-inbox')).body, { people: [] }, via);
+    // sorted and without the account of a team key
+    assert.deepEqual((await api('owner', people())).body, { owner: true, people: [{ id: 'u-adi', name: 'Adi', shareWith: 'adi@timebox.test' }, { id: 'u-me', name: 'Reza', shareWith: 'reza@timebox.test' }] }, via);
+    assert.deepEqual((await api('owner', people('p-inbox'))).body, { owner: true, people: [] }, via);
     mock.tasks.length = 0;
     assert.equal((await api('owner', 'tasks', task({ timeboxProjectId: 'p-web', assigneeId: 'u-adi', dueDate: '2027-02-28', point: 0.3 }))).status, 200, via);
     assert.deepEqual({ ...mock.tasks[0], id: 0 }, { id: 0, content: 'Tes gagal: login', description: 'Langkah', project_id: 'p-web', assignee_id: 'u-adi', due_date: '2027-02-28', point: 0.3 }, via);
@@ -419,9 +420,43 @@ test('assignee, due date and points: the same over OAuth and with an API key', a
     assert.equal((await api('owner', 'tasks', task(bad))).status, 400, JSON.stringify(bad));
   }
   assert.equal(mock.tasks.length, 0);
-  assert.equal((await api('owner', 'people?project=../../x')).status, 400);
-  assert.equal((await api('owner', 'people')).status, 400);
-  assert.equal((await api('single', 'people?project=p-web')).body.code, 'not_connected');
+  assert.equal((await api('owner', people('../../x'))).status, 400);
+  assert.equal((await api('owner', people(''))).status, 400);
+  assert.equal((await api('single', people())).body.code, 'not_connected');
+});
+
+test('people: only the owner learns who cannot open the recording yet', async () => {
+  for (const user of ['owner', 'folder', 'single', 'boss', 'stranger']) await connect(user);
+  const shareWith = async (user = 'owner', run = RUN) => {
+    const { status, body } = await api(user, people('p-web', run));
+    assert.equal(status, 200, user);
+    return [body.owner, ...body.people.map((p: { shareWith?: string }) => p.shareWith ?? '')];
+  };
+  const adi = (role: string, status: string) => {
+    sqlite.prepare("DELETE FROM users WHERE id = 'adi'").run();
+    sqlite.prepare("INSERT INTO users (id, email, salt, password_hash, role, status, created_at) VALUES ('adi', 'adi@timebox.test', 's', 'h', ?, ?, 'x')").run(role, status);
+  };
+  const share = (type: string, run: string) => sqlite.prepare("INSERT INTO user_shares VALUES ('s-adi', ?, ?, ?, 'adi', 'owner', 'x')").run(type, P, run);
+  const [no, yes] = [[true, 'adi@timebox.test', 'reza@timebox.test'], [true, '', 'reza@timebox.test']];
+
+  assert.deepEqual(await shareWith(), no); // no account
+  adi('user', 'active');
+  assert.deepEqual(await shareWith(), no); // an account without a share looks the same
+  share('folder', '');
+  assert.deepEqual(await shareWith(), yes);
+  for (const user of ['folder', 'single', 'boss']) assert.deepEqual(await shareWith(user), [false, '', ''], user);
+  adi('user', 'pending');
+  share('recording', RUN);
+  assert.deepEqual(await shareWith(), yes); // invited: opens it after signing up
+  assert.deepEqual(await shareWith('owner', PASSED), no); // another recording
+  adi('admin', 'active');
+  assert.deepEqual(await shareWith(), yes);
+  adi('admin', 'blocked');
+  assert.deepEqual(await shareWith(), no);
+
+  assert.equal((await api('stranger', people())).status, 403);
+  assert.equal((await api('single', people('p-web', PASSED))).status, 403);
+  assert.equal((await api('owner', 'people?project=p-web')).status, 400);
 });
 
 test('access: only people who can read the recording, only failed ones, never an API key', async () => {

@@ -125,7 +125,54 @@ export interface TimeboxTarget {
   notice?: string;
 }
 
-interface Person { id: string; name: string }
+/** shareWith: their email, only for the folder's owner and only while they cannot open the recording. */
+interface Person { id: string; name: string; shareWith?: string }
+
+/** The form is often taller than the dialog: bring the warning and its buttons into sight when it appears. */
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'nearest' });
+
+/** The task links to the recording: tell when the assignee cannot open it, and let the owner share it on the spot. */
+function AssigneeAccess({ projectId, runId, person, owner, onShared }: { projectId: string; runId: string; person: Person; owner: boolean; onShared: () => void }) {
+  const [pending, setPending] = useState<'' | 'folder' | 'recording'>('');
+  const [error, setError] = useState('');
+  const [done, setDone] = useState('');
+
+  async function share(what: 'folder' | 'recording') {
+    setPending(what); setError('');
+    try {
+      const res = await fetch('/api/replay/shares', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ projectId, ...(what === 'recording' ? { runId } : {}), email: person.shareWith }),
+      });
+      const data = await res.json().catch(() => null) as { invited?: boolean; error?: string } | null;
+      if (!res.ok || !data) throw Error(data?.error || 'Gagal membagikan akses. Coba lagi.');
+      const name = what === 'folder' ? 'Folder' : 'Rekaman';
+      setDone(data.invited
+        ? `Undangan registrasi dikirim ke ${person.shareWith}. ${name} ini bisa dibuka setelah ${person.name} mendaftar.`
+        : `${name} ini sudah dibagikan ke ${person.name} (${person.shareWith}).`);
+      onShared();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Gagal membagikan akses. Coba lagi.');
+    } finally {
+      setPending('');
+    }
+  }
+
+  if (done) return <p className="ui-callout ui-callout-ok" role="status">{done}</p>;
+  if (!owner) return <p className="tb-note">Pastikan {person.name} punya akses ke rekaman ini. Hanya pemilik folder yang bisa membagikannya.</p>;
+  if (!person.shareWith) return null;
+  return (
+    <div ref={intoView} className="ui-callout ui-callout-warn tb-access" role="group" aria-label="Akses penerima tugas">
+      <p><strong>{person.name}</strong> ({person.shareWith}) belum punya akses, jadi tautan rekaman di tugas tidak bisa dibuka.</p>
+      {error && <p role="alert">{error}</p>}
+      <div className="tb-connect-actions">
+        <button type="button" className="ui-btn" disabled={Boolean(pending)} onClick={() => share('folder')}><Icon name="share" size={15} />{pending === 'folder' ? 'Membagikan…' : 'Bagikan folder'}</button>
+        <button type="button" className="ui-btn" disabled={Boolean(pending)} onClick={() => share('recording')}>{pending === 'recording' ? 'Membagikan…' : 'Rekaman ini saja'}</button>
+      </div>
+    </div>
+  );
+}
 
 /** "Buat tugas Timebox" for one failed recording. Copying always works; creating needs a connected account. */
 export default function TimeboxTaskDialog({ target, onClose, onNotify }: { target: TimeboxTarget; onClose: () => void; onNotify?: Notify }) {
@@ -136,6 +183,7 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
   const [project, setProject] = useState('');
   const [me, setMe] = useState<string | null>(null);
   const [people, setPeople] = useState<Person[] | 'error' | null>(null);
+  const [owner, setOwner] = useState(false);
   const [assignee, setAssignee] = useState('');
   const [dueDate, setDueDate] = useState('');
   const [point, setPoint] = useState('');
@@ -185,7 +233,7 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
     setPeople(project ? null : []);
     if (!connected || !project) return;
     let live = true;
-    api<{ people: Person[] }>(`people?project=${encodeURIComponent(project)}`).then(d => { if (live) setPeople(d.people); }, () => { if (live) setPeople('error'); });
+    api<{ people: Person[]; owner: boolean }>(`people?project=${encodeURIComponent(project)}&projectId=${projectId}&runId=${runId}`).then(d => { if (live) { setPeople(d.people); setOwner(d.owner); } }, () => { if (live) setPeople('error'); });
     return () => { live = false; };
   }, [connected, project]);
 
@@ -226,6 +274,8 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
     }
   }
 
+  const person = assignee !== me && Array.isArray(people) ? people.find(p => p.id === assignee) : undefined;
+  const access = person && <AssigneeAccess key={person.id} projectId={projectId} runId={runId} person={person} owner={owner} onShared={() => setPeople(list => (Array.isArray(list) ? list.map(p => (p.id === person.id ? { id: p.id, name: p.name } : p)) : list))} />;
   const loading = !status || (!draft && (!error || error === notice));
   const copyButton = <button type="button" className={`ui-btn${connected ? '' : ' ui-btn-primary'}`} disabled={!draft} onClick={copy}><Icon name={copied ? 'check' : 'copy'} size={15} />{copied ? 'Tersalin' : 'Salin untuk Timebox'}</button>;
 
@@ -237,12 +287,13 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
           <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon" onClick={onClose} aria-label="Tutup"><Icon name="close" size={16} /></button>
         </div>
         <div className="ui-dialog-body">
-          {created ? (
+          {created ? <>
             <div className="ui-callout ui-callout-ok" role="status">
               Tugas dibuat di <strong>{created.where}</strong>.
               {created.url && <> <a className="tb-link" href={created.url} target="_blank" rel="noopener noreferrer">Buka tugas di Timebox<Icon name="external" size={14} /></a></>}
             </div>
-          ) : loading ? (
+            {owner && access}
+          </> : loading ? (
             <div className="tb-state" role="status"><span className="spinner" /> Menyiapkan tugas…</div>
           ) : keyForm ? (
             <TimeboxKeyForm onCancel={() => setKeyForm(false)} onDone={() => { setKeyForm(false); setError(''); setProjects(null); void timeboxStatus().then(setStatus); }} />
@@ -285,6 +336,7 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
                 </label>
               </div>
             )}
+            {draft && connected && access}
             {status.enabled && !status.connected && (
               <div className="tb-connect">
                 <p>Hubungkan akun Timebox Anda agar tugas bisa dibuat langsung dari sini.</p>

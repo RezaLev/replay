@@ -3,7 +3,7 @@ import { buildTaskDraft, POINT_MAX, POINT_MIN, TASK_DESCRIPTION_MAX, TASK_TITLE_
 import { redactText } from '../../shared/redactText.ts';
 import { getCookie, originOk, rateLimited, requireAuth, SESSION_COOKIE } from './auth.ts';
 import { brandFromEnv } from './mailer.ts';
-import { assertProjectWriteAccess, readRun, type AccessActor } from './storage.ts';
+import { assertProjectWriteAccess, assertRunReadAccess, readRun, type AccessActor } from './storage.ts';
 import { CALL_TIMEOUT_MS, callTool, MAX_RESPONSE_BYTES, readCapped, refuse, rejected, TimeboxError, uncertain, unreachable, USER_AGENT, type ToolResult } from './timeboxMcp.ts';
 import { base64UrlEncode, errStatus, httpError, jsonResponse, randomToken, readBodyText, sha256Hex, type PublicUser } from './types.ts';
 
@@ -500,14 +500,14 @@ export function parseProjects(data: unknown): TimeboxProject[] {
     .sort((a, b) => Number(b.inbox) - Number(a.inbox));
 }
 
-/** Who may get a task of this project. Names only: the browser needs no email address here. */
-export function parsePeople(data: unknown): { id: string; name: string }[] {
+/** Who may get a task of this project, with their email in lower case. */
+export function parsePeople(data: unknown): { id: string; name: string; email: string }[] {
   const list = Array.isArray(data) ? data : isObject(data) && Array.isArray(data.people) ? data.people : null;
   if (!list) throw new TimeboxError('unreachable', 502, 'Daftar orang di Timebox tidak terbaca.');
   return list
     .filter((p): p is Record<string, unknown> => isObject(p) && Boolean(idOf(p.user_id)) && p.email !== '') // no email: the account of a team API key
     .slice(0, 500)
-    .map((p) => ({ id: idOf(p.user_id), name: String(p.name || p.email || 'Tanpa nama').slice(0, 200) }))
+    .map((p) => ({ id: idOf(p.user_id), name: String(p.name || p.email || 'Tanpa nama').slice(0, 200), email: typeof p.email === 'string' ? p.email.trim().toLowerCase() : '' }))
     .sort((a, b) => a.name.localeCompare(b.name, 'id'));
 }
 
@@ -632,6 +632,27 @@ async function createTask(cfg: Config, env: WorkerEnv, user: PublicUser, body: R
   const task = { content: title, ...(description ? { description } : {}), ...(project ? { project_id: project } : {}), ...taskFields(body) };
   const result = await callAsUser(cfg, user.id, { tool: 'add_tasks', args: { tasks: [task] }, writes: true, rest: (key) => callRest(cfg, key, '/app/v1/tasks', task) });
   return { ok: true, ...parseCreatedTask(result, cfg.base) };
+}
+
+// ---- Can the assignee open the recording? ----
+
+/**
+ * The emails that can open this recording (or can once they accept their invitation), or null when the user is not the
+ * folder's owner: only the owner may share it, and nobody else may learn who it is shared with.
+ */
+async function readerEmails(env: WorkerEnv, projectId: string, runId: string, user: PublicUser): Promise<Set<string> | null> {
+  const { access } = await assertRunReadAccess(env.DB, projectId, runId, actorOf(user));
+  if (access !== 'owner') return null;
+  const { results } = await env.DB
+    .prepare(
+      `SELECT email FROM users
+       WHERE status IN ('active', 'pending') AND (id = ? OR role = 'admin' OR id IN (
+         SELECT shared_with_user_id FROM user_shares
+         WHERE project_id = ? AND (resource_type = 'folder' OR (resource_type = 'recording' AND run_scope = ?))))`,
+    )
+    .bind(user.id, projectId, runId)
+    .all<{ email: string }>();
+  return new Set(results.map((r) => r.email.toLowerCase()));
 }
 
 // ---- Default project of a folder ----
@@ -765,8 +786,11 @@ export async function handleTimeboxRoutes(request: Request, url: URL, env: Worke
     if (action === 'people') {
       const project = url.searchParams.get('project') || '';
       if (!project || !PROJECT_ID_RE.test(project)) return reply({ error: 'Proyek Timebox tidak valid.' }, 400);
+      const readers = await readerEmails(env, url.searchParams.get('projectId') || '', url.searchParams.get('runId') || '', user);
       const { data } = await callAsUser(cfg, user.id, { tool: 'list_people', args: { project_id: project }, rest: (key) => callRest(cfg, key, `/app/v1/projects/${project}/people`) });
-      return reply({ people: parsePeople(data) });
+      // An email is only sent for someone the owner can still share the recording with.
+      const people = parsePeople(data).map(({ email, ...person }) => (readers && email && !readers.has(email) ? { ...person, shareWith: email } : person));
+      return reply({ owner: Boolean(readers), people });
     }
     return reply(await createTask(cfg, env, user, body));
   } catch (e) {
