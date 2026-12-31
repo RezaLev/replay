@@ -515,11 +515,12 @@ node ${KIT}/scripts/run_playwright_replay.mjs --title "Uji checkout" --project-r
           <li><strong>Putar otomatis</strong> (bawaan aktif) membuka rekaman berikutnya saat video selesai, <strong>Ulangi</strong> kembali ke awal, dan <strong>Hanya gagal</strong> memutar yang gagal saja.</li>
           <li>Skenario yang <em>Belum dijalankan</em> tampil abu-abu dan dilewati.</li>
         </ul>
-        <h3>Tab folder: Rekaman | Skema | Batch</h3>
+        <h3>Tab folder: Rekaman | Skema | Batch | Tren</h3>
         <ul className="doc-list">
           <li><strong>Skema</strong> (terbuka pertama): kartu <em>Tingkat keberhasilan</em>, <em>Total pengecekan</em>, <em>Berhasil</em>, <em>Gagal</em>, dan <em>Belum dijalankan</em>. Klik kartu status untuk menyaring tabel, klik lagi untuk melepas. Kolom <em>Cari skenario</em> mencari ID, nama, atau file. Buka baris untuk melihat <em>Langkah</em>, <em>Ekspektasi</em>, <em>Bukti</em> kegagalan, dan pratinjau video. Tombol <strong>Log</strong> membuka Riwayat; <strong>Buka replay</strong> membuka rekamannya.</li>
           <li><strong>Rekaman</strong>: semua rekaman folder dengan filter, pencarian, dan urutan. Yang gagal tampil lebih dulu, lalu yang terbaru. Arahkan kursor ke kartu sebentar untuk memutar pratinjau videonya.</li>
           <li><strong>Batch</strong>: satu baris per kali menjalankan tes, berisi waktu mulai dan selesai, jumlah Berhasil/Gagal, dan tingkat keberhasilan. Buka baris untuk daftar skenario yang dijalankan, atau klik <strong>Putar semua</strong> untuk memutar seluruh rekaman batch berurutan dari yang pertama. Rekaman tanpa info batch dikumpulkan di <em>Tanpa batch</em>.</li>
+          <li><strong>Tren</strong>: tingkat keberhasilan per minggu selama 12 minggu terakhir, tes yang paling sering gagal, dan tes yang makin lambat. Klik tes yang gagal untuk membuka rekaman gagal terbarunya.</li>
         </ul>
         <h3>Arti status di Skema</h3>
         <DocTable label="Status skenario" head={['Status', 'Artinya']} rows={[

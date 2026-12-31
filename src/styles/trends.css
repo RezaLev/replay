@@ -1,0 +1,55 @@
+/* ---------- Tren tab (src/Trends.tsx). Tokens only, so it follows the theme. ---------- */
+.trends { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.trend-card { min-width: 0; padding: 20px; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); color: var(--card-foreground); }
+.trend-card-wide { grid-column: 1 / -1; container-type: inline-size; }
+.trend-card h2 { margin: 0; font-size: 16px; font-weight: 600; }
+.trend-card > p { margin: 4px 0 0; color: var(--muted-foreground); font-size: 13px; }
+.trend-card > p.trend-none { margin-top: 16px; color: var(--foreground); font-size: 14px; }
+
+/* weeks: one row per week where the card is narrow, columns side by side where it is wide (container query below) */
+.trend-weeks { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 8px; margin: 16px 0 0; padding: 0; list-style: none; font-size: 12px; font-variant-numeric: tabular-nums; }
+.trend-week { position: relative; display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; min-height: 28px; } /* subgrid: every bar has the same full length */
+.trend-date { color: var(--muted-foreground); }
+.trend-now { grid-column: 1; grid-row: 2; color: var(--primary-strong); font-size: 11px; font-style: normal; font-weight: 600; }
+.trend-count { color: var(--muted-foreground); text-align: right; }
+.trend-bar { position: relative; display: block; height: 14px; margin-right: 44px; border-radius: 0 4px 4px 0; background: color-mix(in oklab, var(--primary) 13%, var(--card)); }
+.trend-bar::before { content: ""; position: absolute; inset: 0 auto 0 0; width: var(--rate); border-radius: inherit; background: var(--primary); }
+.trend-bar strong { position: absolute; top: 50%; left: calc(100% + 8px); transform: translateY(-50%); color: var(--foreground); font-weight: 600; }
+.trend-bar.is-gap { background: none; }
+.trend-bar.is-gap strong { left: 0; color: var(--muted-foreground); font-weight: 400; }
+.is-current .trend-bar::before { opacity: .5; } /* unfinished week */
+
+@container (min-width: 720px) {
+  .trend-weeks { grid-template-columns: repeat(12, minmax(0, 1fr)); gap: 0; margin-top: 24px; }
+  .trend-week { grid-column: auto; grid-template-columns: minmax(0, 1fr); grid-template-rows: 140px auto 18px auto; align-content: start; justify-items: center; align-items: start; row-gap: 0; text-align: center; }
+  .trend-bar { grid-row: 1; align-self: end; width: 24px; height: 116px; margin: 0; border-radius: 4px 4px 0 0; }
+  .trend-bar::before { inset: auto 0 0; width: auto; height: var(--rate); }
+  .trend-bar strong, .trend-bar.is-gap strong { top: -20px; left: 50%; transform: translateX(-50%); }
+  .trend-bar.is-gap strong { top: auto; bottom: 2px; }
+  .trend-date { grid-row: 2; justify-self: stretch; padding: 6px 0 2px; border-top: 1px solid var(--border); }
+  .trend-count { grid-row: 3; text-align: center; }
+  .trend-now { grid-row: 4; }
+}
+
+.trend-list { display: flex; flex-direction: column; gap: 2px; margin: 12px -12px -8px; padding: 0; list-style: none; }
+.trend-row { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 8px 12px; border: 1px solid transparent; font-size: 13px; line-height: 1.3; }
+.trend-name { flex: 1; min-width: 0; }
+.trend-name .lib-title, .trend-name .lib-sub { white-space: normal; overflow-wrap: anywhere; }
+.trend-value { flex: none; color: var(--muted-foreground); font-size: 13px; text-align: right; font-variant-numeric: tabular-nums; }
+.trend-value > * { display: block; }
+.trend-value > span > * { display: inline; }
+.trend-value strong { color: var(--foreground); font-size: 14px; font-weight: 600; }
+
+@media (max-width: 1100px) {
+  .trends { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .trend-card { padding: 16px; }
+  .trends .history-row { flex-wrap: nowrap; }
+}
+
+/* four folder tabs on a phone (Library.tsx); the public folder page has three and does not load this file */
+@media (max-width: 480px) {
+  .lib-tabs { max-width: 100%; }
+  .lib-tabs > button { flex: none; padding: 0 9px; gap: 4px; }
+}
