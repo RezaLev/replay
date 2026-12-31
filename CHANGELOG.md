@@ -2,6 +2,12 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.16.1 (2026-12-31): Tab folder lebih rapi
+
+- **Tab Skema sekarang paling kiri**, karena memang terbuka pertama. Urutannya: Skema, Rekaman, Batch, Tren. Di folder publik urutannya tetap.
+- **Tab yang terbuka tersimpan di alamat halaman.** Muat ulang tidak lagi kembali ke Skema, dan alamat tab Tren atau Batch bisa dikirim ke orang yang punya akses ke folder.
+- **Tingkat keberhasilan ditulis sama di semua tempat**, misalnya 91,7%, termasuk di laporan PDF dan Markdown.
+
 ## 1.16.0 (2026-12-31): Tren, diskusi, dugaan AI, dan hapus otomatis
 
 Kit `185dfb5b3101`
