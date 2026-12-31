@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { expect, request, test, type APIRequestContext, type Page } from '@playwright/test';
+import { expect, request, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 
 export { expect, test };
 
@@ -211,6 +211,12 @@ export async function uploadRecording(input: UploadRecordingInput): Promise<Uplo
   } finally {
     await ctx.dispose();
   }
+}
+
+/** Picks an option of a UiSelect. `scope` is the page or the dialog it is in. */
+export async function pickOption(scope: Page | Locator, label: string, option: string): Promise<void> {
+  await scope.getByRole('combobox', { name: label }).click();
+  await scope.getByRole('option', { name: option, exact: true }).click();
 }
 
 export interface MailpitMessage {

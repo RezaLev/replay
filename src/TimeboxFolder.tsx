@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Icon } from './icons.tsx';
 import { projectLabel, saveFolderProject, timeboxProjects, timeboxStatus, type TimeboxProject } from './TimeboxTask.tsx';
 import UiDialog from './UiDialog.tsx';
+import UiSelect from './UiSelect.tsx';
 import type { Project } from './types';
 
 interface TimeboxFolderDialogProps {
@@ -57,14 +58,14 @@ export default function TimeboxFolderDialog({ project, onClose, onNotify }: Time
           <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon" onClick={onClose} aria-label="Tutup"><Icon name="close" size={16} /></button>
         </div>
         <div className="ui-dialog-body">
-          <label className="ui-field"><span>Proyek default</span>
-            <select className="ui-input" value={choice} disabled={!projects || pending} onChange={e => setChoice(e.target.value)}>
-              {!projects ? <option value="">{error ? 'Tidak bisa dimuat' : 'Memuat proyek…'}</option> : <>
-                <option value="">Tidak ada</option>
-                {projects.map(p => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
-              </>}
-            </select>
-          </label>
+          <UiSelect
+            label="Proyek default"
+            placeholder={error ? 'Tidak bisa dimuat' : 'Memuat proyek…'}
+            disabled={!projects || pending}
+            value={choice}
+            onChange={setChoice}
+            options={projects ? [{ value: '', label: 'Tidak ada' }, ...projects.map(p => ({ value: p.id, label: projectLabel(p) }))] : []}
+          />
           {missing && <p className="ui-callout ui-callout-warn">Proyek yang tersimpan sudah tidak ada di akun Timebox Anda. Pilih yang lain, atau simpan <strong>Tidak ada</strong>.</p>}
           <p className="ui-dialog-text">Proyek ini langsung terpilih saat membuat tugas dari rekaman gagal di folder ini, juga untuk orang yang Anda beri akses. Proyeknya tetap bisa diganti di tiap tugas.</p>
           {error && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}

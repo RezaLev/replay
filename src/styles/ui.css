@@ -98,7 +98,39 @@
 .ui-input:disabled { opacity: .5; cursor: not-allowed; }
 .ui-input-lg { height: 38px; padding: 0 12px; }
 textarea.ui-input { height: auto; min-height: 64px; padding: 8px 12px; line-height: 1.5; }
-select.ui-input { cursor: pointer; }
+
+/* ---------- UiSelect / UiDatePicker ---------- */
+.ui-select { display: flex; align-items: center; justify-content: space-between; gap: 8px; text-align: left; cursor: pointer; }
+.ui-select > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ui-select.is-empty > span:first-child { color: var(--muted-foreground); }
+.ui-select > .icon { flex: none; color: var(--muted-foreground); }
+.ui-select[role="combobox"] > .icon { transform: rotate(90deg); }
+.ui-select[aria-expanded="true"] { border-color: var(--primary); box-shadow: var(--focus); }
+.ui-pop { position: fixed; inset: auto; z-index: 60; max-width: calc(100vw - 16px); margin: 0; padding: 6px; overflow-y: auto; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--popover); box-shadow: var(--shadow-md); color: var(--popover-foreground); font: 14px var(--font); }
+.ui-options { overscroll-behavior: contain; list-style: none; }
+.ui-options li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 34px; padding: 6px 10px; border-radius: var(--radius-sm); line-height: 1.35; overflow-wrap: anywhere; cursor: pointer; }
+.ui-options li.is-active { background: var(--accent); color: var(--accent-foreground); }
+.ui-options li[aria-selected="true"] { font-weight: 500; }
+.ui-options li .icon { flex: none; color: var(--primary); }
+.ui-calendar { width: 288px; padding: 12px; }
+.ui-calendar-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.ui-calendar-head strong { font-size: 14px; font-weight: 600; }
+.ui-calendar-head .ui-btn { width: 32px; height: 32px; }
+.ui-calendar-head .is-prev .icon { transform: rotate(180deg); }
+.ui-calendar table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.ui-calendar th { padding: 0 0 4px; color: var(--muted-foreground); font-size: 12px; font-weight: 500; text-align: center; }
+.ui-calendar td { padding: 1px; text-align: center; }
+.ui-calendar td button { width: 100%; height: 34px; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--foreground); font: 13px var(--font); font-variant-numeric: tabular-nums; cursor: pointer; }
+.ui-calendar td button.is-other { color: var(--muted-foreground); }
+.ui-calendar td button:hover { background: var(--accent); }
+.ui-calendar td button:focus-visible { outline: 0; box-shadow: var(--focus); }
+.ui-calendar td button[aria-current] { font-weight: 700; color: var(--primary-strong); background: var(--primary-soft); }
+.ui-calendar td button[aria-pressed="true"] { background: var(--primary); color: var(--primary-foreground); font-weight: 600; }
+.ui-calendar td button:disabled { opacity: .4; cursor: not-allowed; }
+.ui-calendar-foot { display: flex; gap: 4px; margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
+.ui-calendar-foot .ui-btn { height: 32px; padding: 0 10px; font-size: 13px; }
+.ui-calendar-foot .ui-btn:nth-child(3) { margin-left: auto; }
+@media (pointer: coarse) { .ui-options li { min-height: 42px; } .ui-calendar td button { height: 38px; } }
 
 /* ---------- segmented control / tabs (shadcn Tabs: muted track, active = background + shadow-sm) ---------- */
 .ui-seg, .ui-tabs {
@@ -329,7 +361,7 @@ body { line-height: 1.5; -webkit-font-smoothing: antialiased; }
 /* ---------- motion (all of it lives here, gated) ---------- */
 @media (prefers-reduced-motion: no-preference) {
   .ui-btn:active:not(:disabled) { transform: translateY(1px); }
-  .ui-menu { animation: ui-pop var(--dur-pop) var(--ease); }
+  .ui-menu, .ui-pop { animation: ui-pop var(--dur-pop) var(--ease); }
   dialog.ui-dialog[open], dialog[open] { animation: ui-dialog-in var(--dur-dialog) var(--ease); }
   dialog.ui-dialog[open]::backdrop, dialog[open]::backdrop { animation: ui-fade var(--dur-dialog) var(--ease); }
   .ui-skeleton { animation: ui-shimmer 1.6s linear infinite; }

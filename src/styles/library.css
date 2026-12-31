@@ -33,7 +33,7 @@
 .lib-search .icon { position: absolute; z-index: 1; left: 12px; top: 50%; transform: translateY(-50%); color: var(--text-3); pointer-events: none; }
 .lib-search .ui-input { padding-left: 36px; }
 .lib-sort { margin-left: auto; }
-.lib-sort .ui-input { width: auto; padding-right: 6px; }
+.lib-sort .ui-input { width: auto; }
 
 /* ---------- table ---------- */
 .lib-table { overflow: visible; table-layout: auto; }
@@ -157,7 +157,6 @@
 .ui-field { display: flex; flex-direction: column; gap: 8px; }
 .ui-field > span, .ui-field > label { color: var(--foreground); font-size: 14px; font-weight: 500; line-height: 1; }
 .ui-field small { color: var(--muted-foreground); font-size: 12px; line-height: 1.45; }
-select.ui-input { appearance: auto; }
 .lib-choices { display: grid; gap: 8px; }
 .lib-choices label { display: flex; gap: 10px; align-items: flex-start; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--background); cursor: pointer; transition: background-color var(--t), border-color var(--t), box-shadow var(--t); }
 .lib-choices label:hover { background: var(--accent); }

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { GuideData, GuideNotes } from '../shared/guide.ts';
+import UiSelect from './UiSelect.tsx';
 import { Icon } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
 import { bakeStepImage, guideHtml, guideMarkdown, guideSections, guideSkill, sectionHead, skillName, type GuideExportMeta } from './guideExport.ts';
@@ -206,10 +207,7 @@ export default function GuideExportDialog({ open, onClose, guide, notes, imageUr
             {progress('html') && <p className="gd-export-progress" role="status">{progress('html')}</p>}
           </div>
           <div className="gd-export-actions">
-            <select className="ui-input gd-export-select" aria-label="Format salinan" value={format} onChange={e => setFormat(e.target.value as 'html' | 'markdown')}>
-              <option value="html">HTML</option>
-              <option value="markdown">Markdown</option>
-            </select>
+            <UiSelect className="gd-export-select" aria-label="Format salinan" value={format} onChange={v => setFormat(v as 'html' | 'markdown')} options={[{ value: 'html', label: 'HTML' }, { value: 'markdown', label: 'Markdown' }]} />
             <button type="button" className="ui-btn ui-btn-ghost" disabled={!!busy} onClick={copyFormatted}>
               <Icon name={done === 'copy' ? 'check' : 'copy'} size={16} />{done === 'copy' ? 'Tersalin' : 'Salin'}
             </button>

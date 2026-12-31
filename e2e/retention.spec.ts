@@ -2,7 +2,7 @@ import pg from 'pg';
 import { createPostgresD1Adapter } from '../server/postgres.ts';
 import { createS3R2Bucket } from '../server/s3.ts';
 import { sweepRetention } from '../workers/lib/retention.ts';
-import { expect, login, test, uploadRecording } from './fixtures.ts';
+import { expect, login, pickOption, test, uploadRecording } from './fixtures.ts';
 
 // Tangkapan layar untuk cek tampilan hanya ditulis bila RETENTION_SHOTS_DIR diisi.
 const SHOTS = process.env.RETENTION_SHOTS_DIR;
@@ -68,7 +68,7 @@ test('hapus otomatis: atur batas, lihat jumlah dan konfirmasi, lalu tanggal hapu
       await openDialog();
       await expect(dialog.getByRole('button', { name: 'Simpan' })).toBeDisabled();
       await expect(dialog).toContainText('Rekaman di Arsip tidak ikut');
-      await dialog.getByLabel('Pindahkan ke Tempat sampah setelah').selectOption('30');
+      await pickOption(dialog, 'Pindahkan ke Tempat sampah setelah', '30 hari');
       await shots('dialog');
       await dialog.getByRole('button', { name: 'Simpan' }).click();
       await expect(dialog.getByRole('alert')).toContainText('2 rekaman sudah berumur 30 hari atau lebih');
@@ -81,7 +81,7 @@ test('hapus otomatis: atur batas, lihat jumlah dan konfirmasi, lalu tanggal hapu
 
     await test.step('Konfirmasi menyimpan batasnya', async () => {
       await openDialog();
-      await dialog.getByLabel('Pindahkan ke Tempat sampah setelah').selectOption('30');
+      await pickOption(dialog, 'Pindahkan ke Tempat sampah setelah', '30 hari');
       await dialog.getByRole('button', { name: 'Simpan' }).click();
       await dialog.getByRole('button', { name: 'Ya, aktifkan' }).click();
       await expect(page.getByText('Hapus otomatis aktif: 30 hari.')).toBeVisible();
@@ -136,7 +136,7 @@ test('hapus otomatis: atur batas, lihat jumlah dan konfirmasi, lalu tanggal hapu
       await expect(page.getByRole('dialog', { name: 'Hapus rekaman' })).toContainText('masih bisa dipulihkan dari sana selama 30 hari.');
       await page.getByRole('dialog', { name: 'Hapus rekaman' }).getByRole('button', { name: 'Batal' }).click();
       await openDialog();
-      await dialog.getByLabel('Pindahkan ke Tempat sampah setelah').selectOption('0');
+      await pickOption(dialog, 'Pindahkan ke Tempat sampah setelah', 'Mati');
       await dialog.getByRole('button', { name: 'Simpan' }).click();
       await expect(page.getByText('Hapus otomatis dimatikan.')).toBeVisible();
     });

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import UiSelect from './UiSelect.tsx';
 import { Icon } from './icons.tsx';
 import SharePill from './SharePill.tsx';
 import type { Project } from './types';
@@ -57,11 +58,7 @@ export default function PublicLinkBox({ project, onChanged, onNotify }: { projec
         </div>
       )}
       <div className="public-link-actions">
-        <label className="ui-field"><span>Masa berlaku</span>
-          <select className="ui-input" value={expiresIn} onChange={(e) => setExpiresIn(e.target.value)} disabled={pending}>
-            {PERIODS.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
-          </select>
-        </label>
+        <UiSelect label="Masa berlaku" value={expiresIn} onChange={setExpiresIn} disabled={pending} options={PERIODS.map(([value, label]) => ({ value, label }))} />
         <button type="button" className="ui-btn ui-btn-primary" disabled={pending} onClick={() => act('share-public')}>{isPublic ? 'Buat tautan baru' : 'Jadikan publik'}</button>
         {isPublic && <button type="button" className="ui-btn" disabled={pending} onClick={() => act('share-private')}>Jadikan privat</button>}
       </div>

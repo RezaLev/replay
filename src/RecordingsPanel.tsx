@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import './styles/library.css';
+import UiSelect from './UiSelect.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { pref } from './pref.ts';
 import { LIBRARY_SEARCH_ID } from './librarySearch.ts';
@@ -298,14 +299,9 @@ export default function RecordingsPanel({ entries, loading, error, onRefresh, on
           <Icon name="search" size={15} />
           <input id={LIBRARY_SEARCH_ID} className="ui-input" type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Cari proyek atau pengujian" aria-label="Cari proyek atau pengujian" />
         </label>
-        <label className="lib-sort">
-          <span className="sr-only">Urutkan</span>
-          <select className="ui-input" value={sort} onChange={e => setSort(e.target.value as SortKey)} aria-label="Urutkan">
-            <option value="newest">Terbaru</option>
-            <option value="oldest">Terlama</option>
-            <option value="duration">Durasi</option>
-          </select>
-        </label>
+        <div className="lib-sort">
+          <UiSelect aria-label="Urutkan" value={sort} onChange={v => setSort(v as SortKey)} options={[{ value: 'newest', label: 'Terbaru' }, { value: 'oldest', label: 'Terlama' }, { value: 'duration', label: 'Durasi' }]} />
+        </div>
         <button type="button" className="lib-viewtoggle" onClick={changeViewMode} aria-label={`Tampilan: ${viewMode === 'cards' ? 'Kartu' : 'Daftar'}. Ganti ke ${viewMode === 'cards' ? 'daftar' : 'kartu'}`} title={`Ganti ke tampilan ${viewMode === 'cards' ? 'daftar' : 'kartu'}`}>
           <span className={viewMode === 'cards' ? 'on' : ''}><Icon name="grid" size={16} /></span>
           <span className={viewMode === 'list' ? 'on' : ''}><Icon name="list" size={16} /></span>

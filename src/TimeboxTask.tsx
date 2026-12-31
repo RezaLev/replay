@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import './styles/timebox.css';
 import { Icon } from './icons.tsx';
 import { pref } from './pref.ts';
+import UiDatePicker from './UiDatePicker.tsx';
 import UiDialog from './UiDialog.tsx';
+import UiSelect from './UiSelect.tsx';
 import { buildTaskDraft, POINT_MAX, POINT_MIN, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX, taskClipboardText, type TaskDraft } from '../shared/timeboxTask.ts';
 
 type Notify = (text: string, tone?: 'ok' | 'error') => void;
@@ -251,29 +253,29 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
               </label>
             </>}
             {draft && connected && (
-              <label className="ui-field"><span>Proyek Timebox</span>
-                <select className="ui-input" value={project} disabled={!projects} onChange={e => setProject(e.target.value)}>
-                  {!projects ? <option value="">Memuat proyek…</option> : <>
-                    {!projects.some(p => p.inbox) && <option value="">Inbox</option>}
-                    {projects.map(p => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
-                  </>}
-                </select>
-                {folderProject && projects && (project === folderProject
-                  ? <small>Proyek default folder ini.</small>
-                  : !projects.some(p => p.id === folderProject) && <small>Proyek default folder ini tidak ada di akun Timebox Anda, jadi pilih sendiri.</small>)}
-              </label>
+              <UiSelect
+                label="Proyek Timebox"
+                placeholder="Memuat proyek…"
+                disabled={!projects}
+                value={project}
+                onChange={setProject}
+                options={!projects ? [] : [...(projects.some(p => p.inbox) ? [] : [{ value: '', label: 'Inbox' }]), ...projects.map(p => ({ value: p.id, label: projectLabel(p) }))]}
+                hint={folderProject && projects && (project === folderProject
+                  ? 'Proyek default folder ini.'
+                  : !projects.some(p => p.id === folderProject) && 'Proyek default folder ini tidak ada di akun Timebox Anda, jadi pilih sendiri.')}
+              />
             )}
             {draft && connected && (
               <div className="tb-extra">
-                <label className="ui-field"><span>Ditugaskan ke</span>
-                  <select className="ui-input" value={assignee} disabled={!Array.isArray(people) || !people.length} onChange={e => setAssignee(e.target.value)}>
-                    <option value="">{!projects || people === null ? 'Memuat…' : people === 'error' ? 'Gagal dimuat' : people.length ? 'Belum ditugaskan' : 'Tidak ada anggota lain'}</option>
-                    {Array.isArray(people) && people.map(p => <option key={p.id} value={p.id}>{p.id === me ? `${p.name} (Anda)` : p.name}</option>)}
-                  </select>
-                </label>
-                <label className="ui-field"><span>Tenggat</span>
-                  <input className="ui-input" type="date" min="2000-01-01" max="2099-12-31" value={dueDate} onChange={e => setDueDate(e.target.value)} />
-                </label>
+                <UiSelect
+                  label="Ditugaskan ke"
+                  placeholder={!projects || people === null ? 'Memuat…' : people === 'error' ? 'Gagal dimuat' : 'Tidak ada anggota lain'}
+                  disabled={!Array.isArray(people) || !people.length}
+                  value={assignee}
+                  onChange={setAssignee}
+                  options={Array.isArray(people) && people.length ? [{ value: '', label: 'Belum ditugaskan' }, ...people.map(p => ({ value: p.id, label: p.id === me ? `${p.name} (Anda)` : p.name }))] : []}
+                />
+                <UiDatePicker label="Tenggat" value={dueDate} onChange={setDueDate} />
                 <label className="ui-field"><span>Poin (jam)</span>
                   <input className="ui-input" type="number" inputMode="decimal" min={POINT_MIN} max={POINT_MAX} step={0.1} placeholder="0,1–8" value={point} onChange={e => setPoint(e.target.value)} />
                 </label>

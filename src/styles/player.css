@@ -274,7 +274,7 @@ dialog.ui-dialog.gd-export { width: min(640px, calc(100vw - 32px)); }
 .gd-export-progress { margin-top: 6px !important; color: var(--primary) !important; font-variant-numeric: tabular-nums; }
 .gd-export-actions { flex: none; display: flex; align-items: center; gap: 6px; }
 .gd-export-actions .ui-btn { height: 34px; gap: 6px; }
-.gd-export-select { width: auto; height: 34px; padding: 0 28px 0 10px; }
+.gd-export-select.ui-input { width: auto; height: 34px; padding: 0 10px; }
 @media (max-width: 560px) {
   .gd-export-row { flex-direction: column; align-items: stretch; gap: 10px; }
   .gd-export-actions { justify-content: flex-end; }

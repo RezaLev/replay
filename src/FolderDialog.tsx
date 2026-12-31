@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import UiSelect from './UiSelect.tsx';
 import { Icon } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
 import ShareUsersBox from './ShareUsersBox.tsx';
@@ -111,12 +112,7 @@ export default function FolderDialog({ target, projects, onClose, onDone, onNoti
                   <span><strong>Pindahkan rekaman dulu</strong><small>Rekaman aktif dipindahkan ke folder lain sebelum folder ini dihapus.</small></span>
                 </label>
               </div> : <p className="ui-dialog-text">Folder beserta seluruh rekaman di dalamnya akan dihapus permanen dan tidak dapat dipulihkan.</p>}
-              {deleteMode === 'move' && others.length > 0 && <label className="ui-field"><span>Folder tujuan</span>
-                <select className="ui-input" required value={destinationId} onChange={(e) => setDestinationId(e.target.value)}>
-                  <option value="">Pilih folder tujuan</option>
-                  {others.map((p) => <option key={p.id} value={p.id}>{p.path ? `${p.name} — ${p.path}` : p.name}</option>)}
-                </select>
-              </label>}
+              {deleteMode === 'move' && others.length > 0 && <UiSelect label="Folder tujuan" placeholder="Pilih folder tujuan" value={destinationId} onChange={setDestinationId} options={others.map((p) => ({ value: p.id, label: p.path ? `${p.name} — ${p.path}` : p.name }))} />}
             </>}
           {trashCount > 0 && <p className="ui-callout ui-callout-bad">{trashCount} rekaman folder ini di Tempat sampah ikut dihapus permanen. Pulihkan dulu bila masih diperlukan.</p>}
         </>}

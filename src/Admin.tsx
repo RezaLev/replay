@@ -1,6 +1,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useDebounced } from './useDebounced.ts';
 import './styles/admin.css';
+import UiSelect from './UiSelect.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
 import PasswordInput from './PasswordInput.tsx';
@@ -836,13 +837,7 @@ export default function Admin({ user, onNotify }: AdminProps) {
                 />
               </label>
             )}
-            <label className="adm-field">
-              <span>Role</span>
-              <select className="ui-input" value={newRole} onChange={(e) => setNewRole(e.target.value as UserRole)}>
-                <option value="user">User</option>
-                <option value="admin">Admin</option>
-              </select>
-            </label>
+            <UiSelect fieldClassName="adm-field" label="Role" value={newRole} onChange={(v) => setNewRole(v as UserRole)} options={[{ value: 'user', label: 'User' }, { value: 'admin', label: 'Admin' }]} />
             {addMethod === 'password' && authConfig.email && (
               <label className="adm-check">
                 <input type="checkbox" checked={requireActivation} onChange={(e) => setRequireActivation(e.target.checked)} />

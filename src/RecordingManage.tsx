@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import UiSelect from './UiSelect.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import ShareUsersBox from './ShareUsersBox.tsx';
 import type { Project, RunSummary } from './types';
@@ -286,14 +287,14 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
                 Tautan publik aktif · {target.run.shareExpiresAt ? `kedaluwarsa ${formatRecordingDate(target.run.shareExpiresAt)}` : 'tanpa kedaluwarsa'}
               </p>
             )}
-            {visibility === 'public' && !shareLink && <label className="ui-field"><span>Masa berlaku</span><select className="ui-input" value={expiresIn} onChange={e => setExpiresIn(e.target.value)}><option value="1d">1 hari</option><option value="7d">7 hari</option><option value="30d">30 hari</option><option value="never">Tanpa kedaluwarsa</option></select></label>}
+            {visibility === 'public' && !shareLink && <UiSelect label="Masa berlaku" value={expiresIn} onChange={setExpiresIn} options={[{ value: '1d', label: '1 hari' }, { value: '7d', label: '7 hari' }, { value: '30d', label: '30 hari' }, { value: 'never', label: 'Tanpa kedaluwarsa' }]} />}
             {visibility === 'public' && !shareLink && <p className="ui-dialog-text">Tautan baru menggantikan tautan publik sebelumnya dan tetap aktif selama Replay berjalan.</p>}
             {shareLink && <div className="ui-field"><label htmlFor="share-public-url">Tautan publik</label><div className="lib-link-row"><input id="share-public-url" className="ui-input" readOnly value={shareLink} onFocus={e => e.target.select()} /><button type="button" className="ui-btn" onClick={async () => { try { await navigator.clipboard.writeText(shareLink); setCopied(true); onNotify?.('Tautan disalin.'); } catch { setCopied(false); } }}>{copied ? 'Tersalin' : 'Salin tautan'}</button></div></div>}
           </>}
           {action === 'rename' && <label className="ui-field"><span>Nama rekaman</span><input className="ui-input" autoFocus value={title} maxLength={200} required onChange={e => setTitle(e.target.value)} /></label>}
           {action === 'move' && (() => {
             const ownedTargets = projects.filter(p => p.id !== target.project.id && p.access !== 'shared' && p.access !== 'admin');
-            return <label className="ui-field"><span>Folder tujuan</span><select className="ui-input" required value={destination} onChange={e => setDestination(e.target.value)}><option value="">Pilih folder tujuan</option>{ownedTargets.map(p => <option key={p.id} value={p.id}>{p.path ? `${p.name} — ${p.path}` : p.name}</option>)}</select>{ownedTargets.length === 0 && <small>Belum ada folder milik sendiri lain.</small>}</label>;
+            return <UiSelect label="Folder tujuan" placeholder="Pilih folder tujuan" value={destination} onChange={setDestination} disabled={!ownedTargets.length} options={ownedTargets.map(p => ({ value: p.id, label: p.path ? `${p.name} — ${p.path}` : p.name }))} hint={ownedTargets.length === 0 && 'Belum ada folder milik sendiri lain.'} />;
           })()}
           {action === 'delete' && <p className="ui-dialog-text">Rekaman dipindahkan ke <strong>Tempat sampah</strong> dan masih bisa dipulihkan dari sana{target.project.retentionDays !== undefined && ` selama ${TRASH_DAYS} hari`}.{target.run.shareVisibility === 'public' && ' Tautan publiknya langsung mati dan tidak aktif lagi setelah dipulihkan.'}</p>}
           {action === 'purge' && <p className="ui-dialog-text">Rekaman akan dihapus permanen dan tidak dapat dipulihkan.</p>}

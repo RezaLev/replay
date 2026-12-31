@@ -1,4 +1,4 @@
-import { adminApi, BASE_URL, expect, login, test, uploadRecording, type UploadedRecording } from './fixtures.ts';
+import { adminApi, BASE_URL, expect, login, pickOption, test, uploadRecording, type UploadedRecording } from './fixtures.ts';
 import { startTimeboxMock, type TimeboxMock } from './timebox-mock.ts';
 
 // The server runs with TIMEBOX_BASE_URL pointing at this local stand-in (scripts/e2e-server.sh).
@@ -65,17 +65,50 @@ test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({
     await expect(dialog.getByLabel('Judul')).toHaveValue('Bayar kartu gagal');
     await dialog.getByRole('button', { name: 'Hubungkan Timebox' }).click();
     await page.getByRole('link', { name: 'Izinkan' }).click();
-    await expect(dialog.getByLabel('Proyek Timebox')).toHaveValue('p-inbox');
+    await expect(dialog.getByRole('combobox', { name: 'Proyek Timebox' })).toHaveText('Inbox');
     expect(new URL(page.url()).search).toBe('');
     await expect(dialog.getByLabel('Judul')).toHaveValue('Bayar kartu gagal');
   });
 
   await test.step('Tugas dibuat di proyek pilihan, dengan tautan ke tugasnya', async () => {
     await expect(dialog.getByLabel('Ditugaskan ke')).toBeDisabled(); // Inbox: nobody to choose
-    await dialog.getByLabel('Proyek Timebox').selectOption({ label: 'Tim QA · Web' });
-    await expect(dialog.getByLabel('Ditugaskan ke').locator('option')).toHaveText(['Belum ditugaskan', 'Adi', 'Reza (Anda)']);
-    await dialog.getByLabel('Ditugaskan ke').selectOption({ label: 'Adi' });
-    await dialog.getByLabel('Tenggat').fill('2027-01-05');
+    await pickOption(dialog, 'Proyek Timebox', 'Tim QA · Web');
+    await dialog.getByRole('combobox', { name: 'Ditugaskan ke' }).click();
+    await expect(dialog.getByRole('option')).toHaveText(['Belum ditugaskan', 'Adi', 'Reza (Anda)']);
+    await shot('people');
+    await page.keyboard.press('Escape'); // closes the list, not the dialog
+    await expect(dialog.getByRole('option')).toHaveCount(0);
+    await pickOption(dialog, 'Ditugaskan ke', 'Adi');
+    const due = dialog.getByRole('button', { name: /^Tenggat/ });
+    const calendar = dialog.getByRole('dialog', { name: 'Pilih tanggal' });
+    await due.click();
+    await page.keyboard.press('Escape');
+    await expect(calendar).toHaveCount(0);
+    await expect(due).toBeFocused();
+    for (const [field, popup] of [[due, calendar], [dialog.getByRole('combobox', { name: 'Ditugaskan ke' }), dialog.getByRole('listbox')]]) {
+      await field.click();
+      await expect(popup).toBeVisible();
+      await field.click(); // a second click closes it
+      await expect(popup).toHaveCount(0);
+    }
+    await due.press('Enter');
+    await calendar.getByRole('button', { name: 'Hari ini' }).click();
+    const now = new Date();
+    await expect(due).toContainText(String(now.getFullYear()));
+    await due.click();
+    for (let i = (2027 - now.getFullYear()) * 12 - now.getMonth(); i !== 0; i += i > 0 ? -1 : 1) {
+      await calendar.getByRole('button', { name: i > 0 ? 'Bulan berikutnya' : 'Bulan sebelumnya' }).click();
+    }
+    await expect(calendar).toContainText('Januari 2027');
+    await calendar.getByRole('button', { name: 'Selasa, 5 Januari 2027' }).click();
+    await expect(due).toContainText('5 Jan 2027');
+    await due.click(); // by keyboard: a week on, a month on, and back
+    for (const key of ['ArrowDown', 'PageDown']) await page.keyboard.press(key);
+    await expect(calendar.getByRole('button', { name: 'Jumat, 12 Februari 2027' })).toBeFocused();
+    for (const key of ['PageUp', 'ArrowUp']) await page.keyboard.press(key);
+    await shot('calendar');
+    await page.keyboard.press('Enter');
+    await expect(calendar).toHaveCount(0);
     await dialog.getByLabel('Poin (jam)').fill('1.5');
     await shot('connected');
     mock.expireAccess(); // the server renews the token by itself
@@ -99,23 +132,30 @@ test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({
     }).toPass();
     await page.goto(`/folders/${run.projectId}`);
     await open();
-    await expect(folder.getByLabel('Proyek default').locator('option')).toHaveText(['Tidak ada', 'Inbox', 'Tim QA · Web']);
+    const choice = folder.getByRole('combobox', { name: 'Proyek default' });
+    await choice.click();
+    await expect(folder.getByRole('option')).toHaveText(['Tidak ada', 'Inbox', 'Tim QA · Web']);
+    await page.keyboard.press('t'); // typing jumps on: "Tidak ada" is active, so to "Tim QA"
+    await page.keyboard.press('Enter');
+    await expect(choice).toHaveText('Tim QA · Web');
+    for (const key of ['Enter', 'Home', 'Enter']) await page.keyboard.press(key);
+    await expect(choice).toHaveText('Tidak ada');
     await expect(folder.getByRole('button', { name: 'Simpan' })).toBeDisabled();
-    await folder.getByLabel('Proyek default').selectOption({ label: 'Inbox' });
+    await pickOption(folder, 'Proyek default', 'Inbox');
     await shot('folder');
     await folder.getByRole('button', { name: 'Simpan' }).click();
     await expect(page.getByText('Tugas dari folder ini masuk ke Inbox.')).toBeVisible();
 
     await page.goto(run.url); // the last used project is Web
     await page.getByRole('button', { name: 'Buat tugas Timebox' }).click();
-    await expect(dialog.getByLabel('Proyek Timebox')).toHaveValue('p-inbox');
+    await expect(dialog.getByRole('combobox', { name: 'Proyek Timebox' })).toHaveText('Inbox');
     await expect(dialog).toContainText('Proyek default folder ini.');
     await shot('folder-default');
 
     await page.goto(`/folders/${run.projectId}`);
     await open();
-    await expect(folder.getByLabel('Proyek default')).toHaveValue('p-inbox');
-    await folder.getByLabel('Proyek default').selectOption({ label: 'Tidak ada' });
+    await expect(folder.getByRole('combobox', { name: 'Proyek default' })).toHaveText('Inbox');
+    await pickOption(folder, 'Proyek default', 'Tidak ada');
     await folder.getByRole('button', { name: 'Simpan' }).click();
     await expect(folder).toHaveCount(0);
   });
@@ -125,7 +165,7 @@ test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({
     await page.getByRole('tab', { name: 'Rekaman' }).click();
     await page.getByRole('button', { name: 'Kelola rekaman' }).click();
     await page.getByRole('menuitem', { name: 'Buat tugas Timebox' }).click();
-    await expect(dialog.getByLabel('Proyek Timebox')).toHaveValue('p-web');
+    await expect(dialog.getByRole('combobox', { name: 'Proyek Timebox' })).toHaveText('Tim QA · Web');
     mock.failNext = 'entry';
     await dialog.getByRole('button', { name: 'Buat tugas', exact: true }).click();
     await expect(dialog.getByRole('alert')).toContainText('project is read-only');
@@ -173,7 +213,7 @@ test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({
     await shot('key-dialog');
     mock.keys.set(key, ['create', 'read']);
     await dialog.getByRole('button', { name: 'Simpan key' }).click();
-    await dialog.getByLabel('Proyek Timebox').selectOption({ label: 'Tim QA · Web' });
+    await pickOption(dialog, 'Proyek Timebox', 'Tim QA · Web');
     const before = mock.tasks.length;
     await dialog.getByRole('button', { name: 'Buat tugas', exact: true }).click();
     await expect(dialog.getByRole('link', { name: 'Buka tugas di Timebox' })).toHaveAttribute('href', new RegExp(`^${mock.base}/task/[a-f0-9-]{36}$`));

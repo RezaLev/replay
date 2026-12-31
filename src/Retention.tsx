@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import './styles/retention.css';
+import UiSelect from './UiSelect.tsx';
 import { Icon } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
 import { formatDateTimeWib, formatDayMonthWib } from './datetime.ts';
@@ -75,13 +76,13 @@ export default function RetentionDialog({ project, onClose, onDone, onNotify }: 
               <p>Setelah itu, rekaman yang mencapai {days} hari dipindahkan otomatis, lalu dihapus permanen {TRASH_DAYS} hari kemudian.</p>
             </div>
           ) : <>
-            <label className="ui-field">
-              <span>Pindahkan ke Tempat sampah setelah</span>
-              <select className="ui-input" autoFocus value={days} onChange={e => setDays(Number(e.target.value))}>
-                <option value={0}>Mati</option>
-                {RETENTION_DAYS.map(d => <option key={d} value={d}>{d} hari</option>)}
-              </select>
-            </label>
+            <UiSelect
+              label="Pindahkan ke Tempat sampah setelah"
+              autoFocus
+              value={String(days)}
+              onChange={v => setDays(Number(v))}
+              options={[{ value: '0', label: 'Mati' }, ...RETENTION_DAYS.map(d => ({ value: String(d), label: `${d} hari` }))]}
+            />
             <p className="ui-dialog-text">Dari Tempat sampah, rekaman masih bisa dipulihkan selama {TRASH_DAYS} hari sebelum dihapus permanen.</p>
             <p className="ui-dialog-text"><strong>Rekaman di Arsip tidak ikut.</strong> Arsipkan rekaman yang ingin disimpan.</p>
             <p className="ui-dialog-text retention-small">Umur dihitung sejak rekaman diterima Replay, dan mulai lagi dari nol bila rekaman dipulihkan, dikeluarkan dari arsip, dipindahkan ke folder lain, atau diunggah ulang.</p>
