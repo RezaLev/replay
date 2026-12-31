@@ -4,6 +4,7 @@ import ShareUsersBox from './ShareUsersBox.tsx';
 import type { Project, RunSummary } from './types';
 import UiDialog from './UiDialog.tsx';
 import { isAppium } from '../shared/recordingKind.ts';
+import { TRASH_DAYS } from '../shared/retention.ts';
 
 export type RecordingDialogAction = 'share' | 'rename' | 'move' | 'delete' | 'purge';
 export type RecordingAction = RecordingDialogAction | 'archive' | 'unarchive' | 'restore' | 'command';
@@ -285,7 +286,7 @@ export function ManageDialog({ target, projects, onClose, onDone, onNotify }: Ma
             const ownedTargets = projects.filter(p => p.id !== target.project.id && p.access !== 'shared' && p.access !== 'admin');
             return <label className="ui-field"><span>Folder tujuan</span><select className="ui-input" required value={destination} onChange={e => setDestination(e.target.value)}><option value="">Pilih folder tujuan</option>{ownedTargets.map(p => <option key={p.id} value={p.id}>{p.path ? `${p.name} — ${p.path}` : p.name}</option>)}</select>{ownedTargets.length === 0 && <small>Belum ada folder milik sendiri lain.</small>}</label>;
           })()}
-          {action === 'delete' && <p className="ui-dialog-text">Rekaman dipindahkan ke <strong>Tempat sampah</strong> dan masih bisa dipulihkan dari sana.{target.run.shareVisibility === 'public' && ' Tautan publiknya langsung mati dan tidak aktif lagi setelah dipulihkan.'}</p>}
+          {action === 'delete' && <p className="ui-dialog-text">Rekaman dipindahkan ke <strong>Tempat sampah</strong> dan masih bisa dipulihkan dari sana{target.project.retentionDays !== undefined && ` selama ${TRASH_DAYS} hari`}.{target.run.shareVisibility === 'public' && ' Tautan publiknya langsung mati dan tidak aktif lagi setelah dipulihkan.'}</p>}
           {action === 'purge' && <p className="ui-dialog-text">Rekaman akan dihapus permanen dan tidak dapat dipulihkan.</p>}
           {error && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
         </div>

@@ -6,6 +6,7 @@ import { handleMcpWorker } from './lib/mcp.ts';
 import shareWorker, { SHARE_ROUTE_RE } from './share.ts';
 import { withMailerFromEnv } from './lib/mailer.ts';
 import { serveR2Object } from './lib/media.ts';
+import { setRetention, sweepRetention } from './lib/retention.ts';
 import {
   addUserShare,
   assertRunReadAccess,
@@ -49,6 +50,8 @@ interface ProjectActionBody {
   projectId?: string;
   destinationId?: string;
   expiresIn?: string;
+  days?: number;
+  confirmCount?: number;
 }
 
 const requestBaseUrl = (request: Request) => new URL(request.url).origin;
@@ -96,6 +99,13 @@ export default {
       sweepExpiredUploads(env).then((r) => {
         if (r.rows) console.log(`sweepExpiredUploads: ${r.rows} sesi, ${r.objects} objek`);
       }),
+    );
+    ctx.waitUntil(
+      sweepRetention(env)
+        .then((r) => {
+          if (r.trashed || r.purged) console.log(`sweepRetention: ${r.trashed} ke Tempat sampah, ${r.purged} dihapus permanen`);
+        })
+        .catch((err) => console.error('sweepRetention gagal:', err)),
     );
   },
 };
@@ -174,6 +184,7 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
       if (body.action === 'create') return jsonResponse({ ok: true, project: await createProject(env.DB, body.name, body.path, actor) });
       if (body.action === 'rename') return jsonResponse({ ok: true, project: await renameProject(env.DB, body.projectId, body.name, actor) });
       if (body.action === 'delete') return jsonResponse(await deleteProject(env.DB, env.BUCKET, body.projectId, body.destinationId, actor));
+      if (body.action === 'retention') return jsonResponse(await setRetention(env.DB, body, actor));
       return jsonResponse({ error: 'Aksi folder tidak dikenal.' }, 400);
     } catch (e) {
       return jsonResponse(

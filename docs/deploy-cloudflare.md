@@ -118,7 +118,7 @@ Pengguna publik    ──▶ replay-share.<subdomain>.workers.dev
    npx wrangler secret put R2_ACCESS_KEY_ID -c workers/wrangler.app.toml
    npx wrangler secret put R2_SECRET_ACCESS_KEY -c workers/wrangler.app.toml
    ```
-3. Cron trigger: `workers/wrangler.app.toml` punya `[triggers] crons = ["*/30 * * * *"]`, yang memanggil handler `scheduled` di `workers/app.ts`. Handler ini menyapu sesi unggah yang kedaluwarsa (`pending_uploads`) beserta objek presigned yang tidak pernah di-commit. `wrangler deploy` memasang cron dari file itu, jadi tidak ada langkah manual; cek di **Worker → Settings → Triggers → Cron Triggers**. Untuk mencobanya lokal: `npx wrangler dev -c workers/wrangler.app.toml --test-scheduled`, lalu buka `curl "http://localhost:8787/__scheduled?cron=*/30+*+*+*+*"`. Server Node menjalankan sapuan yang sama dengan interval sendiri.
+3. Cron trigger: `workers/wrangler.app.toml` punya `[triggers] crons = ["*/30 * * * *"]`, yang memanggil handler `scheduled` di `workers/app.ts`. Handler ini menyapu sesi unggah yang kedaluwarsa (`pending_uploads`) beserta objek presigned yang tidak pernah di-commit. `wrangler deploy` memasang cron dari file itu, jadi tidak ada langkah manual; cek di **Worker → Settings → Triggers → Cron Triggers**. Untuk mencobanya lokal: `npx wrangler dev -c workers/wrangler.app.toml --test-scheduled`, lalu buka `curl "http://localhost:8787/__scheduled?cron=*/30+*+*+*+*"`. Server Node menjalankan sapuan yang sama dengan interval sendiri. Handler yang sama menjalankan hapus otomatis rekaman lama (`sweepRetention`, lihat [operations.md](operations.md#4-cloudflare)).
 4. Pastikan `SHARE_PUBLIC_URL` di [workers/wrangler.app.toml](../workers/wrangler.app.toml) sama dengan URL `replay-app`. Worker `replay-share` terpisah bersifat opsional: hanya perlu kalau link share lama yang memakai domainnya masih harus jalan.
 
 ---
@@ -178,7 +178,7 @@ Cloudflare tidak memiliki *hard-stop billing* otomatis dari sisi dashboard, sehi
 
 | Komponen | Kuota Gratis | Pengaman yang Disarankan |
 |---|---|---|
-| **Cloudflare R2** | 10 GB/bln, 1 jt Class A, 10 jt Class B, egress **$0** | Hard cap built-in `9.5 GB` di Worker + Budget Alert `$0.01` + Lifecycle auto-expire |
+| **Cloudflare R2** | 10 GB/bln, 1 jt Class A, 10 jt Class B, egress **$0** | Hard cap built-in `9.5 GB` di Worker + Budget Alert `$0.01` + Hapus otomatis per folder |
 | **Cloudflare D1** | 500 MB storage, 5 jt read/hari, 100 rb write/hari | Hanya metadata & index disimpan di D1; JSON event besar disimpan di R2 |
 | **Cloudflare Workers** | 100 rb request/hari (Free plan) | Video dikirim langsung ke R2 via Presigned PUT URL (tidak membebani Worker) |
 
@@ -188,13 +188,15 @@ Di [workers/lib/storage.ts](../workers/lib/storage.ts), `initUpload` otomatis me
 ### 2. Pasang Budget Alert `$0.01`
 Di **Cloudflare Dashboard → R2 Object Storage → Overview**, klik **Add Budget Alert**, isi threshold **`0.01` USD** dengan email Anda. Anda akan langsung menerima email peringatan sebelum tagihan membesar.
 
-### 3. Pasang Object Lifecycle Rule (Auto-Hapus Rekaman Lama)
-Agar storage R2 tidak terus menumpuk dari CI/agent harian, pasang aturan kedaluwarsa otomatis (misal 30 atau 90 hari):
+### 3. Nyalakan Hapus Otomatis per Folder (Bukan Lifecycle Rule R2)
+Agar storage R2 tidak terus menumpuk dari CI/agent harian, pemilik folder memilih batas umur di Replay: menu ⋯ folder → **Hapus otomatis** (30, 60, 90, 180, atau 365 hari; bawaannya mati). Rekaman yang melewati batas dipindahkan ke Tempat sampah, lalu file dan datanya dihapus bersama 30 hari kemudian. Rekaman di Arsip tidak ikut. Detailnya di [operations.md](operations.md#4-cloudflare).
+
+**Jangan** memasang lifecycle rule R2 yang menghapus objek di `recordings/`. Aturan itu hanya menghapus file: rekamannya tetap tampil di Replay tetapi videonya tidak bisa diputar, dan ukurannya tetap dihitung di batas `9.5 GB`. Aturan itu juga menghapus file rekaman di Arsip. Versi lama panduan ini menyarankannya, jadi periksa dan hapus bila pernah dipasang:
 ```sh
-npx wrangler r2 bucket lifecycle add replay-recordings expire-recordings-90d recordings/ --expire-days 90 -y
 npx wrangler r2 bucket lifecycle list replay-recordings
+npx wrangler r2 bucket lifecycle remove replay-recordings --name expire-recordings-90d   # sesuaikan dengan nama di daftar
 ```
-Pastikan juga aturan **Default Multipart Abort Rule** aktif untuk membersihkan sisa upload multipart yang gagal setelah beberapa hari.
+Rekaman yang filenya sudah terlanjur terhapus tidak bisa dikembalikan; hapus dari Replay seperti biasa. Pastikan juga aturan **Default Multipart Abort Rule** aktif untuk membersihkan sisa upload multipart yang gagal setelah beberapa hari.
 
 ### 4. Hemat Ukuran Rekaman Playwright & Hindari Loop Upload
 - Rekam video dengan viewport standar secukupnya (mis. 1280×720) dan hanya jalankan saat verifikasi E2E yang perlu bukti visual, bukan di setiap unit test.

@@ -58,6 +58,9 @@ export interface RunSummary extends Omit<RunRecord, 'events' | 'share' | 'failur
   shareVisibility?: 'public' | 'private';
   shareExpiresAt?: string | null;
   deleted?: boolean;
+  deletedAt?: string;
+  /** Trash only: when the automatic cleanup deletes it for good. */
+  purgeAt?: string;
   access?: 'owner' | 'shared' | 'admin';
   ownerEmail?: string;
 }
@@ -76,6 +79,8 @@ export interface ProjectMeta {
   publicLink?: string;
   /** Number of users this folder is shared with. */
   sharedWithCount?: number;
+  /** Automatic cleanup, owner only: days until recordings move to the trash, 0 = off. */
+  retentionDays?: number;
   /**
    * true when the actor sees this folder only through recording shares (no folder access): `runs` then holds just
    * the shared recordings, and folder-level views (e.g. the batch playlist) stay hidden.

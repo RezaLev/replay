@@ -16,6 +16,10 @@ export const formatDay = (ymd: string): string => dayFmt.format(new Date(`${ymd}
 /** Day in WIB of a timestamp, e.g. "23 Des 2026". "—" when unknown. */
 export const formatDayWib = (value?: string | null): string => (valid(value) ? dayFmt.format(new Date(value)) : '—');
 
+/** Day and month in WIB, e.g. "12 Jan", for dates less than a year away. */
+export const formatDayMonthWib = (value: string): string =>
+  new Intl.DateTimeFormat('id-ID', { timeZone: TZ, day: 'numeric', month: 'short' }).format(new Date(value));
+
 /** Start date + time in WIB, e.g. "23 Des 2026 · 08:12:03 WIB". */
 export const formatDateTimeWib = (value?: string | null): string => {
   if (!valid(value)) return 'Waktu tidak tersedia';

@@ -28,6 +28,8 @@ export interface RunSummary {
   appium?: boolean;
   archivedAt?: string;
   deleted?: boolean;
+  /** Trash only: when it is deleted for good. Missing in dev mode (no automatic cleanup). */
+  purgeAt?: string;
   eventCount?: number;
   noteCount?: number;
   shareVisibility?: 'public' | 'private';
@@ -48,6 +50,8 @@ export interface Project {
   publicExpiresAt?: string | null;
   publicLink?: string;
   sharedWithCount?: number;
+  /** Automatic cleanup, owner only: days until recordings move to the trash, 0 = off. Missing in dev mode. */
+  retentionDays?: number;
   /** Visible only through recording shares (runs = just those recordings): no folder-level views such as the batch playlist. */
   recordingsOnly?: boolean;
   runs: RunSummary[];

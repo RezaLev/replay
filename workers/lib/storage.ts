@@ -27,6 +27,7 @@ import { HISTORY_LIMIT, toAttempt, type RunHistory } from '../../shared/history.
 import { INVALID_BATCH_MESSAGE, parseBatch } from '../../shared/batch.ts';
 import { assertShareInviteAllowed, cleanEmailInput, insertInvitedUser, rateLimited, sendInviteEmail, type AuthMailEnv } from './auth.ts';
 import { withReplyCounts } from './comments.ts';
+import { isPurging, PURGING, restartAge, restoreAllStatements, withRetention } from './retention.ts';
 import {
   httpError,
   randomHex,
@@ -283,7 +284,10 @@ function rowToRunSummary(
     ...(meta?.access ? { access: meta.access } : {}),
     ...(meta?.ownerEmail ? { ownerEmail: meta.ownerEmail } : {}),
   };
-  if (row.deleted_at) summary.deleted = true;
+  if (row.deleted_at) {
+    summary.deleted = true;
+    summary.deletedAt = row.deleted_at;
+  }
   return summary;
 }
 
@@ -404,7 +408,8 @@ async function withShareStatus(db: D1Database, projects: ProjectWithRuns[], shar
 }
 
 export async function library(db: D1Database, actor: AccessActor, shareBase = ''): Promise<ProjectWithRuns[]> {
-  return withReplyCounts(db, await withShareStatus(db, await libraryRaw(db, actor), shareBase), actor);
+  const projects = await withShareStatus(db, await libraryRaw(db, actor), shareBase);
+  return withReplyCounts(db, await withRetention(db, projects), actor);
 }
 
 async function libraryRaw(db: D1Database, actor: AccessActor): Promise<ProjectWithRuns[]> {
@@ -712,6 +717,7 @@ async function moveRunBetweenProjects(
     db
       .prepare("UPDATE user_shares SET project_id = ? WHERE resource_type = 'recording' AND project_id = ? AND run_scope = ?")
       .bind(destinationProjectId, sourceProjectId, runId),
+    restartAge(db, destinationProjectId, runId, new Date().toISOString()), // an old run is not swept right after moving in
   ]);
 
   const toDelete = [oldRunKey, ...oldGuideKeys];
@@ -763,6 +769,7 @@ export async function deleteProject(
     db.prepare('DELETE FROM user_shares WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM shares WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM project_public_links WHERE project_id = ?').bind(projectId),
+    db.prepare('DELETE FROM project_retention WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM runs WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM scenario_catalog WHERE project_id = ?').bind(projectId),
     db.prepare('DELETE FROM scenario_first_seen WHERE project_id = ?').bind(projectId),
@@ -803,7 +810,7 @@ export async function shareProjectPrivate(db: D1Database, projectId: unknown, ac
   return { ok: true };
 }
 
-type RunRef = Pick<RunRow, 'project_id' | 'id' | 'video_key'>;
+export type RunRef = Pick<RunRow, 'project_id' | 'id' | 'video_key'>;
 
 /** Runs purged per round: the OR list below binds two params per run and D1 allows 100 per statement. */
 const PURGE_CHUNK = 25;
@@ -812,29 +819,48 @@ const R2_DELETE_MAX = 1000;
 
 /**
  * Permanently removes runs: files, then shares and rows. In rounds, so when a large trash fails halfway
- * the finished part stays done and a retry continues with the rest.
+ * the finished part stays done and a retry continues with the rest. guide.json goes last: it names the images, so a
+ * retry still finds the ones that are left. With `onlyDeletedAt`, rows whose deleted_at changed meanwhile stay.
+ * Returns the number of rows removed.
  */
-async function purgeRuns(db: D1Database, bucket: R2Bucket, rows: RunRef[]): Promise<void> {
+export async function purgeRuns(db: D1Database, bucket: R2Bucket, rows: RunRef[], onlyDeletedAt?: string): Promise<number> {
+  let removed = 0;
   for (let i = 0; i < rows.length; i += PURGE_CHUNK) {
     const chunk = rows.slice(i, i + PURGE_CHUNK);
     const keys = (
       await Promise.all(
         chunk.map(async (r) => [
           runJsonKey(r.project_id, r.id),
-          ...(await guideObjectKeys(bucket, r.project_id, r.id)),
+          ...(await guideImageKeysStrict(bucket, r.project_id, r.id)),
           ...(r.video_key ? [r.video_key] : []),
         ]),
       )
     ).flat();
     for (let k = 0; k < keys.length; k += R2_DELETE_MAX) await bucket.delete(keys.slice(k, k + R2_DELETE_MAX));
+    if (chunk.length) await bucket.delete(chunk.map((r) => guideJsonKey(r.project_id, r.id)));
     const anyOf = (column: string) => chunk.map(() => `(project_id = ? AND ${column} = ?)`).join(' OR ');
     const ids = chunk.flatMap((r) => [r.project_id, r.id]);
-    await db.batch([
-      db.prepare(`DELETE FROM user_shares WHERE resource_type = 'recording' AND (${anyOf('run_scope')})`).bind(...ids),
-      db.prepare(`DELETE FROM shares WHERE ${anyOf('run_id')}`).bind(...ids),
-      db.prepare(`DELETE FROM runs WHERE ${anyOf('id')}`).bind(...ids),
+    const gone = (table: string, column: string) =>
+      `NOT EXISTS (SELECT 1 FROM runs r WHERE r.project_id = ${table}.project_id AND r.id = ${table}.${column})`;
+    const [runs] = await db.batch([
+      db
+        .prepare(`DELETE FROM runs WHERE (${anyOf('id')})${onlyDeletedAt ? ' AND deleted_at = ?' : ''}`)
+        .bind(...ids, ...(onlyDeletedAt ? [onlyDeletedAt] : [])),
+      db
+        .prepare(`DELETE FROM user_shares WHERE resource_type = 'recording' AND (${anyOf('run_scope')}) AND ${gone('user_shares', 'run_scope')}`)
+        .bind(...ids),
+      db.prepare(`DELETE FROM shares WHERE (${anyOf('run_id')}) AND ${gone('shares', 'run_id')}`).bind(...ids),
     ]);
+    removed += Number(runs.meta?.changes || 0);
   }
+  return removed;
+}
+
+/** Images named in a run's guide.json. A failed read throws, so the run is kept and retried instead of leaving them behind. */
+async function guideImageKeysStrict(bucket: R2Bucket, projectId: string, runId: string): Promise<string[]> {
+  const obj = await bucket.get(guideJsonKey(projectId, runId));
+  const guide = obj ? cleanGuide(parseJsonObject(await obj.text())) : null;
+  return (guide?.steps || []).flatMap((step) => (step.image ? [guideKey(projectId, runId, step.image)] : []));
 }
 
 /** Permanently removes every trashed run in the folders the actor owns. */
@@ -854,25 +880,42 @@ export async function emptyTrash(db: D1Database, bucket: R2Bucket, actor: Access
 
 /** Restores every trashed run in the folders the actor owns. */
 async function restoreAll(db: D1Database, actor: AccessActor): Promise<{ ok: true }> {
-  await db
-    .prepare('UPDATE runs SET deleted_at = NULL WHERE deleted_at IS NOT NULL AND project_id IN (SELECT id FROM projects WHERE owner_user_id = ?)')
-    .bind(actor.userId)
-    .run();
+  await db.batch(restoreAllStatements(db, actor.userId, new Date().toISOString()));
   return { ok: true };
 }
 
-/** Moves a run to the trash. Files and user shares stay for a restore; the public link ends for good, like archiving. */
-async function trashRun(db: D1Database, bucket: R2Bucket, projectId: string, runId: string): Promise<void> {
-  await db.batch([
-    db.prepare('UPDATE runs SET deleted_at = ? WHERE project_id = ? AND id = ?').bind(new Date().toISOString(), projectId, runId),
-    db.prepare('DELETE FROM shares WHERE project_id = ? AND run_id = ?').bind(projectId, runId),
+/**
+ * Moves a run to the trash. Files and user shares stay for a restore; the public link ends for good, like archiving.
+ * The cleanup sweep passes `onlyIf`, checked in the same transaction; false = the run no longer qualifies and was left alone.
+ */
+export async function trashRun(
+  db: D1Database,
+  bucket: R2Bucket,
+  projectId: string,
+  runId: string,
+  { at = new Date().toISOString(), onlyIf }: { at?: string; onlyIf?: { sql: string; values: unknown[] } } = {},
+): Promise<boolean> {
+  const [, moved] = await db.batch([
+    // Takes the row lock first: on Postgres the next statement then also sees what a concurrent restore or upload saved.
+    db.prepare('UPDATE runs SET deleted_at = deleted_at WHERE project_id = ? AND id = ?').bind(projectId, runId),
+    db
+      .prepare(`UPDATE runs SET deleted_at = ? WHERE project_id = ? AND id = ?${onlyIf ? ` AND ${onlyIf.sql}` : ''}`)
+      .bind(at, projectId, runId, ...(onlyIf?.values || [])),
+    db
+      .prepare(
+        `DELETE FROM shares WHERE project_id = ? AND run_id = ?
+           AND EXISTS (SELECT 1 FROM runs r WHERE r.project_id = shares.project_id AND r.id = shares.run_id AND r.deleted_at IS NOT NULL)`,
+      )
+      .bind(projectId, runId),
   ]);
+  if (!moved.meta?.changes) return false;
   const record = await bucket.get(runJsonKey(projectId, runId)).then((obj) => obj?.json<RunRecord>());
-  if (!record?.share) return;
+  if (!record?.share) return true;
   delete record.share;
   await bucket.put(runJsonKey(projectId, runId), JSON.stringify(record, null, 2), {
     httpMetadata: { contentType: 'application/json; charset=utf-8' },
   });
+  return true;
 }
 
 export async function deleteUserOwnedResources(db: D1Database, bucket: R2Bucket, userId: string): Promise<void> {
@@ -921,7 +964,13 @@ export async function manageRunAction(
   }
 
   if (action === 'restore') {
-    await db.prepare('UPDATE runs SET deleted_at = NULL WHERE project_id = ? AND id = ?').bind(projectId!, runId!).run();
+    const [restored] = await db.batch([
+      db
+        .prepare('UPDATE runs SET deleted_at = NULL WHERE project_id = ? AND id = ? AND deleted_at IS NOT NULL AND deleted_at <> ?')
+        .bind(projectId!, runId!, PURGING),
+      restartAge(db, projectId!, runId!, new Date().toISOString()),
+    ]);
+    if (!restored.meta?.changes) throw httpError(409, 'Rekaman ini sedang dihapus permanen, jadi tidak dapat dipulihkan lagi.');
     return { ok: true };
   }
   if (action === 'delete') {
@@ -989,7 +1038,10 @@ export async function manageRunAction(
     ]);
   } else if (action === 'unarchive') {
     delete record.archivedAt;
-    await db.prepare('UPDATE runs SET archived_at = NULL WHERE project_id = ? AND id = ?').bind(projectId!, runId!).run();
+    await db.batch([
+      db.prepare('UPDATE runs SET archived_at = NULL WHERE project_id = ? AND id = ?').bind(projectId!, runId!),
+      restartAge(db, projectId!, runId!, new Date().toISOString()),
+    ]);
   } else if (action === 'annotate') {
     if (typeof index !== 'number' || !Number.isInteger(index) || index < 0 || index > 9999 || typeof note !== 'string' || note.length > 2000) {
       throw httpError(400, 'Catatan tidak valid.');
@@ -1395,6 +1447,12 @@ export async function initUpload(env: WorkerEnv, input: InitUploadInput, actor: 
     )
     .run();
 
+  // The other half of the check in purgeOldTrash (retention.ts): the session is stored first, then the mark is read.
+  if (await isPurging(db, projectId, runId)) {
+    await db.prepare('DELETE FROM pending_uploads WHERE token_hash = ?').bind(tokenHash).run();
+    throw httpError(409, 'Rekaman lama dengan ID ini sedang dihapus permanen. Coba unggah lagi beberapa menit lagi.');
+  }
+
   // A requested image must come from this session: drop any object with that name left by an earlier upload
   // of the same runId, so an image that is requested but never PUT ends up missing instead of stale.
   if (guideImages.length) await env.BUCKET.delete(guideImages.map((name) => guideKey(projectId, runId, name)));
@@ -1643,6 +1701,7 @@ export async function commitUpload(
         annotations ? JSON.stringify(annotations) : null,
         nowIso,
       ),
+    restartAge(db, row.project_id, row.run_id, nowIso), // uploaded again: created_at stays, the cleanup age starts over
     ...(skema
       ? [
           db

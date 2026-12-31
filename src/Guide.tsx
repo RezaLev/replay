@@ -540,7 +540,8 @@ node ${KIT}/scripts/run_playwright_replay.mjs --title "Uji checkout" --project-r
         <ul className="doc-list">
           <li><strong>Ubah nama</strong> dan <strong>Pindahkan ke folder</strong>.</li>
           <li><strong>Arsipkan</strong> menyembunyikan rekaman tanpa menghapusnya. Buka lewat ikon <strong>Arsip</strong> di kanan atas <strong>Semua rekaman</strong>, lalu pilih <strong>Keluarkan dari arsip</strong> untuk mengembalikannya.</li>
-          <li><strong>Hapus rekaman</strong> memindahkannya ke <strong>Tempat sampah</strong>, yang dibuka lewat ikon di sebelah Arsip. Di sana rekaman bisa <strong>dipulihkan</strong> atau <strong>dihapus permanen</strong>, satu per satu atau semuanya sekaligus. Tautan publiknya langsung mati.</li>
+          <li><strong>Hapus rekaman</strong> memindahkannya ke <strong>Tempat sampah</strong>, yang dibuka lewat ikon di sebelah Arsip. Di sana rekaman bisa <strong>dipulihkan</strong> atau <strong>dihapus permanen</strong>, satu per satu atau semuanya sekaligus. Tautan publiknya langsung mati. Setelah 30 hari di Tempat sampah, rekaman dihapus permanen.</li>
+          <li><strong>Hapus otomatis</strong>: menu ⋯ di folder Anda → <strong>Hapus otomatis</strong> memindahkan rekaman yang lebih lama dari batas pilihan Anda (30–365 hari) ke Tempat sampah. Rekaman di Arsip tidak ikut.</li>
         </ul>
       </section>
 

@@ -20,6 +20,8 @@ import RecordingsPanel, { type Entry } from './RecordingsPanel.tsx';
 import { PageTitle } from './TopBar.tsx';
 import UiDialog from './UiDialog.tsx';
 import SharePill from './SharePill.tsx';
+import { PurgeNote } from './Retention.tsx';
+import { TRASH_DAYS } from '../shared/retention.ts';
 import type { LibraryTab, ListKind } from './routes.ts';
 import type { Project, RunSummary } from './types';
 
@@ -140,11 +142,12 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
     setTarget({ project, run, action });
   }
 
+  const autoCleanup = projects.some(p => p.retentionDays !== undefined); // dev mode has no automatic cleanup
   const pageTitle = selected ? selected.name : tab === 'archive' ? 'Arsip rekaman' : tab === 'trash' ? 'Tempat sampah' : 'Semua rekaman';
   const readOnlyFolder = Boolean(selected && selected.access && selected.access !== 'owner');
   const pageSub = selected
-    ? `${selected.path || 'Folder proyek'}${readOnlyFolder && selected.ownerEmail ? ` · Pemilik: ${selected.ownerEmail}` : ''}`
-    : tab === 'archive' ? 'Rekaman yang diarsipkan dapat dipulihkan.' : tab === 'trash' ? 'Rekaman yang dihapus disimpan di sini sampai Anda memulihkannya atau menghapusnya permanen.' : 'Hasil pengujian end-to-end dari seluruh folder Anda.';
+    ? `${selected.path || 'Folder proyek'}${readOnlyFolder && selected.ownerEmail ? ` · Pemilik: ${selected.ownerEmail}` : ''}${selected.retentionDays ? ` · Hapus otomatis ${selected.retentionDays} hari` : ''}`
+    : tab === 'archive' ? 'Rekaman yang diarsipkan dapat dipulihkan.' : tab === 'trash' ? autoCleanup ? `Rekaman di sini dihapus permanen setelah ${TRASH_DAYS} hari. Pulihkan dulu bila masih diperlukan.` : 'Rekaman yang dihapus disimpan di sini sampai Anda memulihkannya atau menghapusnya permanen.' : 'Hasil pengujian end-to-end dari seluruh folder Anda.';
 
   const actions = (
     <>
@@ -195,7 +198,7 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
               if (run.access === 'shared' || run.access === 'admin') {
                 return run.deleted ? null : <button type="button" className="ui-btn ui-btn-ghost ui-btn-icon record-manage lib-log-btn" aria-label={`Log pengujian ${run.title}`} title="Riwayat pengujian" onClick={e => { e.stopPropagation(); log(); }}><Icon name="history" size={16} /></button>;
               }
-              if (run.deleted) return <TrashActions run={run} onRestore={() => handleMenuAction(project, run, 'restore')} onPurge={() => void handleMenuAction(project, run, 'purge')} />;
+              if (run.deleted) return <><PurgeNote purgeAt={run.purgeAt} /><TrashActions run={run} onRestore={() => handleMenuAction(project, run, 'restore')} onPurge={() => void handleMenuAction(project, run, 'purge')} /></>;
               return <RecordingDropdown project={project} run={run} open={menu.open} onToggle={menu.toggle} onClose={menu.close} onAction={(p, r, a) => { menu.close(); void handleMenuAction(p, r, a); }} onLog={log} />;
             }}
           />
