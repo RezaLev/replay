@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { COMMENT_MAX_LENGTH, type Discussion, type StepComment } from '../shared/comments.ts';
 import { splitMentions } from '../shared/mentions.ts';
 import { formatDateTimeWib, formatRelDayTimeWib } from './datetime.ts';
@@ -152,8 +153,10 @@ function Composer({ talk, index, autoFocus, onClose }: { talk: DiscussionControl
     if (!el || !mention) return;
     const before = `${text.slice(0, mention.from)}@${email} `;
     const next = (before + text.slice(caret).replace(/^ /, '')).slice(0, COMMENT_MAX_LENGTH);
-    setText(next); setCaret(before.length); setPicked(0);
-    requestAnimationFrame(() => { el.focus(); el.setSelectionRange(before.length, before.length); });
+    // Rendered at once, so the caret is right before the next key: moving it a frame later scrambles fast typing.
+    flushSync(() => { setText(next); setCaret(before.length); setPicked(0); });
+    el.focus();
+    el.setSelectionRange(before.length, before.length);
   };
 
   async function send() {
