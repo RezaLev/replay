@@ -2,6 +2,10 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.20.2 (2026-12-31): Timebox hanya muncul bila diaktifkan
+
+- **Server yang tidak mengaktifkan Timebox tidak lagi menampilkannya**: tombol di rekaman gagal, pilihan di menu, bagian di Pengaturan, dan penjelasan di Panduan ikut hilang. Admin server menyalakannya dengan mengisi `TIMEBOX_TOKEN_KEY`.
+
 ## 1.20.1 (2026-12-31): Dropdown dan kalender yang seragam
 
 - **Semua dropdown di formulir dan kolom Tenggat memakai tampilan Replay sendiri**, bukan bawaan browser, jadi bentuknya sama di Chrome, Safari, Firefox, dan ponsel. Semuanya bisa dipakai lewat keyboard, dan kalender punya tombol Hari ini, Besok, dan Hapus.
