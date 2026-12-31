@@ -6,6 +6,7 @@ import { createSmtpMailerFromEnv, readSmtpConfigFromEnv } from './email.ts';
 import { createResendMailer } from '../workers/lib/mailer.ts';
 import { createPostgresD1Adapter, createPostgresPoolFromEnv, ensurePostgresSchema } from './postgres.ts';
 import { createS3R2Bucket, readS3ConfigFromEnv } from './s3.ts';
+import { sweepBatchEmails } from '../workers/lib/notify.ts';
 import { sweepExpiredUploads } from '../workers/lib/storage.ts';
 import { sweepRetention } from '../workers/lib/retention.ts';
 
@@ -69,6 +70,19 @@ async function main() {
   );
   retentionTimer.unref();
 
+  // "Notifikasi email" for finished batches with failures, every 5 minutes like the Worker cron. Links come from
+  // SHARE_PUBLIC_URL only: there is no request here to take the origin from.
+  const emailSweepMs = Math.max(1000, Number(process.env.BATCH_EMAIL_SWEEP_INTERVAL_MS) || 5 * 60 * 1000);
+  const emailSweep = () =>
+    sweepBatchEmails(
+      { DB: db, MAILER: mailer, SHARE_PUBLIC_URL: process.env.SHARE_PUBLIC_URL, APP_NAME: process.env.APP_NAME, BATCH_EMAIL_QUIET_MS: process.env.BATCH_EMAIL_QUIET_MS },
+      { batches: 20, emails: 50 },
+    )
+      .then((r) => (r.sent || r.failed) && console.log(`sweepBatchEmails: ${r.sent} terkirim, ${r.failed} gagal`))
+      .catch((err) => console.error('sweepBatchEmails gagal:', err));
+  const emailSweepTimer = setInterval(emailSweep, emailSweepMs);
+  emailSweepTimer.unref();
+
   const server = http.createServer(createNodeHttpListener(handler, process.env.SHARE_PUBLIC_URL));
   server.listen(port, host, () => {
     console.log(`Replay server listening on http://${host}:${port} (bucket=${s3Config.bucketName})`);
@@ -78,6 +92,7 @@ async function main() {
     console.log(`Received ${signal}, shutting down...`);
     clearInterval(sweepTimer);
     clearInterval(retentionTimer);
+    clearInterval(emailSweepTimer);
     server.close(async () => {
       await pool.end().catch(() => undefined);
       process.exit(0);

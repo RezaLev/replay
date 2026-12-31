@@ -3,6 +3,7 @@ import { Icon } from './icons.tsx';
 import UiDialog from './UiDialog.tsx';
 import ShareUsersBox from './ShareUsersBox.tsx';
 import PublicLinkBox from './PublicLinkBox.tsx';
+import NotifyBox from './NotifyBox.tsx';
 import type { FolderModalTarget, Project } from './types';
 
 interface FolderActionResponse {
@@ -35,7 +36,7 @@ export default function FolderDialog({ target, projects, onClose, onDone, onNoti
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (action === 'share') {
+    if (action === 'share' || action === 'notify') {
       onClose();
       return;
     }
@@ -68,6 +69,7 @@ export default function FolderDialog({ target, projects, onClose, onDone, onNoti
     rename: 'Ubah nama folder',
     delete: 'Hapus folder',
     share: 'Bagikan folder',
+    notify: 'Notifikasi email',
   };
   const moveRequired = action === 'delete' && deleteMode === 'move' && !destinationId;
 
@@ -93,6 +95,7 @@ export default function FolderDialog({ target, projects, onClose, onDone, onNoti
             <ShareUsersBox projectId={project.id} onNotify={onNotify} />
           </>
         )}
+        {action === 'notify' && project && <NotifyBox project={projects.find((p) => p.id === project.id) || project} />}
         {action === 'delete' && <>
           {runCount === 0
             ? <p className="ui-dialog-text">Folder kosong ini akan dihapus permanen.</p>
@@ -120,7 +123,7 @@ export default function FolderDialog({ target, projects, onClose, onDone, onNoti
         {error && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
       </div>
       <div className="ui-dialog-foot">
-        {action === 'share' ? (
+        {action === 'share' || action === 'notify' ? (
           <button type="button" className="ui-btn ui-btn-primary" onClick={onClose}>Selesai</button>
         ) : (
           <>

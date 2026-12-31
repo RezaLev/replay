@@ -20,7 +20,7 @@ export function createResendMailer(apiKey: string, from: string, fetchImpl: type
       const res = await fetchImpl('https://api.resend.com/emails', {
         method: 'POST',
         headers: { Authorization: `Bearer ${apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ from, to: [message.to], subject: message.subject, text: message.text, html: message.html }),
+        body: JSON.stringify({ from, to: [message.to], subject: message.subject, text: message.text, html: message.html, headers: message.headers }),
       });
       if (!res.ok) {
         const detail = (await res.text().catch(() => '')).slice(0, 300);

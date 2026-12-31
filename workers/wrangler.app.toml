@@ -10,7 +10,7 @@ directory = "../dist"
 binding = "ASSETS"
 html_handling = "auto-trailing-slash"
 not_found_handling = "single-page-application"
-run_worker_first = ["/api/*", "/mcp", "/replay-files/*", "/agent-setup.txt", "/s/*", "/p/*", "/video/*", "/guide/*"]
+run_worker_first = ["/api/*", "/mcp", "/replay-files/*", "/agent-setup.txt", "/s/*", "/p/*", "/unsubscribe/*", "/video/*", "/guide/*"]
 
 [vars]
 # URL publik untuk tautan berbagi (/s/<token>) dan tautan di email (aktivasi, reset password).
@@ -30,8 +30,11 @@ GOOGLE_CLIENT_ID = "162080630532-b26q3gbr509a5135l34f3e4it9868g9f.apps.googleuse
 
 # Sapu sesi upload kedaluwarsa (pending_uploads) + objek presigned yang tidak pernah di-commit.
 # Lihat sweepExpiredUploads di workers/lib/storage.ts dan docs/deploy-cloudflare.md.
+# Dua jadwal, supaya masing-masing punya jatah 50 query D1 sendiri (paket gratis). Harus sama dengan EMAIL_CRON dan
+# CLEANUP_CRON di workers/lib/cron.ts: tiap 5 menit mengirim email batch gagal (sweepBatchEmails), dan dua kali sejam
+# menyapu sesi upload serta hapus otomatis (sweepRetention).
 [triggers]
-crons = ["*/30 * * * *"]
+crons = ["*/5 * * * *", "7,37 * * * *"]
 
 [[d1_databases]]
 binding = "DB"

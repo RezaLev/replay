@@ -7,6 +7,7 @@ import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
 import pg from 'pg';
 import appWorker from '../workers/app.ts';
+import { CLEANUP_CRON } from '../workers/lib/cron.ts';
 import { createPostgresD1Adapter, ensurePostgresSchema } from '../server/postgres.ts';
 import type { D1Database, D1PreparedStatement, D1Result, R2Bucket, R2ObjectBody, WorkerEnv } from '../workers/env.d.ts';
 import { commitUpload, deleteProject, initUpload, library, manageRunAction } from '../workers/lib/storage.ts';
@@ -161,7 +162,7 @@ function both(name: string, fn: (w: World, t: TestContext) => Promise<void>) {
       await fn(await world(createPostgresD1Adapter(pool), pool), t);
     } finally {
       await pool.end();
-      await client.query(`DROP DATABASE IF EXISTS ${dbName} WITH (FORCE)`);
+      await client.query(`DROP DATABASE IF EXISTS ${dbName}`);
       await client.end();
     }
   });
@@ -444,7 +445,7 @@ test('hapus otomatis: HTTP action, and both sweeps run from the Worker cron even
     sqlite.exec('DROP TABLE pending_uploads; CREATE TABLE pending_uploads (project_id TEXT, run_id TEXT, expires_at_x INTEGER)'); // both sweeps fail
     const cron = async () => {
       const waits: Promise<unknown>[] = [];
-      await appWorker.scheduled({}, w.env, { waitUntil: (p) => void waits.push(p), passThroughOnException() {} });
+      await appWorker.scheduled({ cron: CLEANUP_CRON }, w.env, { waitUntil: (p) => void waits.push(p), passThroughOnException() {} });
       return (await Promise.allSettled(waits)).map((r) => r.status);
     };
     assert.equal((await quiet(cron)).length, 2);

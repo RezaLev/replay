@@ -7,6 +7,7 @@ import path from 'node:path';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import appWorker from '../workers/app.ts';
+import { CLEANUP_CRON, EMAIL_CRON } from '../workers/lib/cron.ts';
 import shareWorker, { SHARE_ROUTE_RE } from '../workers/share.ts';
 import type {
   D1Database,
@@ -2617,4 +2618,16 @@ test('folder public link: one active link per folder, anonymous read-only viewer
   } finally {
     sqlite.close();
   }
+});
+
+test('cron: emails and cleanup run on their own schedules, the same ones as in wrangler.app.toml', async () => {
+  const toml = await readFile(path.join(rootDir, 'workers/wrangler.app.toml'), 'utf8');
+  assert.deepEqual(JSON.parse(toml.match(/^crons = (\[.*\])$/m)![1]), [EMAIL_CRON, CLEANUP_CRON]);
+  const jobs = async (cron?: string) => {
+    let n = 0;
+    const DB = { prepare: () => { throw new Error('stop'); } };
+    await appWorker.scheduled({ cron }, { DB } as unknown as WorkerEnv, { waitUntil: (p: Promise<unknown>) => { n += 1; p.catch(() => {}); }, passThroughOnException() {} });
+    return n;
+  };
+  assert.deepEqual([await jobs(EMAIL_CRON), await jobs(CLEANUP_CRON), await jobs()], [1, 2, 3]);
 });

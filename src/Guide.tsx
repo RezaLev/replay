@@ -560,6 +560,8 @@ node ${KIT}/scripts/run_playwright_replay.mjs --title "Uji checkout" --project-r
         </ul>
         <h3>Tautan publik folder</h3>
         <p>Di dialog <strong>Bagikan</strong> folder, bagian <strong>Akses publik</strong> → pilih masa berlaku → <strong>Jadikan publik</strong>. Siapa pun dengan tautan bisa melihat folder tanpa login: tab Rekaman, Skema (dengan ekspor), dan Batch, serta membuka tiap rekaman. Satu folder punya satu tautan; <strong>Buat tautan baru</strong> mematikan yang lama, dan <strong>Jadikan privat</strong> mencabutnya.</p>
+        <h3>Email saat ada tes gagal</h3>
+        <p>Di sidebar, menu ⋯ folder → <strong>Notifikasi email</strong>: nyalakan, lalu tambahkan penerima. Tiap batch yang punya tes gagal menghasilkan satu email, sekitar 10–15 menit setelah rekaman terakhirnya masuk; penerima di luar Replay mendapat tautan publik folder selama tautan itu aktif.</p>
         <h3>Siapa melihat apa</h3>
         <DocTable label="Hak akses" head={['Peran', 'Rekaman', 'Skema + katalog', 'Batch', 'Daftar putar', 'Kelola & import']} rows={ACCESS} />
         <p><em>Lengkap</em> berarti semua skenario folder, termasuk yang <strong>Belum dijalankan</strong> dari katalog. <em>Daftar putar</em> (Batch/Skema di halaman rekaman) hanya untuk akses tingkat folder, jadi penerima rekaman tidak pernah melihat rekaman lain di batch atau folder itu. Admin melihat folder semua pengguna. Riwayat penerima rekaman hanya berisi percobaan yang dibagikan kepadanya.</p>

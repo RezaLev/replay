@@ -114,7 +114,7 @@ const DATABASES: Record<string, () => Promise<Db | null>> = {
       db: createPostgresD1Adapter(pool),
       close: async () => {
         await pool.end();
-        await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+        await admin.query(`DROP DATABASE IF EXISTS ${name}`);
         await admin.end();
       },
     };

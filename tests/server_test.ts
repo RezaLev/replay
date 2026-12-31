@@ -244,7 +244,7 @@ test('pertama tercatat: an old Postgres database upgrades at boot without losing
     assert.deepEqual(await report(), first);
   } finally {
     await pool.end();
-    await admin.query(`DROP DATABASE IF EXISTS ${name} WITH (FORCE)`);
+    await admin.query(`DROP DATABASE IF EXISTS ${name}`);
     await admin.end();
   }
 });

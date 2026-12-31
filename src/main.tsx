@@ -477,7 +477,7 @@ function App() {
     onChangelog: () => navigate({ view: 'changelog' }),
     onLogout: logout,
     onAddFolder: () => setFolderModal({ action: 'create' }),
-    onFolderAction: (action: 'rename' | 'delete' | 'share', project: Project) => setFolderModal({ action, project }),
+    onFolderAction: (action: 'rename' | 'delete' | 'share' | 'notify', project: Project) => setFolderModal({ action, project }),
     onRetention: setRetentionFolder,
     gettingStarted: libraryReady && gs.mode !== 'closed'
       ? { count: gs.count, total: gs.total, open: gs.mode === 'open', onToggle: () => gs.setMode(gs.mode === 'open' ? 'min' : 'open') }

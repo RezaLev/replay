@@ -4,7 +4,9 @@ import { handleAuthRoutes, originOk, requireAuth } from './lib/auth.ts';
 import { handleCommentRoutes } from './lib/comments.ts';
 import { handleMcpWorker } from './lib/mcp.ts';
 import shareWorker, { SHARE_ROUTE_RE } from './share.ts';
+import { CLEANUP_CRON, EMAIL_CRON } from './lib/cron.ts';
 import { withMailerFromEnv } from './lib/mailer.ts';
+import { handleNotifyRoutes, sweepBatchEmails } from './lib/notify.ts';
 import { serveR2Object } from './lib/media.ts';
 import { setRetention, sweepRetention } from './lib/retention.ts';
 import { handleTimeboxRoutes } from './lib/timebox.ts';
@@ -94,20 +96,33 @@ export default {
     if (SHARE_ROUTE_RE.test(new URL(request.url).pathname)) return shareWorker.fetch(request, env);
     return withAppSecurityHeaders(await handleApp(request, withMailerFromEnv(env)));
   },
-  /** Cron trigger (workers/wrangler.app.toml [triggers]): removes expired upload sessions and their orphaned objects. */
-  async scheduled(_controller: unknown, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
-    ctx.waitUntil(
-      sweepExpiredUploads(env).then((r) => {
-        if (r.rows) console.log(`sweepExpiredUploads: ${r.rows} sesi, ${r.objects} objek`);
-      }),
-    );
-    ctx.waitUntil(
-      sweepRetention(env)
-        .then((r) => {
-          if (r.trashed || r.purged) console.log(`sweepRetention: ${r.trashed} ke Tempat sampah, ${r.purged} dihapus permanen`);
-        })
-        .catch((err) => console.error('sweepRetention gagal:', err)),
-    );
+  /**
+   * Cron triggers (workers/wrangler.app.toml [triggers]). Emails and cleanup have their own schedule, because one invocation
+   * on the free plan may run only 50 D1 queries. One waitUntil per job, so a failing job does not stop the others.
+   */
+  async scheduled(controller: { cron?: string } | undefined, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
+    const cron = controller?.cron;
+    if (cron !== CLEANUP_CRON) {
+      ctx.waitUntil(
+        sweepBatchEmails(withMailerFromEnv(env)).then((r) => {
+          if (r.sent || r.failed) console.log(`sweepBatchEmails: ${r.sent} terkirim, ${r.failed} gagal`);
+        }),
+      );
+    }
+    if (cron !== EMAIL_CRON) {
+      ctx.waitUntil(
+        sweepExpiredUploads(env).then((r) => {
+          if (r.rows) console.log(`sweepExpiredUploads: ${r.rows} sesi, ${r.objects} objek`);
+        }),
+      );
+      ctx.waitUntil(
+        sweepRetention(env)
+          .then((r) => {
+            if (r.trashed || r.purged) console.log(`sweepRetention: ${r.trashed} ke Tempat sampah, ${r.purged} dihapus permanen`);
+          })
+          .catch((err) => console.error('sweepRetention gagal:', err)),
+      );
+    }
   },
 };
 
@@ -124,6 +139,8 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
 
   const commentsHandled = await handleCommentRoutes(request, url, env);
   if (commentsHandled !== null) return commentsHandled;
+  const notifyHandled = await handleNotifyRoutes(request, url, env);
+  if (notifyHandled !== null) return notifyHandled;
 
   if (pathname === '/api/replay/kit-version') {
     // Public: lets an agent check whether its copy of replay-agent-kit.zip is current (skills/replay/VERSION).

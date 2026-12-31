@@ -16,7 +16,7 @@ interface SidebarProps {
   onChangelog?: () => void;
   onLogout?: () => void;
   onAddFolder?: () => void;
-  onFolderAction?: (action: 'rename' | 'delete' | 'share', project: Project) => void;
+  onFolderAction?: (action: 'rename' | 'delete' | 'share' | 'notify', project: Project) => void;
   /** Opens Hapus otomatis for an own folder. */
   onRetention?: (project: Project) => void;
   homeActive?: boolean;
@@ -219,6 +219,8 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
       {tip && collapsed && <div className="sb-tip" role="presentation" style={{ top: `${tip.top}px` }}>{tip.text}</div>}
       {menu && <div ref={menuRef} className={`record-dropdown folder-dropdown${menu.openUp ? ' up-fixed' : ''}`} role="menu" style={{ left: `${menu.left}px`, top: `${menu.top}px` }}>
         <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('share', p); }}><Icon name="share" size={15} /><span>Bagikan folder</span></button>
+        {/* no access field = local dev mode, which has no email */}
+        {menu.project.access === 'owner' && <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('notify', p); }}><Icon name="mail" size={15} /><span>Notifikasi email</span></button>}
         <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('rename', p); }}><Icon name="edit" size={15} /><span>Ubah nama</span></button>
         {onRetention && menu.project.retentionDays !== undefined && <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onRetention(p); }}><Icon name="timer" size={15} /><span>Hapus otomatis</span></button>}
         <div className="record-menu-sep" role="separator" />

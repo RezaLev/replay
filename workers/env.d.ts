@@ -75,6 +75,8 @@ export interface EmailMessage {
   subject: string;
   text: string;
   html: string;
+  /** Extra mail headers, e.g. List-Unsubscribe. */
+  headers?: Record<string, string>;
 }
 
 export interface EmailSender {
@@ -101,6 +103,8 @@ export interface WorkerEnv {
   /** Email via Resend's HTTP API (works on Workers and Node). MAIL_FROM e.g. "Replay <noreply@example.com>". */
   RESEND_API_KEY?: string;
   MAIL_FROM?: string;
+  /** How long a batch must be quiet before its "failed tests" email, in ms (default 10 minutes; tests shorten it). */
+  BATCH_EMAIL_QUIET_MS?: string;
   /** "Sign in with Google" is shown only when both are set. Redirect URI: <public URL>/api/auth/google/callback */
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
