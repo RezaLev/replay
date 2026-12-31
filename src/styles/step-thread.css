@@ -1,0 +1,44 @@
+/* Step discussion in the player: toggle, the owner's note, replies, composer (src/StepThread.tsx).
+   player.css may load after this file: rules that change its .rp-note-* defaults start with .rp-step-item. */
+.rp-steps-list.can-note .rp-step-item > .rp-step { padding-right: 56px; }
+.rp-step-item .st-toggle { width: auto; min-width: 28px; padding: 0 6px; display: inline-flex; align-items: center; justify-content: center; gap: 4px; font: 600 12px/1 var(--font); font-variant-numeric: tabular-nums; }
+.rp-step-item .st-panel { display: flex; flex-direction: column; gap: 12px; padding: 6px 12px 14px 48px; }
+.st-panel p { margin: 0; }
+.st-text { font-size: 13.5px; line-height: 1.5; color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; }
+.st-text mark { padding: 1px 4px; border-radius: 5px; background: var(--primary-soft); color: var(--primary-strong); font-weight: 500; }
+.st-note { padding: 10px 12px; border-radius: var(--radius-md); background: var(--muted); }
+.st-note-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 2px; font-size: 12px; color: var(--text-2); }
+.st-link { align-self: flex-start; padding: 4px 0; border: 0; border-radius: 4px; background: none; color: var(--primary-strong); font: 500 13px/1.3 var(--font); cursor: pointer; }
+.st-link:hover { text-decoration: underline; }
+.st-link:focus-visible, .st-delete:focus-visible { outline: 0; box-shadow: var(--focus); }
+.st-info { font-size: 13px; color: var(--muted-foreground); }
+.st-replies { display: flex; flex-direction: column; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.st-replies:empty { display: none; }
+.st-reply { display: flex; gap: 10px; min-width: 0; }
+.st-reply .ui-avatar, .st-people .ui-avatar { width: 26px; height: 26px; font-size: 11px; }
+.st-reply-main { flex: 1; min-width: 0; }
+.st-reply-head { display: flex; align-items: center; gap: 8px; min-height: 26px; font-size: 12.5px; }
+.st-reply-head strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; color: var(--text); }
+.st-reply-head time { flex: none; color: var(--muted-foreground); }
+.st-delete { flex: none; display: grid; place-items: center; width: 28px; height: 28px; margin-left: auto; padding: 0; border: 0; border-radius: var(--radius-sm); background: none; color: var(--muted-foreground); cursor: pointer; }
+.st-delete:hover { background: var(--accent); color: var(--destructive); }
+.st-ask { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; font-size: 13px; }
+.st-ask .ui-btn { height: 32px; padding: 0 12px; font-size: 13px; }
+.st-composer, .st-people { scroll-margin: 8px; }
+.st-composer textarea { display: block; resize: vertical; }
+.st-people { max-height: 180px; margin: 6px 0 0; padding: 4px; overflow-y: auto; list-style: none; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--popover); box-shadow: var(--shadow-md); }
+.st-people li { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius-sm); font-size: 13px; cursor: pointer; }
+.st-people li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+.st-people li[aria-selected="true"], .st-people li:hover { background: var(--accent); }
+.st-send { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
+.st-send p { font-size: 12px; color: var(--muted-foreground); }
+/* No hover on touch: the button of an empty step stays visible. */
+@media (hover: none) { .rp-step-item .st-toggle { opacity: 1; } }
+@media (max-width: 600px) {
+  .rp-step-item .st-panel { padding-left: 12px; }
+  /* iOS zooms into fields with text below 16px. */
+  .st-panel textarea { font-size: 16px; }
+  .rp-step-item .st-toggle { top: 4px; right: 4px; min-width: 36px; height: 36px; }
+  .st-delete { width: 36px; height: 36px; }
+  .st-link { padding: 8px 0; }
+}

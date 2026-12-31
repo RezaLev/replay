@@ -327,6 +327,11 @@ function App() {
     else showToast('Catatan dihapus.');
   }
 
+  /** Keeps "Catatan" in the recording lists (notes + replies) right without loading the library again. */
+  const countReply = (delta: number, meta: { projectId: string; runId: string }) => setProjects(ps => ps.map(p => (p.id !== meta.projectId ? p : {
+    ...p, runs: p.runs.map(r => (r.id !== meta.runId ? r : { ...r, noteCount: Math.max(0, (r.noteCount || 0) + delta) })),
+  })));
+
   async function saveGuideNote(index: number, note: string, meta: { projectId: string; runId: string }) {
     const res = await fetch('/api/replay/recordings/action', {
       method: 'POST',
@@ -543,6 +548,7 @@ function App() {
                   {...recording}
                   playlist={playlist}
                   onAnnotate={recording.demo || !recording.meta || !canManagePlayer ? null : (i, n) => annotate(i, n, recording.meta!)}
+                  discussion={recording.demo || !recording.meta ? null : { ...recording.meta, onCount: d => countReply(d, recording.meta!) }}
                   onGuideNote={recording.demo || !recording.meta || !canManagePlayer ? null : (i, n) => saveGuideNote(i, n, recording.meta!)}
                   onBack={() => navigate({ view: 'library', tab: 'recordings', folderId: activeFolderId })}
                 />

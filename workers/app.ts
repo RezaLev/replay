@@ -1,6 +1,7 @@
 import type { ExecutionContext, WorkerEnv } from './env.d.ts';
 import { handleAdminRoutes } from './lib/admin.ts';
 import { handleAuthRoutes, originOk, requireAuth } from './lib/auth.ts';
+import { handleCommentRoutes } from './lib/comments.ts';
 import { handleMcpWorker } from './lib/mcp.ts';
 import shareWorker, { SHARE_ROUTE_RE } from './share.ts';
 import { withMailerFromEnv } from './lib/mailer.ts';
@@ -109,6 +110,9 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
 
   const adminHandled = await handleAdminRoutes(request, url, env);
   if (adminHandled !== null) return adminHandled;
+
+  const commentsHandled = await handleCommentRoutes(request, url, env);
+  if (commentsHandled !== null) return commentsHandled;
 
   if (pathname === '/api/replay/kit-version') {
     // Public: lets an agent check whether its copy of replay-agent-kit.zip is current (skills/replay/VERSION).

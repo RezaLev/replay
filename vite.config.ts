@@ -295,6 +295,8 @@ function replayApi() {
           if (req.method === 'GET') return replyJson(res, 200, { items: [] });
           return replyJson(res, 400, { error: 'Berbagi ke pengguna belum tersedia pada mode lokal.' });
         }
+        // Replies need accounts; with a 404 the player offers only the owner's note.
+        if (url.pathname === '/api/replay/comments') return replyJson(res, 404, { error: 'Diskusi belum tersedia pada mode lokal.' });
         const handled = await authApi(req, res, url);
         if (handled !== null) return;
         if (url.pathname.startsWith('/api/auth/')) return replyJson(res, 404, { error: 'Endpoint tidak ditemukan.' });
