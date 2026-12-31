@@ -7,6 +7,7 @@ import shareWorker, { SHARE_ROUTE_RE } from './share.ts';
 import { withMailerFromEnv } from './lib/mailer.ts';
 import { serveR2Object } from './lib/media.ts';
 import { setRetention, sweepRetention } from './lib/retention.ts';
+import { handleTimeboxRoutes } from './lib/timebox.ts';
 import {
   addUserShare,
   assertRunReadAccess,
@@ -392,6 +393,9 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
       return jsonResponse({ error: e instanceof Error ? e.message : 'Gagal menyimpan rekaman.' }, errStatus(e) || 400);
     }
   }
+
+  const timeboxHandled = await handleTimeboxRoutes(request, url, env);
+  if (timeboxHandled !== null) return timeboxHandled;
 
   if (pathname.startsWith('/api/replay/')) {
     return jsonResponse({ error: 'Endpoint tidak ditemukan.' }, 404);

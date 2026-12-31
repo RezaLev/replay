@@ -45,6 +45,8 @@ async function main() {
       APP_ORG: process.env.APP_ORG,
       GOOGLE_CLIENT_ID: process.env.GOOGLE_CLIENT_ID,
       GOOGLE_CLIENT_SECRET: process.env.GOOGLE_CLIENT_SECRET,
+      TIMEBOX_TOKEN_KEY: process.env.TIMEBOX_TOKEN_KEY,
+      TIMEBOX_BASE_URL: process.env.TIMEBOX_BASE_URL,
     },
   });
 

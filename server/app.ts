@@ -112,6 +112,8 @@ export function createNodeAppHandler(options: NodeAppOptions): (request: Request
       ...options.env,
       ASSETS: assets,
       SHARE_PUBLIC_URL: options.env.SHARE_PUBLIC_URL || url.origin,
+      // The fallback above comes from the Host header, which must never become an OAuth redirect URI: no public URL, no Timebox.
+      TIMEBOX_TOKEN_KEY: options.env.SHARE_PUBLIC_URL ? options.env.TIMEBOX_TOKEN_KEY : undefined,
     };
 
     if (pathname === '/login.html' && (request.method === 'GET' || request.method === 'HEAD')) {

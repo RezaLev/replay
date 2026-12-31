@@ -21,6 +21,7 @@ import Admin from './Admin.tsx';
 import FolderDialog from './FolderDialog.tsx';
 import RetentionDialog from './Retention.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
+import TimeboxTaskDialog, { takeTimeboxResult, type TimeboxTarget } from './TimeboxTask.tsx';
 import { copyRunCommand } from './RerunButton.tsx';
 import { isAppium } from '../shared/recordingKind.ts';
 import { analysisPrompt, cleanFailureAnalysis } from '../shared/failureAnalysis.ts';
@@ -75,6 +76,7 @@ function App() {
   const [playerMenuOpen, setPlayerMenuOpen] = useState(false);
   const [playerManage, setPlayerManage] = useState<ManageTarget | null>(null);
   const [historyTarget, setHistoryTarget] = useState<{ projectId: string; runId: string } | null>(null);
+  const [timeboxTarget, setTimeboxTarget] = useState<TimeboxTarget | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimer = useRef<number | null>(null);
   const pendingSearchFocus = useRef(false);
@@ -262,6 +264,14 @@ function App() {
       }),
     };
   }, [route, listProject, skema, currentRunId]);
+
+  // Back from Timebox's consent screen: say how it went, and continue the task that was being made.
+  useEffect(() => {
+    const back = authUser ? takeTimeboxResult() : null;
+    if (!back) return;
+    showToast(back.text, back.ok ? 'ok' : 'error');
+    if (route.view === 'player') setTimeboxTarget({ projectId: route.projectId, runId: route.runId, notice: back.ok ? undefined : back.text });
+  }, [authUser]);
 
   const appName = useBrandName();
   useEffect(() => {
@@ -497,6 +507,11 @@ function App() {
       {historyCount > 1 && <span className="history-btn-count">{historyCount}</span>}
     </button>
   ) : null;
+  const timeboxButton = route.view === 'player' && recording?.meta && recording.status === 'failed' && !playerRun?.deleted ? (
+    <button type="button" className="ui-btn history-btn tb-btn" aria-haspopup="dialog" title="Buat tugas Timebox dari rekaman gagal ini" onClick={() => setTimeboxTarget({ ...recording.meta!, projectName: playerProject?.name })}>
+      <Icon name="circle-check" size={16} /><span className="tb-btn-label">Buat tugas Timebox</span>
+    </button>
+  ) : null;
   const menuActions = canManagePlayer && playerProject && playerRun ? (
     <RecordingDropdown
       variant="header"
@@ -508,7 +523,7 @@ function App() {
       onAction={handlePlayerMenuAction}
     />
   ) : null;
-  const headingActions = historyButton || menuActions ? <>{historyButton}{menuActions}</> : null;
+  const headingActions = timeboxButton || historyButton || menuActions ? <>{timeboxButton}{historyButton}{menuActions}</> : null;
   const startedAt = recording?.demo ? null : recording?.startedAt || playerRun?.startedAt;
   const startedLabel = startedAt && Number.isFinite(Date.parse(startedAt))
     ? <span title="Waktu mulai pengujian">Mulai {formatDateTimeWib(startedAt)}</span>
@@ -541,6 +556,7 @@ function App() {
             onTabChange={(tab) => navigate({ view: 'library', tab, folderId: null })}
             onFolderChange={(folderId) => navigate({ view: 'library', tab: 'recordings', folderId })}
             onOpenRun={(projectId, runId) => navigate({ view: 'player', projectId, runId })}
+            onTimebox={setTimeboxTarget}
           />
         )}
         {route.view === 'settings' && <Settings user={authUser} onNotify={showToast} onShowGettingStarted={gs.reopen} />}
@@ -607,6 +623,7 @@ function App() {
         onOpenRun={(projectId, runId) => navigate({ view: 'player', projectId, runId })}
       />
     )}
+    {timeboxTarget && <TimeboxTaskDialog key={timeboxTarget.runId} target={timeboxTarget} onClose={() => setTimeboxTarget(null)} onNotify={showToast} />}
     <Toast toast={toast} />
   </>;
 }

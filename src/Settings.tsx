@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import './styles/admin.css';
 import { Icon } from './icons.tsx';
 import PasswordInput from './PasswordInput.tsx';
+import TimeboxSettings from './TimeboxSettings.tsx';
 import { PageTitle } from './TopBar.tsx';
 import type { AuthUser } from './types';
 
@@ -250,6 +251,8 @@ export default function Settings({ user, onNotify, onShowGettingStarted }: Setti
         </div>
         </div>
       </section>
+
+      <TimeboxSettings onNotify={onNotify} />
 
       <section className="set-section">
         <div className="set-info">

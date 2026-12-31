@@ -87,6 +87,8 @@ interface RecordingDropdownProps {
   variant?: 'card' | 'header';
   /** Adds a "Log" item (Riwayat pengujian) at the top of the menu. */
   onLog?: () => void;
+  /** Adds "Buat tugas Timebox" for failed recordings. */
+  onTimebox?: () => void;
 }
 
 export function RecordingDropdown({
@@ -98,6 +100,7 @@ export function RecordingDropdown({
   onAction,
   variant = 'card',
   onLog,
+  onTimebox,
 }: RecordingDropdownProps) {
   const wrapRef = useRef<HTMLDivElement>(null);
   const [openUp, setOpenUp] = useState(false);
@@ -141,6 +144,12 @@ export function RecordingDropdown({
             </button>
             <div className="ui-menu-sep" role="separator" />
           </>}
+          {onTimebox && run.status === 'failed' && !run.deleted && (
+            <button type="button" role="menuitem" onClick={() => { onClose(); onTimebox(); }}>
+              <Icon name="circle-check" size={15} />
+              <span>Buat tugas Timebox</span>
+            </button>
+          )}
           {items.map((item, i) => item[0] === 'sep'
             ? <div key={`sep-${i}`} className="ui-menu-sep" role="separator" />
             : (

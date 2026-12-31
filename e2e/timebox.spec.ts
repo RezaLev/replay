@@ -1,0 +1,143 @@
+import { adminApi, BASE_URL, expect, login, test, uploadRecording, type UploadedRecording } from './fixtures.ts';
+import { startTimeboxMock, type TimeboxMock } from './timebox-mock.ts';
+
+// The server runs with TIMEBOX_BASE_URL pointing at this local stand-in (scripts/e2e-server.sh).
+// Screenshots for a visual check are only written when TIMEBOX_SHOTS_DIR is set.
+const SHOTS = process.env.TIMEBOX_SHOTS_DIR;
+let mock: TimeboxMock;
+let run: UploadedRecording;
+
+test.beforeAll(async () => {
+  mock = await startTimeboxMock(Number(process.env.E2E_PORT || 3100) + 1);
+  run = await uploadRecording({
+    projectName: `Timebox ${Date.now().toString(36)}`,
+    title: 'checkout.spec.ts › Checkout › bayar dengan kartu',
+    status: 'failed',
+    events: [
+      { langkah: 'Buka keranjang', waktu: '2026-12-31T01:00:00Z' },
+      { langkah: 'Klik Bayar', waktu: '2026-12-31T01:00:02Z' },
+      { metode: 'POST', url: 'https://toko.test/api/pay?token=rahasia-url', status: 502, waktu: '2026-12-31T01:00:03Z' },
+    ],
+    skema: { langkah: ['Klik Bayar'], ekspektasi: ['Pembayaran berhasil'], bukti: 'Tombol "Selesai" tidak ditemukan, token=rahasia-error' },
+  });
+});
+test.afterAll(async () => {
+  await (await adminApi()).post('/api/replay/timebox/disconnect', { data: {} });
+  await mock.close();
+});
+
+test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE_URL });
+  await login(page);
+  const dialog = page.getByRole('dialog', { name: 'Buat tugas Timebox' });
+  const shot = async (name: string) => {
+    if (!SHOTS) return;
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 844 });
+      if (name === 'settings') await page.getByRole('region', { name: 'Timebox' }).scrollIntoViewIfNeeded();
+      await page.waitForTimeout(250);
+      await page.screenshot({ path: `${SHOTS}/timebox-${name}-${width}.png` });
+    }
+    await page.setViewportSize({ width: 1280, height: 720 });
+  };
+
+  await test.step('Belum terhubung: teks sudah terisi tanpa rahasia dan bisa disalin', async () => {
+    await page.goto(run.url);
+    await expect(page.getByRole('button', { name: 'Buat tugas Timebox' })).toBeVisible();
+    await shot('player');
+    await page.getByRole('button', { name: 'Buat tugas Timebox' }).click();
+    await expect(dialog.getByLabel('Judul')).toHaveValue('Tes gagal: bayar dengan kartu');
+    const text = await dialog.getByLabel('Deskripsi').inputValue();
+    for (const part of ['1. Buka keranjang', '2. Klik Bayar', 'Tombol "Selesai" tidak ditemukan', 'POST https://toko.test/api/pay → 502', `${BASE_URL}${run.url}`]) expect(text).toContain(part);
+    expect(text).not.toContain('rahasia');
+    await dialog.getByRole('button', { name: 'Salin untuk Timebox' }).click();
+    await expect(dialog.getByRole('button', { name: 'Tersalin' })).toBeVisible();
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(`Tes gagal: bayar dengan kartu\n\n${text}\n`);
+    await shot('dialog');
+  });
+
+  await test.step('Hubungkan lewat halaman izin; suntingan tetap ada saat kembali', async () => {
+    await dialog.getByLabel('Judul').fill('Bayar kartu gagal');
+    await dialog.getByRole('button', { name: 'Hubungkan Timebox' }).click();
+    await page.getByRole('link', { name: 'Tolak' }).click();
+    await expect(dialog.getByRole('alert')).toContainText('izin ditolak');
+    await expect(dialog.getByLabel('Judul')).toHaveValue('Bayar kartu gagal');
+    await dialog.getByRole('button', { name: 'Hubungkan Timebox' }).click();
+    await page.getByRole('link', { name: 'Izinkan' }).click();
+    await expect(dialog.getByLabel('Proyek Timebox')).toHaveValue('p-inbox');
+    expect(new URL(page.url()).search).toBe('');
+    await expect(dialog.getByLabel('Judul')).toHaveValue('Bayar kartu gagal');
+  });
+
+  await test.step('Tugas dibuat di proyek pilihan, dengan tautan ke tugasnya', async () => {
+    await dialog.getByLabel('Proyek Timebox').selectOption({ label: 'Tim QA · Web' });
+    await shot('connected');
+    mock.expireAccess(); // the server renews the token by itself
+    await dialog.getByRole('button', { name: 'Buat tugas', exact: true }).click();
+    await expect(dialog.getByRole('status')).toContainText('Tugas dibuat di Web');
+    await expect(dialog.getByRole('link', { name: 'Buka tugas di Timebox' })).toHaveAttribute('href', `${mock.base}/app/task/t-1`);
+    expect(mock.tasks).toHaveLength(1);
+    expect(mock.tasks[0]).toMatchObject({ content: 'Bayar kartu gagal', project_id: 'p-web' });
+    await shot('created');
+    await dialog.getByRole('button', { name: 'Selesai' }).click();
+  });
+
+  await test.step('Dari menu rekaman: proyek terakhir diingat; gagal membuat tetap bisa menyalin', async () => {
+    await page.goto(`/folders/${run.projectId}`);
+    await page.getByRole('tab', { name: 'Rekaman' }).click();
+    await page.getByRole('button', { name: 'Kelola rekaman' }).click();
+    await page.getByRole('menuitem', { name: 'Buat tugas Timebox' }).click();
+    await expect(dialog.getByLabel('Proyek Timebox')).toHaveValue('p-web');
+    mock.failNext = 'entry';
+    await dialog.getByRole('button', { name: 'Buat tugas', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('project is read-only');
+    await shot('error');
+    await expect(dialog.getByRole('button', { name: 'Salin untuk Timebox' })).toBeEnabled();
+    mock.revokeAll();
+    await dialog.getByRole('button', { name: 'Buat tugas', exact: true }).click();
+    await expect(dialog.getByRole('alert')).toContainText('Hubungkan lagi');
+    await expect(dialog.getByRole('button', { name: 'Hubungkan Timebox' })).toBeVisible();
+    await dialog.getByRole('button', { name: 'Tutup' }).click();
+  });
+
+  await test.step('Pengaturan: hubungkan dan putuskan', async () => {
+    await page.goto('/settings');
+    const section = page.getByRole('region', { name: 'Timebox' });
+    await expect(section).toContainText('Belum terhubung');
+    await section.getByRole('button', { name: 'Hubungkan Timebox' }).click();
+    await page.getByRole('link', { name: 'Izinkan' }).click();
+    await expect(page).toHaveURL(`${BASE_URL}/settings`);
+    await expect(page.getByText('Timebox terhubung.')).toBeVisible();
+    await expect(section.getByText('Terhubung', { exact: true })).toBeVisible();
+    await section.scrollIntoViewIfNeeded();
+    await shot('settings');
+    await section.getByRole('button', { name: 'Putuskan' }).click();
+    await section.getByRole('button', { name: 'Ya, putuskan' }).click();
+    await expect(section).toContainText('Belum terhubung');
+    expect(mock.aliveGrants()).toBe(0);
+  });
+});
+
+test('integrasi mati di server: hanya tombol salin; rekaman berhasil tidak punya tombol tugas', async ({ page }) => {
+  await page.route('**/api/replay/timebox/status', (r) => r.fulfill({ json: { enabled: false, connected: false, since: null } }));
+  await login(page);
+  await page.goto(run.url);
+  await page.getByRole('button', { name: 'Buat tugas Timebox' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Buat tugas Timebox' });
+  await expect(dialog.getByRole('button', { name: 'Salin untuk Timebox' })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: /Hubungkan|Buat tugas/ })).toHaveCount(0);
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/timebox-off-1280.png` });
+  await page.goto('/settings');
+  await expect(page.getByRole('heading', { name: 'Penyimpanan' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Timebox' })).toHaveCount(0);
+
+  const passed = await uploadRecording({ projectName: `Timebox ok ${Date.now().toString(36)}`, title: 'a.spec.ts › lulus' });
+  await page.goto(passed.url);
+  await expect(page.getByRole('button', { name: 'Riwayat pengujian' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Buat tugas Timebox' })).toHaveCount(0);
+});
+
+test('tanpa akses ke rekaman: tidak ada teks tugas dan tidak ada tugas', async ({ request }) => {
+  const res = await request.get(`/api/replay/timebox/draft?projectId=${run.projectId}&runId=${run.runId}`);
+  expect(res.status()).toBe(401);
+});
