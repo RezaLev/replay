@@ -2,6 +2,10 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.20.3 (2026-12-31): Header pengaman di Cloudflare
+
+- **Server Replay di Cloudflare kini mengirim header pengaman di semua halaman**, sama seperti server Node: hanya skrip dan file dari Replay sendiri yang dimuat, dan halamannya tidak bisa ditampilkan di dalam situs lain.
+
 ## 1.20.2 (2026-12-31): Timebox hanya muncul bila diaktifkan
 
 - **Server yang tidak mengaktifkan Timebox tidak lagi menampilkannya**: tombol di rekaman gagal, pilihan di menu, bagian di Pengaturan, dan penjelasan di Panduan ikut hilang. Admin server menyalakannya dengan mengisi `TIMEBOX_TOKEN_KEY`.
