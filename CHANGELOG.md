@@ -2,6 +2,11 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.20.1 (2026-12-31): Dropdown dan kalender yang seragam
+
+- **Semua dropdown di formulir dan kolom Tenggat memakai tampilan Replay sendiri**, bukan bawaan browser, jadi bentuknya sama di Chrome, Safari, Firefox, dan ponsel. Semuanya bisa dipakai lewat keyboard, dan kalender punya tombol Hari ini, Besok, dan Hapus.
+- **Berpindah halaman dengan cepat di Safari dan Firefox tidak lagi melempar Anda ke halaman login** padahal masih login. Koneksi yang terputus sebentar juga dicoba lagi dulu.
+
 ## 1.20.0 (2026-12-31): Penerima tugas, tenggat, dan poin Timebox
 
 - **Dialog Buat tugas Timebox punya tiga kolom baru:** Ditugaskan ke, Tenggat, dan Poin (perkiraan jam). Semuanya boleh dikosongkan. Pilihan orangnya mengikuti anggota proyek Timebox yang dipilih.
