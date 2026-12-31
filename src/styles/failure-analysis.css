@@ -1,0 +1,45 @@
+/* Suspected cause from the user's AI agent (player). */
+.fa { flex: none; min-width: 0; border: 1px solid var(--border); border-radius: var(--radius-xl); background: var(--card); overflow: hidden; font-size: 13px; line-height: 1.5; color: var(--text); }
+.fa-guide { flex: none; margin: 16px 32px 0; }
+.fa-head { display: flex; align-items: flex-start; gap: 10px; width: 100%; padding: 12px 16px; border: 0; background: var(--warn-soft); color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.fa-head:focus-visible { outline: 0; box-shadow: inset 0 0 0 2px var(--primary); border-radius: var(--radius-xl); }
+.fa-head > .icon { flex: none; margin-top: 2px; color: var(--warn); }
+.fa-title { flex: 1; min-width: 0; }
+.fa-title strong { display: block; font-weight: 700; color: var(--warn); }
+.fa-peek { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.fa-chevron { flex: none; margin-top: 3px; color: var(--muted-foreground); }
+.fa-chevron .icon { display: block; transform: rotate(90deg); }
+.fa-head[aria-expanded="true"] .fa-chevron .icon { transform: rotate(-90deg); }
+.fa-body { max-height: 320px; overflow-y: auto; padding: 12px 16px; }
+.fa-body[hidden] { display: none; }
+.fa-body h3 { margin: 12px 0 6px; font-size: 12px; font-weight: 700; color: var(--text-2); }
+.fa-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.fa-evidence { display: flex; flex-direction: column; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.fa-evidence button, .fa-evidence div { display: block; width: 100%; padding: 8px 10px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--card); color: inherit; font: inherit; text-align: left; }
+.fa-evidence button { cursor: pointer; transition: background-color var(--t); }
+.fa-evidence button:hover { background: var(--accent); }
+.fa-evidence button:focus-visible { outline: 0; box-shadow: var(--focus); }
+.fa-ref { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fa-tag { flex: none; padding: 1px 7px; border-radius: 5px; background: var(--primary-soft); color: var(--primary-strong); font-size: 11px; font-weight: 700; }
+.fa-tag.bad { background: var(--bad-soft); color: var(--bad); }
+.fa-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; font-weight: 600; }
+.fa-time { flex: none; font: 11px var(--mono); color: var(--muted-foreground); }
+.fa-note { display: block; margin-top: 3px; overflow-wrap: anywhere; color: var(--text-2); }
+.fa-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin-top: 12px; font-size: 12px; color: var(--muted-foreground); }
+.fa-foot > span { min-width: 0; overflow-wrap: anywhere; }
+.fa-foot .ui-btn { height: 30px; margin: 0 -8px 0 auto; padding: 0 8px; font-size: 12px; }
+.fa-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.fa-confirm > span { flex: 1; min-width: 130px; font-weight: 600; }
+.fa-confirm .ui-btn { height: 32px; }
+.fa-error { margin: 8px 0 0; color: var(--bad); }
+.fa-prompt { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; padding: 10px 16px; color: var(--text-2); }
+.fa-prompt > span { flex: 1 1 150px; min-width: 0; }
+.fa-prompt .ui-btn { flex: none; height: 34px; }
+
+/* the row an evidence button jumped to */
+.rp-logs .rp-log.is-evidence, .rp-steps .rp-step.is-evidence { box-shadow: inset 0 0 0 2px var(--primary); opacity: 1; }
+
+@media (max-width: 900px) {
+  .fa-guide { margin: 12px 14px 0; }
+  .fa-body { max-height: none; }
+}

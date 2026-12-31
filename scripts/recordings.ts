@@ -22,6 +22,7 @@ import {
   withGuideNote,
   type GuideUpload,
 } from '../shared/guide.ts';
+import { orderedEvents, parseFailureAnalysis } from '../shared/failureAnalysis.ts';
 import { normalizeRunStatus } from '../shared/status.ts';
 import { byStatusThenCreated } from '../shared/runOrder.ts';
 import { buildRunHistory, type RunHistory } from '../shared/history.ts';
@@ -55,7 +56,7 @@ export async function library(): Promise<ProjectWithRuns[]> {
         if (!RUN.test(run)) continue;
         try {
           const file = path.join(root, id, run, 'run.json');
-          const { events, share, ...summary } = JSON.parse(await readFile(file, 'utf8')) as RunRecord;
+          const { events, share, failureAnalysis: _a, ...summary } = JSON.parse(await readFile(file, 'utf8')) as RunRecord;
           const born = await stat(file).catch(() => null); // local mode has no created_at: use the file's creation time
           runs.push({
             ...summary,
@@ -72,7 +73,7 @@ export async function library(): Promise<ProjectWithRuns[]> {
       for (const run of await readdir(path.join(root, '.trash', id)).catch(() => [] as string[])) {
         if (!RUN.test(run)) continue;
         try {
-          const { events: _e, share: _s, ...summary } = JSON.parse(await readFile(path.join(root, '.trash', id, run, 'run.json'), 'utf8')) as RunRecord;
+          const { events: _e, share: _s, failureAnalysis: _a, ...summary } = JSON.parse(await readFile(path.join(root, '.trash', id, run, 'run.json'), 'utf8')) as RunRecord;
           trash.push({ ...summary, deleted: true });
         } catch {}
       }
@@ -274,6 +275,8 @@ export interface ManageRunInput {
   expiresIn?: string;
   index?: number;
   note?: string;
+  /** action=failure-analysis: {cause, evidence, suggestion, agent}; an empty cause removes it. */
+  analysis?: unknown;
 }
 
 export async function manageRunAction(input: ManageRunInput): Promise<{ ok: true; link?: string; expiresAt?: string | null }> {
@@ -383,6 +386,9 @@ export async function manageRunAction(input: ManageRunInput): Promise<{ ok: true
     if (!validGuideNote(index, note)) throw httpError(400, 'Deskripsi langkah tidak valid.');
     const notes = withGuideNote(record.guideNotes, index, note as string);
     if (notes) record.guideNotes = notes; else delete record.guideNotes;
+  } else if (action === 'failure-analysis') {
+    const analysis = parseFailureAnalysis(input.analysis, record);
+    if (analysis) record.failureAnalysis = analysis; else delete record.failureAnalysis;
   } else {
     throw httpError(400, 'Aksi tidak dikenal.');
   }
@@ -459,20 +465,22 @@ interface RawEventLike {
 }
 
 function summarizeRunFailure(projectName: string, record: RunRecord) {
-  const raw = (Array.isArray(record.events) ? record.events : []) as RawEventLike[];
+  const raw = orderedEvents(record.events as RawEventLike[] | undefined); // player order, so `index` = the player's step number
   const annotations = record.annotations || {};
   const steps = raw
-    .filter((e) => typeof e?.langkah === 'string')
-    .map((e, index) => ({
+    .filter(({ item: e }) => typeof e?.langkah === 'string')
+    .map(({ item: e, event }, index) => ({
       index,
+      event,
       langkah: e.langkah!,
       waktu: e.waktu || e.timestamp || e.time || null,
       ...(annotations[index] ? { note: annotations[index] } : {}),
     }));
-  const network = raw.filter((e) => e?.metode && e?.url);
+  const network = raw.filter(({ item: e }) => e?.metode && e?.url);
   const failedRequests = network
-    .filter((e) => (e.status ?? 0) >= 400)
-    .map((e) => ({
+    .filter(({ item: e }) => (e.status ?? 0) >= 400)
+    .map(({ item: e, event }) => ({
+      event,
       metode: e.metode,
       url: e.url,
       status: e.status,
@@ -480,10 +488,11 @@ function summarizeRunFailure(projectName: string, record: RunRecord) {
       payload: e.payload ?? null,
       response: e.response ?? null,
     }));
-  const consoleLogs = raw.filter((e) => e?.type === 'console' || e?.jenis === 'console');
+  const consoleLogs = raw.filter(({ item: e }) => e?.type === 'console' || e?.jenis === 'console');
   const consoleErrors = consoleLogs
-    .filter((e) => e.level === 'error' || e.level === 'warning')
-    .map((e) => ({
+    .filter(({ item: e }) => e.level === 'error' || e.level === 'warning')
+    .map(({ item: e, event }) => ({
+      event,
       level: e.level || 'error',
       message: e.message || e.pesan || '',
       waktu: e.waktu || e.timestamp || e.time || null,
@@ -856,6 +865,7 @@ export async function commitUpload(input: {
     events,
     ...(annotations ? { annotations } : {}),
     ...(guideNotes ? { guideNotes } : {}),
+    // failureAnalysis is not carried over: it describes the previous result.
   };
 
   await writeRun(dir, record);

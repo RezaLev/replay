@@ -1,3 +1,5 @@
+import type { FailureAnalysis } from '../../shared/failureAnalysis.ts';
+
 export type ApiScope = 'read' | 'write' | 'share';
 export type UserRole = 'admin' | 'user';
 export type UserStatus = 'pending' | 'active' | 'blocked';
@@ -42,11 +44,13 @@ export interface RunRecord {
   annotations?: Record<string, string>;
   /** Descriptions for Panduan steps, keyed by guide step index. */
   guideNotes?: Record<string, string>;
+  /** Suspected cause written by an AI agent (MCP save_failure_analysis); never shown on public pages. */
+  failureAnalysis?: FailureAnalysis;
   archivedAt?: string;
   share?: ShareRecord;
 }
 
-export interface RunSummary extends Omit<RunRecord, 'events' | 'share'> {
+export interface RunSummary extends Omit<RunRecord, 'events' | 'share' | 'failureAnalysis'> {
   /** When Replay received the recording (list order: status, then this, newest first). */
   createdAt?: string;
   eventCount?: number;

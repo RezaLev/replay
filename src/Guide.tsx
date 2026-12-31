@@ -106,6 +106,7 @@ const MCP_TOOLS: [string, string, ReactNode][] = [
   ['get_storage_stats', 'read', <>Pemakaian penyimpanan total dan per folder.</>],
   ['get_share_link', 'share', <>Buat/perbarui tautan publik rekaman (<code>1d</code>, <code>7d</code>, <code>30d</code>, <code>never</code>).</>],
   ['add_annotation', 'write', <>Catatan pada langkah; <code>target: "panduan"</code> mengisi deskripsi langkah Panduan bergambar.</>],
+  ['save_failure_analysis', 'write', <>Simpan dugaan penyebab rekaman gagal beserta buktinya (<code>event</code> dari <code>get_failure_summary</code>); <code>cause</code> kosong menghapusnya.</>],
   ['manage_recording', 'write', <>rename, move, archive, unarchive, delete (masuk Tempat sampah), atau <code>revoke-share</code> (butuh <code>share</code>).</>],
   ['manage_folder', 'write', <>create, rename, atau delete folder (opsional pindahkan rekaman dulu).</>],
   ['request_upload', 'write', <>Langkah 1 unggah manual: token + URL PUT video &amp; gambar (berlaku 30 menit).</>],
@@ -403,7 +404,7 @@ export default function Guide({ onNotify }: GuideProps) {
           <li><strong>MCP server</strong> <code>replay</code> di <code>{origin}/mcp</code> dengan header <code>Authorization: Bearer rk_…</code>.</li>
           <li><strong>Skill</strong> <code>skills/replay/</code>: <code>SKILL.md</code>, <code>VERSION</code>, dan folder <code>scripts/</code> (wrapper Playwright dan Appium beserta pembantunya), ditambah skill sesuai pilihan di atas.</li>
           <li><strong>Config Playwright</strong> (Web): video &amp; trace menyala saat <code>REPLAY_RECORD</code> aktif, plus <code>actionTimeout</code> (lihat {to('guide-manual')}).</li>
-          <li><strong>Opsional</strong>: snippet rule untuk <code>AGENTS.md</code>/<code>CLAUDE.md</code> (agent otomatis memakai <code>get_failure_summary</code> saat tes gagal) dan workflow GitHub Actions.</li>
+          <li><strong>Opsional</strong>: snippet rule untuk <code>AGENTS.md</code>/<code>CLAUDE.md</code> (agent otomatis memakai <code>get_failure_summary</code> saat tes gagal dan menyimpan dugaan penyebabnya) dan workflow GitHub Actions.</li>
         </ul>
         <p>Agent lalu memverifikasi koneksi dengan <code>list_projects</code> dan <code>get_storage_stats</code>, dan melaporkan hasilnya tanpa menampilkan API key lengkap. Setelah itu, minta agent menjalankan satu tes. Agent memberi tautan rekamannya, dan folder repo Anda muncul di sidebar.</p>
         <h3>Contoh perintah untuk agent</h3>
@@ -501,6 +502,7 @@ node ${KIT}/scripts/run_playwright_replay.mjs --title "Uji checkout" --project-r
           ['Network', <>Hanya untuk web dan Electron. Request XHR/fetch dengan metode, path, dan status (4xx/5xx ditandai merah). Ikon mata membuka detail <em>Request payload</em> dan <em>Response body</em>.</>],
           ['Console', <>Hanya untuk web dan Electron. Log console browser; angka di tab menjadi merah bila ada error. Tombol <strong>Error</strong> menyaring hanya yang bermasalah, dan kolom cari tersedia di kedua tab.</>],
           ['Panduan', <>Langkah bergambar ala tutorial dengan sorotan elemen yang diklik, dikelompokkan per <code>test.step</code>. Tiap langkah punya <strong>Lihat di video</strong>; pemilik bisa menulis deskripsi. <strong>Ekspor</strong>: unduh sebagai skill <code>SKILL.md</code>, salin HTML/Markdown, atau simpan PDF.</>],
+          ['Dugaan AI', <>Hanya di rekaman gagal: dugaan penyebab dari AI agent Anda, bisa keliru. Klik <strong>Bukti</strong> untuk melompat ke langkah, request, atau log-nya. Belum ada? Pemilik bisa menekan <strong>Salin prompt analisis</strong> dan menempelkannya ke agent yang tersambung ke MCP Replay. Tidak tampil di tautan publik.</>],
           ['Riwayat', <>Tombol di kanan atas: berapa kali skenario ini dites, hasil tiap percobaan, dan kapan.</>],
           ['Daftar putar', <>Rekaman lain dari batch atau Skema yang sama, untuk diputar berurutan.</>],
         ]} />
