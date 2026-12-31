@@ -22,7 +22,7 @@ import UiDialog from './UiDialog.tsx';
 import SharePill from './SharePill.tsx';
 import { PurgeNote } from './Retention.tsx';
 import { TRASH_DAYS } from '../shared/retention.ts';
-import type { LibraryTab, ListKind } from './routes.ts';
+import type { FolderTab, LibraryTab, ListKind } from './routes.ts';
 import type { Project, RunSummary } from './types';
 
 type TrashAllAction = 'restore-all' | 'empty-trash';
@@ -93,6 +93,9 @@ interface LibraryProps {
   onNotify?: (text: string, tone?: 'ok' | 'error') => void;
   tab: LibraryTab;
   folderId: string | null;
+  /** Open tab of the folder page (in the URL, see routes.ts). */
+  folderView: FolderTab;
+  onFolderViewChange: (tab: FolderTab) => void;
   onTabChange: (tab: LibraryTab) => void;
   onFolderChange: (folderId: string | null) => void;
   /** Opens a run by id (from the "Log" / Riwayat pengujian modal). */
@@ -101,11 +104,10 @@ interface LibraryProps {
   onTimebox?: (target: { projectId: string; runId: string; projectName: string }) => void;
 }
 
-export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onGuide, onAddFolder, onShare, onNotify, tab, folderId, onTabChange, onOpenRun, onTimebox }: LibraryProps) {
+export default function Library({ projects, loading, error, onRefresh, onOpen, onDemo, onGuide, onAddFolder, onShare, onNotify, tab, folderId, folderView, onFolderViewChange, onTabChange, onOpenRun, onTimebox }: LibraryProps) {
   const [target, setTarget] = useState<ManageTarget | null>(null);
   const [trashAll, setTrashAll] = useState<TrashAllAction | null>(null);
   const [actionError, setActionError] = useState('');
-  const [folderView, setFolderView] = useState<'skema' | 'rekaman' | 'batch' | 'tren'>('skema');
   const [logTarget, setLogTarget] = useState<{ projectId: string; runId: string } | null>(null);
   const selected = useMemo(() => (folderId ? projects.find(p => p.id === folderId) || null : null), [folderId, projects]);
 
@@ -125,7 +127,6 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
   const toggleView = (value: 'archive' | 'trash') => onTabChange(tab === value && !selected ? 'recordings' : value);
 
   useEffect(() => { setActionError(''); }, [tab, folderId]);
-  useEffect(() => { setFolderView('skema'); }, [folderId]);
   const skemaView = Boolean(selected) && tab === 'recordings' && folderView === 'skema';
   const batchView = Boolean(selected) && tab === 'recordings' && folderView === 'batch';
   const trendView = Boolean(selected) && tab === 'recordings' && folderView === 'tren';
@@ -174,10 +175,10 @@ export default function Library({ projects, loading, error, onRefresh, onOpen, o
         <PageTitle title={pageTitle} subtitle={pageSub} actions={actions} badge={readOnlyFolder ? <span className="ui-badge ui-badge-muted ui-badge-nodot">Baca-saja</span> : selected ? <SharePill project={selected} /> : undefined} />
         {selected && tab === 'recordings' && (
           <div className="ui-tabs lib-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={folderView === 'rekaman'} onClick={() => setFolderView('rekaman')}>Rekaman <span className="ui-count" aria-hidden="true">{selected.runs.filter(r => !r.archivedAt).length}</span></button>
-            <button type="button" role="tab" aria-selected={folderView === 'skema'} onClick={() => setFolderView('skema')}>Skema</button>
-            <button type="button" role="tab" aria-selected={folderView === 'batch'} onClick={() => setFolderView('batch')}>Batch <span className="ui-count" aria-hidden="true">{batches.filter(b => b.batchId).length}</span></button>
-            <button type="button" role="tab" aria-selected={folderView === 'tren'} onClick={() => setFolderView('tren')}>Tren</button>
+            <button type="button" role="tab" aria-selected={folderView === 'skema'} onClick={() => onFolderViewChange('skema')}>Skema</button>
+            <button type="button" role="tab" aria-selected={folderView === 'rekaman'} onClick={() => onFolderViewChange('rekaman')}>Rekaman <span className="ui-count" aria-hidden="true">{selected.runs.filter(r => !r.archivedAt).length}</span></button>
+            <button type="button" role="tab" aria-selected={folderView === 'batch'} onClick={() => onFolderViewChange('batch')}>Batch <span className="ui-count" aria-hidden="true">{batches.filter(b => b.batchId).length}</span></button>
+            <button type="button" role="tab" aria-selected={folderView === 'tren'} onClick={() => onFolderViewChange('tren')}>Tren</button>
           </div>
         )}
         {skemaView && selected ? <Report project={selected} canImport={!readOnlyFolder} onNotify={onNotify} onOpen={(p, r) => onOpen(p, r, 'skema')} onLog={run => setLogTarget({ projectId: selected.id, runId: run.id })} /> : batchView && selected ? <Batches project={selected} batches={batches} onNotify={onNotify} onOpen={(p, r) => onOpen(p, r, 'batch')} /> : trendView && selected ? <Trends project={selected} onOpen={(p, r) => onOpen(p, r)} /> : (

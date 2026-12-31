@@ -7,6 +7,7 @@ import { useDebounced } from './useDebounced.ts';
 import { formatDateTimeWib, formatRelDayTimeWib, formatTime, markTall, playerHeading, splitTitle, StatusBadge } from './utils.tsx';
 import type { Project, RunSummary } from './types';
 import { byStatusThenCreated } from '../shared/runOrder.ts';
+import { percentText } from '../shared/percent.ts';
 
 // Shared recordings view (summary strip, status filter, search, sort, cards/list). Used by the signed-in Library and by the
 // read-only public folder viewer. It has no management code: the per-row menu is injected through `renderMenu`.
@@ -272,7 +273,7 @@ export default function RecordingsPanel({ entries, loading, error, onRefresh, on
             <span className="lib-strip-text">
               <span>Tingkat keberhasilan</span>
               <span className="lib-strip-value">
-                <strong>{stats.rate === null ? '—' : `${stats.rate.toFixed(1).replace('.', ',')}%`}</strong>
+                <strong>{stats.rate === null ? '—' : percentText(stats.rate)}</strong>
                 <span className="lib-spark" aria-hidden="true">{stats.last10.map((st, i) => <i key={i} className={st === 'passed' ? 'ok' : st === 'failed' ? 'bad' : ''} />)}</span>
               </span>
             </span>

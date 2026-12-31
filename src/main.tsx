@@ -553,6 +553,9 @@ function App() {
             onNotify={showToast}
             tab={route.tab}
             folderId={route.folderId}
+            folderView={route.folderTab || 'skema'}
+            // replace: switching tabs is not a page to go Back through, but Back from a recording returns to the open tab
+            onFolderViewChange={(folderTab) => navigate({ view: 'library', tab: 'recordings', folderId: route.folderId, folderTab }, { replace: true })}
             onTabChange={(tab) => navigate({ view: 'library', tab, folderId: null })}
             onFolderChange={(folderId) => navigate({ view: 'library', tab: 'recordings', folderId })}
             onOpenRun={(projectId, runId) => navigate({ view: 'player', projectId, runId })}

@@ -6,6 +6,7 @@ import { useDebounced } from './useDebounced.ts';
 import { markTall } from './utils.tsx';
 import RerunButton from './RerunButton.tsx';
 import { isAppium } from '../shared/recordingKind.ts';
+import { percentText } from '../shared/percent.ts';
 import { markStep } from './GettingStarted.tsx';
 
 // Loaded on demand: it carries a TypeScript parser that only importing needs.
@@ -95,7 +96,7 @@ export default function Report({ project, onOpen, onLog, reportUrl, canImport = 
   return (
     <section className="report" aria-label="Skema pengujian">
       <div className="lib-stats report-summary">
-        <button type="button" onClick={() => setFilter(null)}><span>Tingkat keberhasilan</span><strong>{(m.judged ?? m.passed + m.failed + m.flaky) ? `${m.rate.toFixed(1)}%` : '—'}</strong></button>
+        <button type="button" onClick={() => setFilter(null)}><span>Tingkat keberhasilan</span><strong>{(m.judged ?? m.passed + m.failed + m.flaky) ? percentText(m.rate) : '—'}</strong></button>
         <button type="button" onClick={() => setFilter(null)}><span>Total pengecekan</span><strong>{m.total}</strong></button>
         <button type="button" aria-pressed={filter === 'passed'} onClick={() => pick('passed')}><span>Berhasil</span><strong className="ok">{m.passed}</strong></button>
         <button type="button" aria-pressed={filter === 'failed'} onClick={() => pick('failed')}><span>Gagal</span><strong className={failed ? 'bad' : ''}>{failed}</strong></button>

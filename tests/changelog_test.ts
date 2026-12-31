@@ -34,6 +34,18 @@ test('parses lists, paragraphs, bold and code', () => {
   assert.deepEqual(inlineParts('**A `b`:** pakai `x*y`').map((p) => [p.kind, p.text]), [['bold', 'A `b`:'], ['text', ' pakai '], ['code', 'x*y']]);
 });
 
+test('the open tab of a folder is in the URL; Skema is the default and has no parameter', () => {
+  const folder = { view: 'library', tab: 'recordings', folderId: 'a'.repeat(16) } as const;
+  const path = `/folders/${folder.folderId}`;
+  assert.deepEqual(parseRoute(path), folder);
+  assert.equal(routePath({ ...folder, folderTab: 'skema' }), path);
+  for (const folderTab of ['rekaman', 'batch', 'tren'] as const) {
+    assert.equal(routePath({ ...folder, folderTab }), `${path}?tab=${folderTab}`);
+    assert.deepEqual(parseRoute(path, `?tab=${folderTab}`), { ...folder, folderTab });
+  }
+  assert.deepEqual(parseRoute(path, '?tab=lain'), folder);
+});
+
 test('/changelog is a route', () => {
   assert.deepEqual(parseRoute('/changelog/'), { view: 'changelog' });
   assert.equal(routePath({ view: 'changelog' }), '/changelog');

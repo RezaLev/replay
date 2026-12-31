@@ -6,10 +6,18 @@ export const parseListKind = (search: string): ListKind | undefined => {
   return v === 'batch' || v === 'skema' ? v : undefined;
 };
 
+/** Tab of a folder page, in the URL as ?tab=… so a reload keeps it and a link opens it. Skema is the default: no parameter. */
+export type FolderTab = 'skema' | 'rekaman' | 'batch' | 'tren';
+const FOLDER_TAB_PARAM = 'tab';
+const parseFolderTab = (search: string): Exclude<FolderTab, 'skema'> | undefined => {
+  const v = new URLSearchParams(search).get(FOLDER_TAB_PARAM);
+  return v === 'rekaman' || v === 'batch' || v === 'tren' ? v : undefined;
+};
+
 export type LibraryTab = 'recordings' | 'archive' | 'trash';
 
 export type AppRoute =
-  | { view: 'library'; tab: LibraryTab; folderId: string | null }
+  | { view: 'library'; tab: LibraryTab; folderId: string | null; /** Folder pages only; none = Skema. */ folderTab?: FolderTab }
   | { view: 'settings' }
   | { view: 'admin' }
   | { view: 'guide' }
@@ -30,7 +38,10 @@ export function parseRoute(pathname: string, search = ''): AppRoute {
   if (path === '/trash') return { view: 'library', tab: 'trash', folderId: null };
   if (path === '/demo') return { view: 'demo' };
   const folder = path.match(/^\/folders\/([a-f0-9]{16})$/);
-  if (folder) return { view: 'library', tab: 'recordings', folderId: folder[1] };
+  if (folder) {
+    const folderTab = parseFolderTab(search);
+    return folderTab ? { view: 'library', tab: 'recordings', folderId: folder[1], folderTab } : { view: 'library', tab: 'recordings', folderId: folder[1] };
+  }
   const rec = path.match(/^\/recordings\/([a-f0-9]{16})\/([a-f0-9]{20})$/);
   if (rec) {
     const list = parseListKind(search);
@@ -48,7 +59,7 @@ export function routePath(route: AppRoute): string {
   if (route.view === 'demo') return '/demo';
   if (route.view === 'notfound') return location.pathname;
   if (route.view === 'player') return `/recordings/${route.projectId}/${route.runId}${route.list ? `?${LIST_PARAM}=${route.list}` : ''}`;
-  if (route.folderId) return `/folders/${route.folderId}`;
+  if (route.folderId) return `/folders/${route.folderId}${route.folderTab && route.folderTab !== 'skema' ? `?${FOLDER_TAB_PARAM}=${route.folderTab}` : ''}`;
   if (route.tab === 'archive') return '/archive';
   if (route.tab === 'trash') return '/trash';
   return '/';

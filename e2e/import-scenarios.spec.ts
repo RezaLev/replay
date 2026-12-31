@@ -59,12 +59,12 @@ test('import skenario: skenario yang belum dijalankan tampil di Skema untuk pemi
     await openSkema();
   });
 
-  await test.step('Kartu: Berhasil 1, Gagal 1, Belum dijalankan 2, tingkat keberhasilan 50.0%', async () => {
+  await test.step('Kartu: Berhasil 1, Gagal 1, Belum dijalankan 2, tingkat keberhasilan 50,0%', async () => {
     await expect(card('Total pengecekan')).toContainText('4');
     await expect(card('Berhasil')).toContainText('1');
     await expect(card('Gagal')).toContainText('1');
     await expect(card('Belum dijalankan')).toContainText('2');
-    await expect(card('Tingkat keberhasilan')).toContainText('50.0%');
+    await expect(card('Tingkat keberhasilan')).toContainText('50,0%');
     await expect(rows).toHaveCount(4);
     await expect(row('Hapus barang')).toContainText('Belum dijalankan');
     await expect(row('Ubah foto profil')).toContainText('Belum dijalankan');

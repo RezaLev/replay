@@ -30,7 +30,7 @@ test('skema: 3 status, kartu status memfilter tabel, dan pencarian skenario', as
     await expect(card('Berhasil')).toContainText('1');
     await expect(card('Gagal')).toContainText('1');
     await expect(card('Belum dijalankan')).toContainText('1');
-    await expect(card('Tingkat keberhasilan')).toContainText('50.0%');
+    await expect(card('Tingkat keberhasilan')).toContainText('50,0%');
     await expect(rows).toHaveCount(3);
     await expect(report.getByText('Belum dijalankan', { exact: true }).last()).toBeVisible();
   });

@@ -2,6 +2,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { PDFDocument, StandardFonts, rgb, type PDFFont } from 'pdf-lib';
 import type { Hasil, ReportData, ReportFormat } from './types.ts';
 import { LOGO_PNG } from './logo.ts';
+import { percentText } from '../percent.ts';
 
 export const LABEL: Record<Hasil, string> = { passed: 'Berhasil', failed: 'Gagal', flaky: 'Tidak stabil', skipped: 'Belum dijalankan' };
 const HEAD = ['ID', 'Skenario', 'Langkah', 'Ekspektasi', 'Hasil'];
@@ -21,8 +22,8 @@ const verdict = (d: ReportData) =>
     : judged(d) ? 'Semua pengecekan berjalan lancar.' : 'Belum ada pengecekan yang dijalankan.';
 /** Rows counted in the success rate (older ReportData without `judged`: derive it). */
 const judged = (d: ReportData) => d.summary.judged ?? d.summary.passed + d.summary.failed + d.summary.flaky;
-/** "50.0%", or "—" when nothing was judged (e.g. a folder with only not-run catalog scenarios). */
-export const rateText = (d: ReportData) => (judged(d) ? `${d.summary.rate.toFixed(1)}%` : '—');
+/** "50,0%", or "—" when nothing was judged (e.g. a folder with only not-run catalog scenarios). */
+export const rateText = (d: ReportData) => (judged(d) ? percentText(d.summary.rate) : '—');
 
 export function toCsv(d: ReportData): Uint8Array {
   const q = (v: string) => {

@@ -54,7 +54,7 @@ test('buildReport: a run missing from the catalog still shows; no catalog = old 
   const only = buildReport('p', 'P', [], [{ title: 'a.spec.ts › A', langkah: [] }]);
   assert.deepEqual(only.summary, { total: 1, passed: 0, failed: 0, flaky: 0, skipped: 1, judged: 0, rate: 0 });
   assert.equal(rateText(only), '—');
-  assert.equal(rateText(withCatalog), '100.0%');
+  assert.equal(rateText(withCatalog), '100,0%');
   const md = new TextDecoder().decode(toMd(only));
   assert.match(md, /Tingkat keberhasilan: \*\*—\*\*/);
   assert.match(md, /Belum ada pengecekan yang dijalankan\./);

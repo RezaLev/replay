@@ -36,4 +36,31 @@ test('smoke: login admin, library, unggah rekaman, tampilan folder', async ({ pa
     await expect(rekaman).toHaveAttribute('aria-selected', 'true');
     await expect(page.getByText(title).first()).toBeVisible();
   });
+
+  await test.step('Tab ada di alamat halaman: tetap setelah muat ulang dan setelah kembali dari rekaman', async () => {
+    const tab = (name: string) => page.getByRole('tab', { name, exact: true });
+    const folder = `/folders/${rec.projectId}`;
+    await expect(page.getByRole('tab')).toHaveText([/^Skema/, /^Rekaman/, /^Batch/, /^Tren/]);
+    await expect(page).toHaveURL(new RegExp(`${folder}\\?tab=rekaman$`));
+    await page.reload();
+    await expect(tab('Rekaman')).toHaveAttribute('aria-selected', 'true');
+
+    await page.goto(rec.url);
+    await page.goBack();
+    await expect(tab('Rekaman')).toHaveAttribute('aria-selected', 'true');
+
+    await page.goto(`${folder}?tab=tren`);
+    await expect(tab('Tren')).toHaveAttribute('aria-selected', 'true');
+    await expect(page.getByRole('heading', { name: 'Tingkat keberhasilan per minggu' })).toBeVisible();
+    await tab('Skema').click();
+    await expect(page).toHaveURL(new RegExp(`${folder}$`));
+
+    // Pindah tab tidak menambah riwayat: Kembali langsung ke halaman sebelum folder dibuka.
+    await page.goto('/');
+    await page.getByRole('button', { name: projectName, exact: true }).click();
+    await tab('Batch').click();
+    await tab('Tren').click();
+    await page.goBack();
+    await expect(page).toHaveURL(/\/$/);
+  });
 });
