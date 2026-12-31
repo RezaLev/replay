@@ -2,6 +2,10 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.21.0 (2026-12-31): Peringatan akses untuk penerima tugas Timebox
+
+- **Dialog Buat tugas Timebox memberi tahu kalau orang yang Anda pilih belum bisa membuka rekamannya.** Pemilik folder bisa langsung membagikannya dari sana: **Bagikan folder** atau **Rekaman ini saja**. Orang yang belum punya akun Replay dikirimi undangan registrasi.
+
 ## 1.20.3 (2026-12-31): Header pengaman di Cloudflare
 
 - **Server Replay di Cloudflare kini mengirim header pengaman di semua halaman**, sama seperti server Node: hanya skrip dan file dari Replay sendiri yang dimuat, dan halamannya tidak bisa ditampilkan di dalam situs lain.
