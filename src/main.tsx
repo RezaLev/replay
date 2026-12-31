@@ -21,7 +21,8 @@ import Admin from './Admin.tsx';
 import FolderDialog from './FolderDialog.tsx';
 import RetentionDialog from './Retention.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
-import TimeboxTaskDialog, { takeTimeboxResult, type TimeboxTarget } from './TimeboxTask.tsx';
+import TimeboxFolderDialog from './TimeboxFolder.tsx';
+import TimeboxTaskDialog, { takeTimeboxResult, TIMEBOX_EVENT, timeboxStatus, type TimeboxTarget } from './TimeboxTask.tsx';
 import { copyRunCommand } from './RerunButton.tsx';
 import { isAppium } from '../shared/recordingKind.ts';
 import { analysisPrompt, cleanFailureAnalysis } from '../shared/failureAnalysis.ts';
@@ -76,6 +77,8 @@ function App() {
   const [playerMenuOpen, setPlayerMenuOpen] = useState(false);
   const [playerManage, setPlayerManage] = useState<ManageTarget | null>(null);
   const [historyTarget, setHistoryTarget] = useState<{ projectId: string; runId: string } | null>(null);
+  const [timeboxConnected, setTimeboxConnected] = useState(false);
+  const [timeboxFolder, setTimeboxFolder] = useState<Project | null>(null);
   const [timeboxTarget, setTimeboxTarget] = useState<TimeboxTarget | null>(null);
   const [toast, setToast] = useState<ToastMessage | null>(null);
   const toastTimer = useRef<number | null>(null);
@@ -264,6 +267,15 @@ function App() {
       }),
     };
   }, [route, listProject, skema, currentRunId]);
+
+  // The folder menu offers "Proyek Timebox" only while Timebox is connected.
+  useEffect(() => {
+    if (!authUser) return setTimeboxConnected(false);
+    const follow = (e: Event) => setTimeboxConnected(Boolean((e as CustomEvent).detail));
+    window.addEventListener(TIMEBOX_EVENT, follow);
+    void timeboxStatus();
+    return () => window.removeEventListener(TIMEBOX_EVENT, follow);
+  }, [authUser?.id]);
 
   // Back from Timebox's consent screen: say how it went, and continue the task that was being made.
   useEffect(() => {
@@ -479,6 +491,7 @@ function App() {
     onAddFolder: () => setFolderModal({ action: 'create' }),
     onFolderAction: (action: 'rename' | 'delete' | 'share' | 'notify', project: Project) => setFolderModal({ action, project }),
     onRetention: setRetentionFolder,
+    onTimeboxProject: timeboxConnected ? setTimeboxFolder : undefined,
     gettingStarted: libraryReady && gs.mode !== 'closed'
       ? { count: gs.count, total: gs.total, open: gs.mode === 'open', onToggle: () => gs.setMode(gs.mode === 'open' ? 'min' : 'open') }
       : null,
@@ -626,6 +639,7 @@ function App() {
         onOpenRun={(projectId, runId) => navigate({ view: 'player', projectId, runId })}
       />
     )}
+    {timeboxFolder && <TimeboxFolderDialog key={timeboxFolder.id} project={timeboxFolder} onClose={() => setTimeboxFolder(null)} onNotify={showToast} />}
     {timeboxTarget && <TimeboxTaskDialog key={timeboxTarget.runId} target={timeboxTarget} onClose={() => setTimeboxTarget(null)} onNotify={showToast} />}
     <Toast toast={toast} />
   </>;

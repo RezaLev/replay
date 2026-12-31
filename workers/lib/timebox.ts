@@ -3,7 +3,7 @@ import { buildTaskDraft, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX } from '../../shar
 import { redactText } from '../../shared/redactText.ts';
 import { getCookie, originOk, rateLimited, requireAuth, SESSION_COOKIE } from './auth.ts';
 import { brandFromEnv } from './mailer.ts';
-import { readRun, type AccessActor } from './storage.ts';
+import { assertProjectWriteAccess, readRun, type AccessActor } from './storage.ts';
 import { CALL_TIMEOUT_MS, callTool, MAX_RESPONSE_BYTES, readCapped, refuse, rejected, TimeboxError, uncertain, unreachable, USER_AGENT, type ToolResult } from './timeboxMcp.ts';
 import { base64UrlEncode, errStatus, httpError, jsonResponse, randomToken, readBodyText, sha256Hex, type PublicUser } from './types.ts';
 
@@ -28,6 +28,8 @@ const RETURN_RE = /^(?:\/settings|\/recordings\/[a-f0-9]{16}\/[a-f0-9]{20})$/;
 const API_KEY_RE = /^tbx_[A-Za-z0-9]{1,20}_[A-Za-z0-9_-]{8,200}$/;
 /** client_id of a connection made with an API key: access_token is the key, and there is nothing to refresh or revoke. */
 const VIA_KEY = 'api-key';
+/** A Timebox project id, or empty for none. */
+const PROJECT_ID_RE = /^[A-Za-z0-9_-]{0,100}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 type TimeboxEnv = Pick<WorkerEnv, 'DB' | 'SHARE_PUBLIC_URL' | 'TIMEBOX_TOKEN_KEY' | 'TIMEBOX_BASE_URL' | 'APP_NAME' | 'APP_ORG'>;
@@ -589,10 +591,37 @@ async function createTask(cfg: Config, env: WorkerEnv, user: PublicUser, body: R
   if (!title || title.length > TASK_TITLE_MAX) throw httpError(400, `Judul wajib diisi dan maksimal ${TASK_TITLE_MAX} karakter.`);
   if (description.length > TASK_DESCRIPTION_MAX) throw httpError(400, `Deskripsi maksimal ${TASK_DESCRIPTION_MAX} karakter.`);
   const project = body.timeboxProjectId ?? '';
-  if (typeof project !== 'string' || !/^[A-Za-z0-9_-]{0,100}$/.test(project)) throw httpError(400, 'Proyek Timebox tidak valid.');
+  if (typeof project !== 'string' || !PROJECT_ID_RE.test(project)) throw httpError(400, 'Proyek Timebox tidak valid.');
   const task = { content: title, ...(description ? { description } : {}), ...(project ? { project_id: project } : {}) };
   const result = await callAsUser(cfg, user.id, { tool: 'add_tasks', args: { tasks: [task] }, writes: true, rest: (key) => callRest(cfg, key, '/app/v1/tasks', task) });
   return { ok: true, ...parseCreatedTask(result, cfg.base) };
+}
+
+// ---- Default project of a folder ----
+
+/** For its owner (folder menu) and for whoever makes a task from one of its recordings. */
+async function folderDefault(env: WorkerEnv, url: URL, user: PublicUser): Promise<string | null> {
+  const projectId = url.searchParams.get('projectId');
+  if (!projectId) return null;
+  const runId = url.searchParams.get('runId');
+  if (runId) await failedRun(env, projectId, runId, user);
+  else await assertProjectWriteAccess(env.DB, projectId, actorOf(user));
+  const row = await env.DB.prepare('SELECT timebox_project_id FROM folder_timebox WHERE project_id = ?').bind(projectId).first<{ timebox_project_id: string }>();
+  return row?.timebox_project_id ?? null;
+}
+
+/** Owner only. An empty id removes the default. */
+async function setFolderDefault(env: WorkerEnv, user: PublicUser, body: Record<string, unknown>): Promise<void> {
+  const projectId = String(body.projectId || '');
+  await assertProjectWriteAccess(env.DB, projectId, actorOf(user));
+  const target = body.timeboxProjectId;
+  if (typeof target !== 'string' || !PROJECT_ID_RE.test(target)) throw httpError(400, 'Proyek Timebox tidak valid.');
+  await (target
+    ? env.DB
+        .prepare('INSERT INTO folder_timebox (project_id, timebox_project_id, updated_at) VALUES (?, ?, ?) ON CONFLICT (project_id) DO UPDATE SET timebox_project_id = excluded.timebox_project_id, updated_at = excluded.updated_at')
+        .bind(projectId, target, new Date().toISOString())
+    : env.DB.prepare('DELETE FROM folder_timebox WHERE project_id = ?').bind(projectId)
+  ).run();
 }
 
 /** Timebox sends the browser back here. Always answers with a redirect into the app: ?timebox=<result>. */
@@ -637,7 +666,7 @@ async function handleCallback(request: Request, url: URL, env: WorkerEnv): Promi
   }
 }
 
-const LIMITS: Record<string, number> = { status: 60, draft: 60, projects: 30, connect: 10, key: 10, disconnect: 10, tasks: 20 };
+const LIMITS: Record<string, number> = { status: 60, draft: 60, projects: 30, connect: 10, key: 10, disconnect: 10, 'folder-project': 30, tasks: 20 };
 
 /** null = not a Timebox route. Signed-in session only: an API key never reaches a user's Timebox account. */
 export async function handleTimeboxRoutes(request: Request, url: URL, env: WorkerEnv): Promise<Response | null> {
@@ -687,7 +716,14 @@ export async function handleTimeboxRoutes(request: Request, url: URL, env: Worke
       return reply({ ok: true });
     }
     if (action === 'disconnect') return reply({ ok: true, revoked: await removeConnection(cfg, user.id) });
-    if (action === 'projects') return reply({ projects: parseProjects((await callAsUser(cfg, user.id, { tool: 'get_overview', args: {}, rest: (key) => readOverview(cfg, key) })).data) });
+    if (action === 'folder-project') {
+      await setFolderDefault(env, user, body);
+      return reply({ ok: true });
+    }
+    if (action === 'projects') {
+      const folderProject = await folderDefault(env, url, user);
+      return reply({ folderProject, projects: parseProjects((await callAsUser(cfg, user.id, { tool: 'get_overview', args: {}, rest: (key) => readOverview(cfg, key) })).data) });
+    }
     return reply(await createTask(cfg, env, user, body));
   } catch (e) {
     if (e instanceof TimeboxError) return reply({ error: e.message, code: e.code }, e.status);

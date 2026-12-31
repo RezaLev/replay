@@ -258,6 +258,13 @@ CREATE TABLE IF NOT EXISTS timebox_connections (
   created_at TEXT NOT NULL
 );
 
+-- Folder menu → Proyek Timebox (workers/lib/timebox.ts): the project a new task of this folder starts with. No row = none.
+CREATE TABLE IF NOT EXISTS folder_timebox (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  timebox_project_id TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
 -- "Notifikasi email": one email per finished test batch with failures (workers/lib/notify.ts).
 -- Per folder setting; enabled_since: only batches with recordings received after it are ever mailed.
 CREATE TABLE IF NOT EXISTS folder_notify (

@@ -7,7 +7,7 @@ import { buildTaskDraft, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX, taskClipboardText
 
 type Notify = (text: string, tone?: 'ok' | 'error') => void;
 export interface TimeboxStatus { enabled: boolean; connected: boolean; since: string | null; viaKey?: boolean }
-interface TimeboxProject { id: string; name: string; team: string | null; inbox: boolean }
+export interface TimeboxProject { id: string; name: string; team: string | null; inbox: boolean }
 
 const API = '/api/replay/timebox/';
 const PROJECT_KEY = 'replay.timeboxProject';
@@ -25,8 +25,19 @@ async function api<T>(action: string, body?: unknown): Promise<T> {
   return data;
 }
 
+/** Fired with every known state of the connection (detail: connected), so the folder menu follows it. */
+export const TIMEBOX_EVENT = 'replay:timebox';
 /** Local dev mode has no such endpoint: same as "off". */
-export const timeboxStatus = () => api<TimeboxStatus>('status').catch((): TimeboxStatus => ({ enabled: false, connected: false, since: null }));
+export async function timeboxStatus(): Promise<TimeboxStatus> {
+  const status = await api<TimeboxStatus>('status').catch((): TimeboxStatus => ({ enabled: false, connected: false, since: null }));
+  window.dispatchEvent(new CustomEvent(TIMEBOX_EVENT, { detail: status.enabled && status.connected }));
+  return status;
+}
+/** The user's Timebox projects and the default of a folder; with runId for anyone who can open that recording. */
+export const timeboxProjects = (projectId: string, runId?: string) =>
+  api<{ projects: TimeboxProject[]; folderProject: string | null }>(`projects?projectId=${projectId}${runId ? `&runId=${runId}` : ''}`);
+export const saveFolderProject = (projectId: string, timeboxProjectId: string) => api<{ ok: true }>('folder-project', { projectId, timeboxProjectId });
+export const projectLabel = (p: TimeboxProject) => (p.team ? `${p.team} · ${p.name}` : p.name);
 export const timeboxDisconnect = () => api<{ revoked: boolean }>('disconnect', {});
 /** Leaves the page for Timebox's consent screen; the server sends the browser back to `returnTo`. */
 export async function timeboxConnect(returnTo: string): Promise<void> {
@@ -115,6 +126,7 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [projects, setProjects] = useState<TimeboxProject[] | null>(null);
   const [project, setProject] = useState('');
+  const [folderProject, setFolderProject] = useState<string | null>(null);
   const [pending, setPending] = useState<'' | 'create' | 'connect'>('');
   const [keyForm, setKeyForm] = useState(false);
   const [error, setError] = useState(notice);
@@ -127,7 +139,7 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
   const fail = (e: unknown) => {
     setError(e instanceof Error ? e.message : 'Permintaan gagal. Coba lagi.');
     const code = e instanceof ApiError ? e.code : '';
-    if (code === 'reconnect' || code === 'not_connected') setStatus(s => s && { ...s, connected: false });
+    if (code === 'reconnect' || code === 'not_connected') void timeboxStatus().then(setStatus);
     if (code === 'off') setStatus(s => s && { ...s, enabled: false });
   };
 
@@ -143,11 +155,12 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
   useEffect(() => {
     if (!connected) return;
     let live = true;
-    api<{ projects: TimeboxProject[] }>('projects').then(d => {
+    timeboxProjects(projectId, runId).then(d => {
       if (!live) return;
       const last = pref.get(PROJECT_KEY);
       setProjects(d.projects);
-      setProject((d.projects.find(p => p.id === last) || d.projects.find(p => p.inbox))?.id || '');
+      setFolderProject(d.folderProject);
+      setProject((d.projects.find(p => p.id === d.folderProject) || d.projects.find(p => p.id === last) || d.projects.find(p => p.inbox))?.id || '');
     }, e => { if (live) { setProjects([]); fail(e); } });
     return () => { live = false; };
   }, [connected]);
@@ -208,7 +221,7 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
           ) : loading ? (
             <div className="tb-state" role="status"><span className="spinner" /> Menyiapkan tugas…</div>
           ) : keyForm ? (
-            <TimeboxKeyForm onCancel={() => setKeyForm(false)} onDone={() => { setKeyForm(false); setError(''); setProjects(null); setStatus({ ...status, connected: true, viaKey: true }); }} />
+            <TimeboxKeyForm onCancel={() => setKeyForm(false)} onDone={() => { setKeyForm(false); setError(''); setProjects(null); void timeboxStatus().then(setStatus); }} />
           ) : <>
             {!status.enabled && <p className="ui-dialog-text">Salin teks ini, lalu tempel sebagai tugas baru di Timebox.</p>}
             {draft && <>
@@ -224,9 +237,12 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
                 <select className="ui-input" value={project} disabled={!projects} onChange={e => setProject(e.target.value)}>
                   {!projects ? <option value="">Memuat proyek…</option> : <>
                     {!projects.some(p => p.inbox) && <option value="">Inbox</option>}
-                    {projects.map(p => <option key={p.id} value={p.id}>{p.team ? `${p.team} · ${p.name}` : p.name}</option>)}
+                    {projects.map(p => <option key={p.id} value={p.id}>{projectLabel(p)}</option>)}
                   </>}
                 </select>
+                {folderProject && projects && (project === folderProject
+                  ? <small>Proyek default folder ini.</small>
+                  : !projects.some(p => p.id === folderProject) && <small>Proyek default folder ini tidak ada di akun Timebox Anda, jadi pilih sendiri.</small>)}
               </label>
             )}
             {status.enabled && !status.connected && (

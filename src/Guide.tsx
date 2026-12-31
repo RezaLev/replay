@@ -538,6 +538,7 @@ node ${KIT}/scripts/run_playwright_replay.mjs --title "Uji checkout" --project-r
         <Callout tone="primary" icon="lightbulb">Perintah itu menjalankan Playwright biasa, jadi hasilnya <strong>tidak direkam</strong>. Agar terekam, pindahkan semua teks setelah <code>npx playwright test</code> ke belakang <code>--</code> pada perintah wrapper di {to('guide-manual')}, atau minta agent menjalankannya lewat Replay.</Callout>
         <h3>Buat tugas di Timebox</h3>
         <p>Pada rekaman yang gagal, klik <strong>Buat tugas Timebox</strong>. Judul, langkah, error, dan tautan rekaman sudah terisi dan bisa diubah. Hubungkan akun Timebox Anda sekali saja, dari dialog itu atau dari Pengaturan. Bisa lewat halaman izin Timebox, atau dengan <strong>Pakai API key</strong> yang Anda buat di Timebox (Settings → API keys, akses create dan read). Tanpa menghubungkan akun, pakai <strong>Salin untuk Timebox</strong> lalu tempel sendiri.</p>
+        <p>Setelah Timebox terhubung, menu ⋯ di folder Anda punya <strong>Proyek Timebox</strong>: proyek yang langsung terpilih untuk tiap tugas dari folder itu, juga bagi orang yang Anda beri akses.</p>
         <h3>Mengelola rekaman</h3>
         <p>Pemilik folder mengelola rekaman lewat menu ⋯:</p>
         <ul className="doc-list">

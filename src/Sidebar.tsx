@@ -19,6 +19,8 @@ interface SidebarProps {
   onFolderAction?: (action: 'rename' | 'delete' | 'share' | 'notify', project: Project) => void;
   /** Opens Hapus otomatis for an own folder. */
   onRetention?: (project: Project) => void;
+  /** Opens Proyek Timebox for an own folder. Only given while Timebox is connected. */
+  onTimeboxProject?: (project: Project) => void;
   homeActive?: boolean;
   settingsActive?: boolean;
   adminActive?: boolean;
@@ -58,7 +60,7 @@ function LogoutDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm
   </UiDialog>;
 }
 
-export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onChangelog, onLogout, onAddFolder, onFolderAction, onRetention, homeActive, settingsActive = false, adminActive = false, guideActive = false, changelogActive = false, gettingStarted, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
+export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onChangelog, onLogout, onAddFolder, onFolderAction, onRetention, onTimeboxProject, homeActive, settingsActive = false, adminActive = false, guideActive = false, changelogActive = false, gettingStarted, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
   const appName = useBrandName();
   const [menu, setMenu] = useState<FolderMenuState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -138,7 +140,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
     e.stopPropagation();
     if (menu?.project.id === project.id) return setMenu(null);
     const rect = e.currentTarget.getBoundingClientRect();
-    const openUp = rect.bottom + 170 > window.innerHeight;
+    const openUp = rect.bottom + 260 > window.innerHeight;
     setMenu({
       project,
       left: Math.min(rect.left, window.innerWidth - 190),
@@ -223,6 +225,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
         {menu.project.access === 'owner' && <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('notify', p); }}><Icon name="mail" size={15} /><span>Notifikasi email</span></button>}
         <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('rename', p); }}><Icon name="edit" size={15} /><span>Ubah nama</span></button>
         {onRetention && menu.project.retentionDays !== undefined && <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onRetention(p); }}><Icon name="timer" size={15} /><span>Hapus otomatis</span></button>}
+        {onTimeboxProject && menu.project.access === 'owner' && <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onTimeboxProject(p); }}><Icon name="circle-check" size={15} /><span>Proyek Timebox</span></button>}
         <div className="record-menu-sep" role="separator" />
         <button type="button" role="menuitem" className="danger" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('delete', p); }}><Icon name="trash" size={15} /><span>Hapus folder</span></button>
       </div>}

@@ -6,11 +6,12 @@ import { startTimeboxMock, type TimeboxMock } from './timebox-mock.ts';
 const SHOTS = process.env.TIMEBOX_SHOTS_DIR;
 let mock: TimeboxMock;
 let run: UploadedRecording;
+const folderName = `Timebox ${Date.now().toString(36)}`;
 
 test.beforeAll(async () => {
   mock = await startTimeboxMock(Number(process.env.E2E_PORT || 3100) + 1);
   run = await uploadRecording({
-    projectName: `Timebox ${Date.now().toString(36)}`,
+    projectName: folderName,
     title: 'checkout.spec.ts › Checkout › bayar dengan kartu',
     status: 'failed',
     events: [
@@ -82,6 +83,38 @@ test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({
     await dialog.getByRole('button', { name: 'Selesai' }).click();
   });
 
+  await test.step('Menu folder: proyek default langsung terpilih, sebelum proyek terakhir', async () => {
+    const folder = page.getByRole('dialog', { name: 'Proyek Timebox' });
+    const open = () => expect(async () => {
+      await page.getByRole('button', { name: folderName, exact: true }).hover();
+      await page.getByRole('button', { name: `Kelola folder ${folderName}` }).click({ timeout: 2000 });
+      if (SHOTS) { await page.waitForTimeout(300); await page.screenshot({ path: `${SHOTS}/timebox-menu-1280.png` }); }
+      await page.getByRole('menuitem', { name: 'Proyek Timebox' }).click({ timeout: 2000 });
+      await expect(folder).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await page.goto(`/folders/${run.projectId}`);
+    await open();
+    await expect(folder.getByLabel('Proyek default').locator('option')).toHaveText(['Tidak ada', 'Inbox', 'Tim QA · Web']);
+    await expect(folder.getByRole('button', { name: 'Simpan' })).toBeDisabled();
+    await folder.getByLabel('Proyek default').selectOption({ label: 'Inbox' });
+    await shot('folder');
+    await folder.getByRole('button', { name: 'Simpan' }).click();
+    await expect(page.getByText('Tugas dari folder ini masuk ke Inbox.')).toBeVisible();
+
+    await page.goto(run.url); // the last used project is Web
+    await page.getByRole('button', { name: 'Buat tugas Timebox' }).click();
+    await expect(dialog.getByLabel('Proyek Timebox')).toHaveValue('p-inbox');
+    await expect(dialog).toContainText('Proyek default folder ini.');
+    await shot('folder-default');
+
+    await page.goto(`/folders/${run.projectId}`);
+    await open();
+    await expect(folder.getByLabel('Proyek default')).toHaveValue('p-inbox');
+    await folder.getByLabel('Proyek default').selectOption({ label: 'Tidak ada' });
+    await folder.getByRole('button', { name: 'Simpan' }).click();
+    await expect(folder).toHaveCount(0);
+  });
+
   await test.step('Dari menu rekaman: proyek terakhir diingat; gagal membuat tetap bisa menyalin', async () => {
     await page.goto(`/folders/${run.projectId}`);
     await page.getByRole('tab', { name: 'Rekaman' }).click();
@@ -115,6 +148,13 @@ test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({
     await section.getByRole('button', { name: 'Ya, putuskan' }).click();
     await expect(section).toContainText('Belum terhubung');
     expect(mock.aliveGrants()).toBe(0);
+    await expect(async () => { // not connected: the folder menu has no Timebox item
+      await page.getByRole('button', { name: folderName, exact: true }).hover();
+      await page.getByRole('button', { name: `Kelola folder ${folderName}` }).click({ timeout: 2000 });
+      await expect(page.getByRole('menuitem', { name: 'Ubah nama' })).toBeVisible({ timeout: 1000 });
+    }).toPass();
+    await expect(page.getByRole('menuitem', { name: 'Proyek Timebox' })).toHaveCount(0);
+    await page.keyboard.press('Escape');
   });
 
   await test.step('API key: yang salah ditolak, yang benar bisa membuat tugas', async () => {

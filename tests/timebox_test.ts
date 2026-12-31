@@ -371,6 +371,34 @@ test('API key: replaces an OAuth connection and ends it; a session of the same s
   assert.equal((await api('owner', 'status')).body.viaKey, false);
 });
 
+test('default project of a folder: the owner sets it, everyone who makes a task from it gets it', async () => {
+  for (const u of ['owner', 'folder', 'single', 'stranger', 'boss']) await connect(u);
+  const seen = async (u: string, run = `&runId=${RUN}`) => {
+    const r = await api(u, `projects?projectId=${P}${run}`);
+    return r.status === 200 ? r.body.folderProject : r.status;
+  };
+  assert.equal(await seen('owner', ''), null);
+  assert.deepEqual(await api('owner', 'folder-project', { projectId: P, timeboxProjectId: 'p-web' }), { status: 200, body: { ok: true } });
+  assert.equal(await seen('owner', ''), 'p-web');
+  for (const u of ['owner', 'folder', 'single', 'boss']) assert.equal(await seen(u), 'p-web', u);
+  assert.ok(Number(await seen('stranger')) >= 403);
+  for (const u of ['folder', 'single', 'stranger', 'boss']) {
+    assert.equal(await seen(u, ''), 403, u);
+    assert.equal((await api(u, 'folder-project', { projectId: P, timeboxProjectId: 'p-inbox' })).status, 403, u);
+  }
+  for (const bad of [undefined, 5, 'a b', 'x'.repeat(101)]) assert.equal((await api('owner', 'folder-project', { projectId: P, timeboxProjectId: bad })).status, 400);
+  assert.equal((await api('owner', 'folder-project', { projectId: 'f'.repeat(16), timeboxProjectId: 'p-web' })).status, 404);
+  assert.equal((await call('owner', '/api/replay/timebox/folder-project', { body: { projectId: P, timeboxProjectId: '' }, headers: { Origin: 'https://evil.test' } })).status, 403);
+
+  await api('owner', 'folder-project', { projectId: P, timeboxProjectId: 'p-inbox' });
+  assert.equal(await seen('owner'), 'p-inbox');
+  await api('owner', 'folder-project', { projectId: P, timeboxProjectId: '' });
+  assert.equal(await seen('owner'), null);
+  await api('owner', 'folder-project', { projectId: P, timeboxProjectId: 'p-web' });
+  sqlite.prepare('DELETE FROM projects WHERE id = ?').run(P);
+  assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM folder_timebox').get()!.n, 0);
+});
+
 test('access: only people who can read the recording, only failed ones, never an API key', async () => {
   for (const user of ['owner', 'folder', 'single', 'boss']) {
     await connect(user);
@@ -513,4 +541,8 @@ test('the same tables exist for D1, the migration and Postgres', async () => {
   assert.deepEqual(tables(migration), tables(POSTGRES_SCHEMA_SQL));
   sqlite.exec(migration);
   sqlite.exec(migration);
+  const folder = await readFile(new URL('../workers/migrate-2026-12-31-timebox-folder.sql', import.meta.url), 'utf8');
+  const table = /CREATE TABLE IF NOT EXISTS folder_timebox \([\s\S]*?\n\);/.exec(folder)![0];
+  for (const sql of [schema, POSTGRES_SCHEMA_SQL]) assert.ok(sql.includes(table));
+  sqlite.exec(folder);
 });
