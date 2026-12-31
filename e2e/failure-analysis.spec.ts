@@ -107,6 +107,9 @@ test('dugaan AI: agent menyimpan analisis lewat MCP, bukti melompat ke pemutar, 
     const toggle = panel.getByRole('button', { name: /Dugaan AI/ });
     await expect(toggle).toHaveAttribute('aria-expanded', 'false');
     await expect(toggle).toContainText('Server pembayaran');
+    // The header buttons must not cut the recording's title.
+    expect(await page.locator('.rp-page .page-title').evaluate(el => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    await page.screenshot({ path: process.env.SHOT_TITLE || test.info().outputPath('ponsel.png') });
     expect((await panel.boundingBox())!.y).toBeGreaterThan((await page.locator('.rp-video').boundingBox())!.y);
     await toggle.click();
     await panel.getByRole('button', { name: /POST 500/ }).click();

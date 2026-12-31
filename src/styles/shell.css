@@ -1147,6 +1147,8 @@ dialog .dialog-head h2 { font-size: 18px; font-weight: 600; }
   .is-rail .sb-folder-row .sb-dot { width: 22px; height: 22px; background: color-mix(in oklch, var(--dot, var(--primary)) 16%, white); color: color-mix(in oklch, var(--dot, var(--primary)) 70%, black); }
 }
 @media (max-width: 560px) {
+  /* The buttons leave little room here: two lines before the title is cut. */
+  .page-head-compact .page-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; }
   .page-head-compact .page-sub { flex-wrap: wrap; row-gap: 2px; }
   .page-head-compact .page-sub-meta { flex-basis: 100%; }
   .page-head-compact .page-sub-text + .page-sub-meta::before { content: none; }
