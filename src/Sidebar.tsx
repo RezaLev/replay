@@ -17,6 +17,8 @@ interface SidebarProps {
   onLogout?: () => void;
   onAddFolder?: () => void;
   onFolderAction?: (action: 'rename' | 'delete' | 'share', project: Project) => void;
+  /** Opens Hapus otomatis for an own folder. */
+  onRetention?: (project: Project) => void;
   homeActive?: boolean;
   settingsActive?: boolean;
   adminActive?: boolean;
@@ -56,7 +58,7 @@ function LogoutDialog({ onCancel, onConfirm }: { onCancel: () => void; onConfirm
   </UiDialog>;
 }
 
-export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onChangelog, onLogout, onAddFolder, onFolderAction, homeActive, settingsActive = false, adminActive = false, guideActive = false, changelogActive = false, gettingStarted, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
+export default function Sidebar({ projects = [], selected = null, onSelect, onShowAll, onSettings, onAdmin, onGuide, onChangelog, onLogout, onAddFolder, onFolderAction, onRetention, homeActive, settingsActive = false, adminActive = false, guideActive = false, changelogActive = false, gettingStarted, user, collapsed = false, onToggleCollapsed }: SidebarProps) {
   const appName = useBrandName();
   const [menu, setMenu] = useState<FolderMenuState | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
@@ -136,7 +138,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
     e.stopPropagation();
     if (menu?.project.id === project.id) return setMenu(null);
     const rect = e.currentTarget.getBoundingClientRect();
-    const openUp = rect.bottom + 110 > window.innerHeight;
+    const openUp = rect.bottom + 170 > window.innerHeight;
     setMenu({
       project,
       left: Math.min(rect.left, window.innerWidth - 190),
@@ -218,6 +220,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
       {menu && <div ref={menuRef} className={`record-dropdown folder-dropdown${menu.openUp ? ' up-fixed' : ''}`} role="menu" style={{ left: `${menu.left}px`, top: `${menu.top}px` }}>
         <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('share', p); }}><Icon name="share" size={15} /><span>Bagikan folder</span></button>
         <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('rename', p); }}><Icon name="edit" size={15} /><span>Ubah nama</span></button>
+        {onRetention && menu.project.retentionDays !== undefined && <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onRetention(p); }}><Icon name="timer" size={15} /><span>Hapus otomatis</span></button>}
         <div className="record-menu-sep" role="separator" />
         <button type="button" role="menuitem" className="danger" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('delete', p); }}><Icon name="trash" size={15} /><span>Hapus folder</span></button>
       </div>}

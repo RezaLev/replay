@@ -165,12 +165,14 @@ export function createS3R2Bucket(config: S3BucketConfig): R2Bucket {
       }
       for (let i = 0; i < list.length; i += 1000) {
         const chunk = list.slice(i, i + 1000);
-        await client.send(
+        const res = await client.send(
           new DeleteObjectsCommand({
             Bucket: config.bucketName,
             Delete: { Objects: chunk.map((Key) => ({ Key })), Quiet: true },
           }),
         );
+        // S3 answers 200 even when single keys failed; callers must not drop the row of a file that is still there.
+        if (res.Errors?.length) throw new Error(`Gagal menghapus ${res.Errors.length} objek (${res.Errors[0].Code}: ${res.Errors[0].Key})`);
       }
     },
   };

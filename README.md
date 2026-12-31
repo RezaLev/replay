@@ -143,7 +143,7 @@ node "<skill-dir>\scripts\run_appium_replay.mjs" --windows --allow-screen --titl
 
 Replay dirancang agar bisa dijalankan penuh **$0/bulan** di atas **Cloudflare Workers + D1 + R2** (dengan batas aman upload built-in **`9.5 GB`** agar tetap berada di bawah kuota gratis 10 GB R2).
 
-Ikuti langkah lengkap serta tips menjaga penggunaan tetap gratis (Budget Alert `$0.01`, Lifecycle Rule 90 hari, Presigned PUT URL, dan Cloudflare Access) di:
+Ikuti langkah lengkap serta tips menjaga penggunaan tetap gratis (Budget Alert `$0.01`, Hapus otomatis per folder, Presigned PUT URL, dan Cloudflare Access) di:
 
 👉 **[docs/deploy-cloudflare.md](docs/deploy-cloudflare.md)**
 

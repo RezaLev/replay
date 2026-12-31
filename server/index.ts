@@ -7,6 +7,7 @@ import { createResendMailer } from '../workers/lib/mailer.ts';
 import { createPostgresD1Adapter, createPostgresPoolFromEnv, ensurePostgresSchema } from './postgres.ts';
 import { createS3R2Bucket, readS3ConfigFromEnv } from './s3.ts';
 import { sweepExpiredUploads } from '../workers/lib/storage.ts';
+import { sweepRetention } from '../workers/lib/retention.ts';
 
 const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const distDir = path.resolve(process.env.REPLAY_DIST_DIR || path.join(rootDir, 'dist'));
@@ -56,6 +57,16 @@ async function main() {
   const sweepTimer = setInterval(sweep, sweepMs);
   sweepTimer.unref();
 
+  // Automatic cleanup: old recordings to the trash, old trash deleted for good.
+  const retentionTimer = setInterval(
+    () =>
+      sweepRetention({ DB: db, BUCKET: bucket })
+        .then((r) => (r.trashed || r.purged) && console.log(`sweepRetention: ${r.trashed} ke Tempat sampah, ${r.purged} dihapus permanen`))
+        .catch((err) => console.error('sweepRetention gagal:', err)),
+    sweepMs,
+  );
+  retentionTimer.unref();
+
   const server = http.createServer(createNodeHttpListener(handler, process.env.SHARE_PUBLIC_URL));
   server.listen(port, host, () => {
     console.log(`Replay server listening on http://${host}:${port} (bucket=${s3Config.bucketName})`);
@@ -64,6 +75,7 @@ async function main() {
   const shutdown = (signal: string) => {
     console.log(`Received ${signal}, shutting down...`);
     clearInterval(sweepTimer);
+    clearInterval(retentionTimer);
     server.close(async () => {
       await pool.end().catch(() => undefined);
       process.exit(0);

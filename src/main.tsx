@@ -19,6 +19,7 @@ import { Icon } from './icons.tsx';
 import { focusLibrarySearch } from './librarySearch.ts';
 import Admin from './Admin.tsx';
 import FolderDialog from './FolderDialog.tsx';
+import RetentionDialog from './Retention.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
 import { copyRunCommand } from './RerunButton.tsx';
 import { isAppium } from '../shared/recordingKind.ts';
@@ -69,6 +70,7 @@ function App() {
   const [recordingLoading, setRecordingLoading] = useState(false);
   const [recordingError, setRecordingError] = useState('');
   const [folderModal, setFolderModal] = useState<FolderModalTarget | null>(null);
+  const [retentionFolder, setRetentionFolder] = useState<Project | null>(null);
   const [playerMenuOpen, setPlayerMenuOpen] = useState(false);
   const [playerManage, setPlayerManage] = useState<ManageTarget | null>(null);
   const [historyTarget, setHistoryTarget] = useState<{ projectId: string; runId: string } | null>(null);
@@ -438,6 +440,7 @@ function App() {
     onLogout: logout,
     onAddFolder: () => setFolderModal({ action: 'create' }),
     onFolderAction: (action: 'rename' | 'delete' | 'share', project: Project) => setFolderModal({ action, project }),
+    onRetention: setRetentionFolder,
     gettingStarted: libraryReady && gs.mode !== 'closed'
       ? { count: gs.count, total: gs.total, open: gs.mode === 'open', onToggle: () => gs.setMode(gs.mode === 'open' ? 'min' : 'open') }
       : null,
@@ -553,6 +556,7 @@ function App() {
       </div>
     </div>
     {folderModal && <FolderDialog key={`${folderModal.action}-${folderModal.project?.id || 'new'}`} target={folderModal} projects={projects} onClose={() => setFolderModal(null)} onDone={onFolderDone} onNotify={showToast} onChanged={refreshProjects} />}
+    {retentionFolder && <RetentionDialog project={retentionFolder} onClose={() => setRetentionFolder(null)} onDone={refreshProjects} onNotify={showToast} />}
     {playerManage && (
       <ManageDialog
         key={`${playerManage.project.id}-${playerManage.run.id}-${playerManage.action}`}

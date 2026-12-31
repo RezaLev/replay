@@ -136,6 +136,23 @@ CREATE TABLE IF NOT EXISTS scenarios (
   FOREIGN KEY (project_id, run_id) REFERENCES runs(project_id, id) ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+-- Automatic cleanup (workers/lib/retention.ts): days until a folder's recordings move to the trash. No row = off.
+CREATE TABLE IF NOT EXISTS project_retention (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE,
+  days INTEGER NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+-- Runs whose age counts from here instead of runs.created_at: restored, unarchived, moved or uploaded again.
+CREATE TABLE IF NOT EXISTS retention_restarts (
+  project_id TEXT NOT NULL,
+  run_id TEXT NOT NULL,
+  restarted_at TEXT NOT NULL,
+  PRIMARY KEY (project_id, run_id),
+  FOREIGN KEY (project_id, run_id) REFERENCES runs(project_id, id) ON DELETE CASCADE ON UPDATE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_runs_deleted ON runs(deleted_at) WHERE deleted_at IS NOT NULL;
+
 -- Planned scenarios of a folder (Import skenario): every Playwright test in the repo, run or not. The Skema tab
 -- shows catalog titles without a run as "Belum dijalankan". Replaced/merged by POST /api/replay/scenarios/import.
 CREATE TABLE IF NOT EXISTS scenario_catalog (
