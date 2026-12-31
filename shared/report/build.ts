@@ -3,11 +3,19 @@ import { RUN_TITLE_MAX } from './catalog.ts';
 
 const ORDER: Record<Hasil, number> = { failed: 0, flaky: 1, skipped: 2, passed: 3 };
 const SEP = ' › ';
+/** "Tidak stabil" looks at this many newest attempts of a scenario, the latest included; skipped ones do not count. */
+export const FLAKY_WINDOW = 5;
 
 function toHasil(status: string): Hasil {
   if (status === 'passed') return 'passed';
   if (status === 'skipped') return 'skipped';
   return 'failed';
+}
+
+/** Start as an instant, because startedAt may carry any UTC offset. Missing or unreadable = oldest, as in Riwayat. */
+function startedMs(a: SkemaInput): number {
+  const ms = Date.parse(a.startedAt || '');
+  return Number.isFinite(ms) ? ms : -Infinity;
 }
 
 export function summarize(rows: { hasil: Hasil }[]): ReportSummary {
@@ -27,7 +35,8 @@ export function summarize(rows: { hasil: Hasil }[]): ReportSummary {
 }
 
 /**
- * Group attempts by scenario title, keep the newest, mark flaky when an earlier attempt failed.
+ * Group attempts by scenario title, keep the newest, mark flaky when it passed but another of the last FLAKY_WINDOW failed.
+ * `inputs` come most recently received first: attempts with the same (or no) start time keep that order.
  * Catalog scenarios (Import skenario) without any attempt become "not run" rows (hasil 'skipped', no run);
  * a run without skema steps falls back to the catalog's planned steps.
  * firstSeenAt is the earliest of `sightings`; callers pass none when the reader may not know it.
@@ -63,10 +72,11 @@ export function buildReport(
     return { name: parts[parts.length - 1], file: parts[0] };
   };
   for (const [title, attempts] of groups) {
-    attempts.sort((a, b) => (b.startedAt || '').localeCompare(a.startedAt || ''));
+    attempts.sort((a, b) => startedMs(b) - startedMs(a) || 0); // || 0: two undated attempts give NaN
     const latest = attempts[0];
     let hasil = toHasil(latest.status);
-    if (hasil === 'passed' && attempts.slice(1).some((a) => toHasil(a.status) === 'failed')) hasil = 'flaky';
+    const recent = attempts.map((a) => toHasil(a.status)).filter((h) => h !== 'skipped').slice(0, FLAKY_WINDOW);
+    if (hasil === 'passed' && recent.includes('failed')) hasil = 'flaky';
     const plan = planned.get(key(title));
     const langkah = latest.langkah.length || !plan ? latest.langkah : plan.langkah;
     rows.push({ ...latest, langkah, hasil, firstSeenAt: firstSeenAt(title), ...split(title) });

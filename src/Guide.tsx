@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import './styles/admin.css';
 import { Icon, type IconName } from './icons.tsx';
 import { PageTitle } from './TopBar.tsx';
+import { FLAKY_WINDOW } from '../shared/report/build.ts';
 
 const SECTIONS = [
   { id: 'guide-start', label: 'Mulai cepat' },
@@ -41,7 +42,7 @@ const GLOSSARY: { icon: IconName; term: string; text: ReactNode }[] = [
   { icon: 'download', term: 'Kit', text: <>Zip berisi script perekam dan petunjuk untuk AI agent.</> },
   { icon: 'terminal', term: 'Wrapper', text: <>Script di dalam kit yang menjalankan tes Anda, lalu mengunggah hasilnya.</> },
   { icon: 'bot', term: 'MCP', text: <>Cara AI agent memanggil Replay secara langsung, misalnya untuk membaca kegagalan tes.</> },
-  { icon: 'alert', term: 'Flaky', text: <>Tes yang kadang lulus, kadang gagal. Di Skema dihitung sebagai <strong>Gagal</strong>.</> },
+  { icon: 'alert', term: 'Flaky', text: <>Tes yang kadang lulus, kadang gagal: terbaru lulus, tetapi ada yang gagal di {FLAKY_WINDOW} percobaan terakhir. Di Skema dihitung sebagai <strong>Gagal</strong>.</> },
 ];
 
 const SCOPES: { scope: string; ui: string; allows: ReactNode }[] = [
@@ -523,8 +524,8 @@ node ${KIT}/scripts/run_playwright_replay.mjs --title "Uji checkout" --project-r
         </ul>
         <h3>Arti status di Skema</h3>
         <DocTable label="Status skenario" head={['Status', 'Artinya']} rows={[
-          [<span key="ok" className="ui-badge ui-badge-ok">Berhasil</span>, 'Percobaan terbaru lulus dan tidak pernah gagal sebelumnya.'],
-          [<span key="bad" className="ui-badge ui-badge-bad">Gagal</span>, <>Percobaan terbaru gagal, <strong>atau</strong> flaky: terbaru lulus tetapi pernah gagal sebelumnya.</>],
+          [<span key="ok" className="ui-badge ui-badge-ok">Berhasil</span>, <>Percobaan terbaru lulus dan tidak ada yang gagal di {FLAKY_WINDOW} percobaan terakhir.</>],
+          [<span key="bad" className="ui-badge ui-badge-bad">Gagal</span>, <>Percobaan terbaru gagal, <strong>atau</strong> flaky: terbaru lulus tetapi ada yang gagal di {FLAKY_WINDOW} percobaan terakhir (yang dilewati tidak dihitung).</>],
           [<span key="muted" className="ui-badge ui-badge-muted">Belum dijalankan</span>, <>Dilewati (<code>test.skip</code>) atau ada di katalog tapi belum pernah dijalankan. Tidak dihitung di tingkat keberhasilan.</>],
         ]} />
         <p><strong>Ekspor</strong> (tombol di tab Skema) mengunduh laporan dalam format <strong>PDF</strong>, <strong>Excel</strong> (.xlsx), <strong>CSV</strong>, atau <strong>Markdown</strong>, lengkap dengan skenario yang belum dijalankan. Di file ekspor, tes flaky ditulis terpisah sebagai <strong>Tidak stabil</strong>.</p>

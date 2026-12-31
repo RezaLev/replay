@@ -92,6 +92,38 @@ test('skema: 3 status, kartu status memfilter tabel, dan pencarian skenario', as
   });
 });
 
+test('skema: gagal di luar 5 percobaan terakhir tidak lagi membuat skenario Tidak stabil', async ({ page }) => {
+  const projectName = `Skema flaky ${Date.now().toString(36)}`;
+  const upload = (title: string, status: 'passed' | 'failed' | 'skipped', hour: number) =>
+    uploadRecording({ projectName, title: `stabil.spec.ts › ${title}`, status, startedAt: `2026-12-22T0${hour}:00:00.000Z` });
+
+  const rec = await test.step('Unggah: satu gagal di percobaan ke-6, satu di ke-5 (yang dilewati tidak dihitung)', async () => {
+    const rec = await upload('Sudah pulih', 'failed', 0);
+    await upload('Masih goyah', 'failed', 0);
+    await upload('Masih goyah', 'skipped', 1);
+    for (const hour of [2, 3, 4, 5]) for (const title of ['Sudah pulih', 'Masih goyah']) await upload(title, 'passed', hour);
+    await upload('Sudah pulih', 'passed', 6);
+    return rec;
+  });
+
+  await login(page);
+  await page.goto(`/folders/${rec.projectId}`);
+  await page.getByRole('tab', { name: 'Skema' }).click();
+  const rows = page.getByRole('region', { name: 'Skema pengujian' }).locator('tbody tr.report-row');
+
+  await test.step('Tabel Skema: yang pulih Berhasil, yang goyah tetap Gagal', async () => {
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: 'Sudah pulih' }).locator('.report-status-cell')).toHaveText('Berhasil');
+    await expect(rows.filter({ hasText: 'Masih goyah' }).locator('.report-status-cell')).toHaveText('Gagal');
+  });
+
+  await test.step('Ekspor memakai aturan yang sama', async () => {
+    const csv = await (await page.request.get(`/api/replay/export?projectId=${rec.projectId}&format=csv`)).text();
+    expect(csv).toMatch(/"Sudah pulih",.*"Berhasil"/);
+    expect(csv).toMatch(/"Masih goyah",.*"Tidak stabil"/);
+  });
+});
+
 test('skema: buka detail skenario menampilkan langkah, ekspektasi, dan pratinjau video', async ({ page }) => {
   const suffix = Date.now().toString(36);
   const projectName = `Skema preview ${suffix}`;
