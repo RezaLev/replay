@@ -2,6 +2,14 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.17.0 (2026-12-31): Cari penerima email dan analisis yang ditawarkan dulu
+
+Kit `a44016e883cf`
+
+- **Kolom penerima di Notifikasi email sekarang bisa mencari.** Pilihannya orang yang sudah punya akses dan email yang pernah Anda pakai di folder lain. Pengguna yang belum punya akses ke folder ikut tampil dengan keterangannya.
+- **Mengetik `@` di diskusi memberi tahu bila belum ada orang yang bisa disebut**, atau bila tidak ada yang cocok.
+- **Agent menawarkan analisis setelah merekam tes yang gagal.** Sebelumnya agent langsung menganalisis tanpa bertanya. Perbarui kit untuk mendapatkannya.
+
 ## 1.16.1 (2026-12-31): Tab folder lebih rapi
 
 - **Tab Skema sekarang paling kiri**, karena memang terbuka pertama. Urutannya: Skema, Rekaman, Batch, Tren. Di folder publik urutannya tetap.
