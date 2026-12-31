@@ -121,7 +121,7 @@ export default function NotifyBox({ project }: { project: Project }) {
           type="email"
           value={email}
           disabled={full}
-          placeholder={full ? `Maksimal ${data.max} penerima` : 'Cari atau tulis email penerima'}
+          placeholder={full ? `Maksimal ${data.max} penerima` : 'Cari atau tulis email'}
           aria-label="Email penerima notifikasi"
           onChange={(e) => { setEmail(e.target.value); setOpen(true); setActive(-1); }}
           onFocus={() => setOpen(true)}
