@@ -16,7 +16,7 @@ interface SidebarProps {
   onChangelog?: () => void;
   onLogout?: () => void;
   onAddFolder?: () => void;
-  onFolderAction?: (action: 'rename' | 'delete' | 'share', project: Project) => void;
+  onFolderAction?: (action: 'rename' | 'delete' | 'share' | 'notify', project: Project) => void;
   homeActive?: boolean;
   settingsActive?: boolean;
   adminActive?: boolean;
@@ -136,7 +136,7 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
     e.stopPropagation();
     if (menu?.project.id === project.id) return setMenu(null);
     const rect = e.currentTarget.getBoundingClientRect();
-    const openUp = rect.bottom + 110 > window.innerHeight;
+    const openUp = rect.bottom + 170 > window.innerHeight;
     setMenu({
       project,
       left: Math.min(rect.left, window.innerWidth - 190),
@@ -217,6 +217,8 @@ export default function Sidebar({ projects = [], selected = null, onSelect, onSh
       {tip && collapsed && <div className="sb-tip" role="presentation" style={{ top: `${tip.top}px` }}>{tip.text}</div>}
       {menu && <div ref={menuRef} className={`record-dropdown folder-dropdown${menu.openUp ? ' up-fixed' : ''}`} role="menu" style={{ left: `${menu.left}px`, top: `${menu.top}px` }}>
         <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('share', p); }}><Icon name="share" size={15} /><span>Bagikan folder</span></button>
+        {/* no access field = local dev mode, which has no email */}
+        {menu.project.access === 'owner' && <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('notify', p); }}><Icon name="mail" size={15} /><span>Notifikasi email</span></button>}
         <button type="button" role="menuitem" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('rename', p); }}><Icon name="edit" size={15} /><span>Ubah nama</span></button>
         <div className="record-menu-sep" role="separator" />
         <button type="button" role="menuitem" className="danger" onClick={() => { const p = menu.project; setMenu(null); close(); onFolderAction?.('delete', p); }}><Icon name="trash" size={15} /><span>Hapus folder</span></button>

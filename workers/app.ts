@@ -4,6 +4,7 @@ import { handleAuthRoutes, originOk, requireAuth } from './lib/auth.ts';
 import { handleMcpWorker } from './lib/mcp.ts';
 import shareWorker, { SHARE_ROUTE_RE } from './share.ts';
 import { withMailerFromEnv } from './lib/mailer.ts';
+import { handleNotifyRoutes, sweepBatchEmails } from './lib/notify.ts';
 import { serveR2Object } from './lib/media.ts';
 import {
   addUserShare,
@@ -89,11 +90,16 @@ export default {
     if (SHARE_ROUTE_RE.test(new URL(request.url).pathname)) return shareWorker.fetch(request, env);
     return withAppSecurityHeaders(await handleApp(request, withMailerFromEnv(env)));
   },
-  /** Cron trigger (workers/wrangler.app.toml [triggers]): removes expired upload sessions and their orphaned objects. */
+  /** Cron trigger (workers/wrangler.app.toml [triggers]). One waitUntil per job, so a failing job does not stop the others. */
   async scheduled(_controller: unknown, env: WorkerEnv, ctx: ExecutionContext): Promise<void> {
     ctx.waitUntil(
       sweepExpiredUploads(env).then((r) => {
         if (r.rows) console.log(`sweepExpiredUploads: ${r.rows} sesi, ${r.objects} objek`);
+      }),
+    );
+    ctx.waitUntil(
+      sweepBatchEmails(withMailerFromEnv(env)).then((r) => {
+        if (r.sent || r.failed) console.log(`sweepBatchEmails: ${r.sent} terkirim, ${r.failed} gagal`);
       }),
     );
   },
@@ -109,6 +115,9 @@ async function handleApp(request: Request, env: WorkerEnv): Promise<Response> {
 
   const adminHandled = await handleAdminRoutes(request, url, env);
   if (adminHandled !== null) return adminHandled;
+
+  const notifyHandled = await handleNotifyRoutes(request, url, env);
+  if (notifyHandled !== null) return notifyHandled;
 
   if (pathname === '/api/replay/kit-version') {
     // Public: lets an agent check whether its copy of replay-agent-kit.zip is current (skills/replay/VERSION).

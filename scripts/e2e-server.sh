@@ -28,7 +28,7 @@ psql "$E2E_PG_ADMIN_URL" -v ON_ERROR_STOP=1 -q \
   -c "CREATE DATABASE \"$E2E_DB\"" >&2
 
 if [[ ! -f dist/index.html || -n "${E2E_BUILD:-}" ]] ||
-   [[ -n "$(find src shared index.html login.html share.html public agent-kit CHANGELOG.md package.json -newer dist/index.html -type f 2>/dev/null | head -1)" ]]; then
+   [[ -n "$(find src shared index.html login.html share.html unsubscribe.html public agent-kit CHANGELOG.md package.json -newer dist/index.html -type f 2>/dev/null | head -1)" ]]; then
   echo "[e2e] build dist/"
   npm run build >&2
 fi
@@ -40,7 +40,8 @@ export DATABASE_URL PORT="$E2E_PORT" HOST=127.0.0.1 \
   SHARE_PUBLIC_URL="http://127.0.0.1:$E2E_PORT" \
   R2_ENDPOINT=http://127.0.0.1:9100 R2_BUCKET="$E2E_BUCKET" R2_REGION=us-east-1 R2_FORCE_PATH_STYLE=true \
   R2_ACCESS_KEY_ID=replaye2e R2_SECRET_ACCESS_KEY=replaye2e-secret \
-  SMTP_HOST=127.0.0.1 SMTP_PORT=1025 SMTP_SECURE=false MAIL_FROM="Replay E2E <replay@e2e.test>"
+  SMTP_HOST=127.0.0.1 SMTP_PORT=1025 SMTP_SECURE=false MAIL_FROM="Replay E2E <replay@e2e.test>" \
+  BATCH_EMAIL_QUIET_MS=3000 BATCH_EMAIL_SWEEP_INTERVAL_MS=1000
 unset RESEND_API_KEY GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET PGHOST PGDATABASE
 
 echo "[e2e] server: http://127.0.0.1:$E2E_PORT"

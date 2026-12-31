@@ -76,4 +76,4 @@ export interface ReplayEvent {
 
 export type FolderModalTarget =
   | { action: 'create'; project?: undefined }
-  | { action: 'rename' | 'delete' | 'share'; project: Project };
+  | { action: 'rename' | 'delete' | 'share' | 'notify'; project: Project };

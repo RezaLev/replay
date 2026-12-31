@@ -13,6 +13,7 @@ import {
   reportData,
   videoObjectKey,
 } from './lib/storage.ts';
+import { unsubscribe, unsubscribeInfo } from './lib/notify.ts';
 import { jsonResponse } from './lib/types.ts';
 
 const SECURITY_HEADERS: Record<string, string> = {
@@ -25,7 +26,7 @@ const SECURITY_HEADERS: Record<string, string> = {
 };
 
 /** Public share routes. replay-app and the Node server hand these to this worker so one domain serves everything. */
-export const SHARE_ROUTE_RE = /^\/(?:(?:s|api\/shared|video)\/[A-Za-z0-9_-]{43}|guide\/[A-Za-z0-9_-]{43}\/\d{3}\.(?:jpg|webp)|(?:p|api\/public)\/[A-Za-z0-9_-]{43}(?:\/[A-Za-z0-9_.-]+)*\/?)$/;
+export const SHARE_ROUTE_RE = /^\/(?:(?:s|api\/shared|video|unsubscribe|api\/unsubscribe)\/[A-Za-z0-9_-]{43}|guide\/[A-Za-z0-9_-]{43}\/\d{3}\.(?:jpg|webp)|(?:p|api\/public)\/[A-Za-z0-9_-]{43}(?:\/[A-Za-z0-9_.-]+)*\/?)$/;
 
 const hits = new Map<string, { count: number; reset: number }>();
 function limited(ip: string, limit: number): boolean {
@@ -106,15 +107,30 @@ async function servePublicProject(request: Request, env: WorkerEnv, url: URL, ki
   );
 }
 
+/**
+ * "Berhenti berlangganan" link in batch emails: /unsubscribe/<token> (page) and /api/unsubscribe/<token> (what it shows).
+ * Only a POST to the page's own URL unsubscribes (its button, or a mail app's one-click List-Unsubscribe-Post):
+ * mail scanners open links. No Origin check: the token is the only authority, there is no cookie to abuse.
+ */
+async function serveUnsubscribe(request: Request, env: WorkerEnv, kind: string, token: string): Promise<Response> {
+  if (request.method === 'POST') {
+    return (await unsubscribe(env, token)) ? jsonResponse({ ok: true }, 200, SECURITY_HEADERS) : NOT_FOUND();
+  }
+  if (kind === 'unsubscribe') return serveSharedHtml(request, env, '/unsubscribe.html');
+  const info = await unsubscribeInfo(env, token);
+  return info ? jsonResponse(info, 200, SECURITY_HEADERS) : NOT_FOUND();
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
-    if (request.method !== 'GET' && request.method !== 'HEAD') {
+    const unsub = new URL(request.url).pathname.match(/^\/(unsubscribe|api\/unsubscribe)\/([A-Za-z0-9_-]{43})$/);
+    if (request.method !== 'GET' && request.method !== 'HEAD' && !(request.method === 'POST' && unsub?.[1] === 'unsubscribe')) {
       return new Response(null, { status: 405, headers: SECURITY_HEADERS });
     }
 
     const url = new URL(request.url);
     const ip = request.headers.get('cf-connecting-ip') || request.headers.get('x-forwarded-for') || 'unknown';
-    const isData = url.pathname.startsWith('/api/shared/') || (url.pathname.startsWith('/api/public/') && !/\/(video|guide)\//.test(url.pathname));
+    const isData = Boolean(unsub) || url.pathname.startsWith('/api/shared/') || (url.pathname.startsWith('/api/public/') && !/\/(video|guide)\//.test(url.pathname));
     if (limited(ip, isData ? 120 : 300)) {
       return new Response('Terlalu banyak permintaan', {
         status: 429,
@@ -127,6 +143,8 @@ export default {
       const assetRes = await env.ASSETS.fetch(request);
       return withSecurityHeaders(assetRes);
     }
+
+    if (unsub) return serveUnsubscribe(request, env, unsub[1], unsub[2]);
 
     const publicMatch = url.pathname.match(/^\/(p|api\/public)\/([A-Za-z0-9_-]{43})(\/.*)?$/);
     if (publicMatch) return servePublicProject(request, env, url, publicMatch[1], publicMatch[2], publicMatch[3] || '');

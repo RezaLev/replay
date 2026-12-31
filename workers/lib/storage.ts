@@ -1645,6 +1645,19 @@ export async function commitUpload(
         ]
       : []),
     db.prepare('DELETE FROM pending_uploads WHERE token_hash = ?').bind(row.token_hash),
+    // Notifikasi email (lib/notify.ts): the batch is still running. runs.created_at cannot tell, a re-upload keeps it.
+    ...(row.batch_id
+      ? [
+          db
+            .prepare(
+              `INSERT INTO notify_batches (project_id, batch_id, last_activity)
+               SELECT project_id, ?, ? FROM folder_notify WHERE project_id = ? AND enabled = 1
+               ON CONFLICT (project_id, batch_id) DO UPDATE SET last_activity = excluded.last_activity
+               WHERE notify_batches.claim_id IS NULL`,
+            )
+            .bind(row.batch_id, Date.now(), row.project_id),
+        ]
+      : []),
   ]);
 
   return {

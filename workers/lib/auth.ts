@@ -252,7 +252,7 @@ function toPublicUser(row: { id: string; email: string; role?: unknown; status?:
   };
 }
 
-function escapeHtml(text: string): string {
+export function escapeHtml(text: string): string {
   return text
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')

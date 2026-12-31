@@ -482,6 +482,7 @@ export default defineConfig({
         main: path.join(dir, 'index.html'),
         share: path.join(dir, 'share.html'),
         public: path.join(dir, 'public.html'),
+        unsubscribe: path.join(dir, 'unsubscribe.html'),
         login: path.join(dir, 'login.html'),
       },
     },
