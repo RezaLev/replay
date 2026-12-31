@@ -2,6 +2,12 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.18.0 (2026-12-31): Timebox bisa dengan API key
+
+- **Timebox bisa dihubungkan dengan API key**, selain lewat halaman izin. Buat key di Timebox (Settings → API keys, akses create dan read), lalu tempel lewat **Pakai API key** di Pengaturan atau di dialog Buat tugas Timebox. Key disimpan terenkripsi.
+- **Setelah tugas dibuat, muncul tautan langsung ke tugasnya di Timebox.**
+- Petunjuk di kolom penerima Notifikasi email tidak lagi terpotong di layar ponsel.
+
 ## 1.17.0 (2026-12-31): Cari penerima email dan analisis yang ditawarkan dulu
 
 Kit `a44016e883cf`
