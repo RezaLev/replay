@@ -3,7 +3,7 @@ import './styles/timebox.css';
 import { Icon } from './icons.tsx';
 import { pref } from './pref.ts';
 import UiDialog from './UiDialog.tsx';
-import { buildTaskDraft, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX, taskClipboardText, type TaskDraft } from '../shared/timeboxTask.ts';
+import { buildTaskDraft, POINT_MAX, POINT_MIN, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX, taskClipboardText, type TaskDraft } from '../shared/timeboxTask.ts';
 
 type Notify = (text: string, tone?: 'ok' | 'error') => void;
 export interface TimeboxStatus { enabled: boolean; connected: boolean; since: string | null; viaKey?: boolean }
@@ -35,7 +35,7 @@ export async function timeboxStatus(): Promise<TimeboxStatus> {
 }
 /** The user's Timebox projects and the default of a folder; with runId for anyone who can open that recording. */
 export const timeboxProjects = (projectId: string, runId?: string) =>
-  api<{ projects: TimeboxProject[]; folderProject: string | null }>(`projects?projectId=${projectId}${runId ? `&runId=${runId}` : ''}`);
+  api<{ projects: TimeboxProject[]; folderProject: string | null; me: string | null }>(`projects?projectId=${projectId}${runId ? `&runId=${runId}` : ''}`);
 export const saveFolderProject = (projectId: string, timeboxProjectId: string) => api<{ ok: true }>('folder-project', { projectId, timeboxProjectId });
 export const projectLabel = (p: TimeboxProject) => (p.team ? `${p.team} · ${p.name}` : p.name);
 export const timeboxDisconnect = () => api<{ revoked: boolean }>('disconnect', {});
@@ -119,6 +119,8 @@ export interface TimeboxTarget {
   notice?: string;
 }
 
+interface Person { id: string; name: string }
+
 /** "Buat tugas Timebox" for one failed recording. Copying always works; creating needs a connected account. */
 export default function TimeboxTaskDialog({ target, onClose, onNotify }: { target: TimeboxTarget; onClose: () => void; onNotify?: Notify }) {
   const { projectId, runId, projectName, notice = '' } = target;
@@ -126,6 +128,11 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
   const [draft, setDraft] = useState<TaskDraft | null>(null);
   const [projects, setProjects] = useState<TimeboxProject[] | null>(null);
   const [project, setProject] = useState('');
+  const [me, setMe] = useState<string | null>(null);
+  const [people, setPeople] = useState<Person[] | 'error' | null>(null);
+  const [assignee, setAssignee] = useState('');
+  const [dueDate, setDueDate] = useState('');
+  const [point, setPoint] = useState('');
   const [folderProject, setFolderProject] = useState<string | null>(null);
   const [pending, setPending] = useState<'' | 'create' | 'connect'>('');
   const [keyForm, setKeyForm] = useState(false);
@@ -160,10 +167,21 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
       const last = pref.get(PROJECT_KEY);
       setProjects(d.projects);
       setFolderProject(d.folderProject);
+      setMe(d.me);
       setProject((d.projects.find(p => p.id === d.folderProject) || d.projects.find(p => p.id === last) || d.projects.find(p => p.inbox))?.id || '');
     }, e => { if (live) { setProjects([]); fail(e); } });
     return () => { live = false; };
   }, [connected]);
+
+  // Only people of the chosen project can get the task, so the choice starts over with every project.
+  useEffect(() => {
+    setAssignee('');
+    setPeople(project ? null : []);
+    if (!connected || !project) return;
+    let live = true;
+    api<{ people: Person[] }>(`people?project=${encodeURIComponent(project)}`).then(d => { if (live) setPeople(d.people); }, () => { if (live) setPeople('error'); });
+    return () => { live = false; };
+  }, [connected, project]);
 
   async function copy() {
     if (!draft) return;
@@ -181,7 +199,7 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
     if (!draft || !connected || pending) return;
     setPending('create'); setError('');
     try {
-      const made = await api<{ url: string | null }>('tasks', { projectId, runId, ...draft, timeboxProjectId: project });
+      const made = await api<{ url: string | null }>('tasks', { projectId, runId, ...draft, timeboxProjectId: project, assigneeId: assignee, dueDate, point: point ? Number(point) : null });
       if (project) pref.set(PROJECT_KEY, project);
       setCreated({ url: made.url, where: projects?.find(p => p.id === project)?.name || 'Inbox' });
     } catch (err) {
@@ -244,6 +262,22 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
                   ? <small>Proyek default folder ini.</small>
                   : !projects.some(p => p.id === folderProject) && <small>Proyek default folder ini tidak ada di akun Timebox Anda, jadi pilih sendiri.</small>)}
               </label>
+            )}
+            {draft && connected && (
+              <div className="tb-extra">
+                <label className="ui-field"><span>Ditugaskan ke</span>
+                  <select className="ui-input" value={assignee} disabled={!Array.isArray(people) || !people.length} onChange={e => setAssignee(e.target.value)}>
+                    <option value="">{!projects || people === null ? 'Memuat…' : people === 'error' ? 'Gagal dimuat' : people.length ? 'Belum ditugaskan' : 'Tidak ada anggota lain'}</option>
+                    {Array.isArray(people) && people.map(p => <option key={p.id} value={p.id}>{p.id === me ? `${p.name} (Anda)` : p.name}</option>)}
+                  </select>
+                </label>
+                <label className="ui-field"><span>Tenggat</span>
+                  <input className="ui-input" type="date" min="2000-01-01" max="2099-12-31" value={dueDate} onChange={e => setDueDate(e.target.value)} />
+                </label>
+                <label className="ui-field"><span>Poin (jam)</span>
+                  <input className="ui-input" type="number" inputMode="decimal" min={POINT_MIN} max={POINT_MAX} step={0.1} placeholder="0,1–8" value={point} onChange={e => setPoint(e.target.value)} />
+                </label>
+              </div>
             )}
             {status.enabled && !status.connected && (
               <div className="tb-connect">

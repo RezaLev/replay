@@ -1,5 +1,5 @@
 import type { D1Database, WorkerEnv } from '../env.d.ts';
-import { buildTaskDraft, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX } from '../../shared/timeboxTask.ts';
+import { buildTaskDraft, POINT_MAX, POINT_MIN, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX } from '../../shared/timeboxTask.ts';
 import { redactText } from '../../shared/redactText.ts';
 import { getCookie, originOk, rateLimited, requireAuth, SESSION_COOKIE } from './auth.ts';
 import { brandFromEnv } from './mailer.ts';
@@ -28,7 +28,7 @@ const RETURN_RE = /^(?:\/settings|\/recordings\/[a-f0-9]{16}\/[a-f0-9]{20})$/;
 const API_KEY_RE = /^tbx_[A-Za-z0-9]{1,20}_[A-Za-z0-9_-]{8,200}$/;
 /** client_id of a connection made with an API key: access_token is the key, and there is nothing to refresh or revoke. */
 const VIA_KEY = 'api-key';
-/** A Timebox project id, or empty for none. */
+/** A Timebox id (project or person), or empty for none. */
 const PROJECT_ID_RE = /^[A-Za-z0-9_-]{0,100}$/;
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
@@ -390,7 +390,7 @@ async function runRefresh(cfg: Config, conn: Connection): Promise<Connection> {
 // ---- API key (REST) ----
 
 /** The MCP server only takes OAuth tokens, so a key goes to the REST API. Same rules as callTool: a write is never repeated. */
-async function callRest(cfg: Config, key: string, path: string, body?: unknown): Promise<Record<string, unknown>> {
+async function callRest(cfg: Config, key: string, path: string, body?: unknown): Promise<unknown> {
   const lost = body ? uncertain : unreachable;
   let res: Response;
   try {
@@ -412,7 +412,7 @@ async function callRest(cfg: Config, key: string, path: string, body?: unknown):
   }
   refuse(res);
   if (res.status >= 300 && res.status < 500) throw rejected(reasonOf(Object.values(isObject(answer.errors) ? answer.errors : {})[0]) || (typeof answer.message === 'string' ? answer.message : ''));
-  if (!res.ok || !isObject(answer.data)) throw lost();
+  if (!res.ok || !answer.data || typeof answer.data !== 'object') throw lost();
   return answer.data;
 }
 
@@ -500,6 +500,20 @@ export function parseProjects(data: unknown): TimeboxProject[] {
     .sort((a, b) => Number(b.inbox) - Number(a.inbox));
 }
 
+/** Who may get a task of this project. Names only: the browser needs no email address here. */
+export function parsePeople(data: unknown): { id: string; name: string }[] {
+  const list = Array.isArray(data) ? data : isObject(data) && Array.isArray(data.people) ? data.people : null;
+  if (!list) throw new TimeboxError('unreachable', 502, 'Daftar orang di Timebox tidak terbaca.');
+  return list
+    .filter((p): p is Record<string, unknown> => isObject(p) && Boolean(idOf(p.user_id)) && p.email !== '') // no email: the account of a team API key
+    .slice(0, 500)
+    .map((p) => ({ id: idOf(p.user_id), name: String(p.name || p.email || 'Tanpa nama').slice(0, 200) }))
+    .sort((a, b) => a.name.localeCompare(b.name, 'id'));
+}
+
+/** The user's own id in Timebox, to mark them in the list of people. */
+const ownId = (data: unknown): string | null => (isObject(data) && isObject(data.user) && idOf(data.user.id)) || null;
+
 /** A link is only passed on when it points to Timebox itself (any subdomain of the server's domain). */
 function timeboxLink(base: string, raw: unknown): string | null {
   if (typeof raw !== 'string') return null;
@@ -584,6 +598,29 @@ async function draftFor(env: WorkerEnv, url: URL, user: PublicUser) {
   return buildTaskDraft({ title: row.title, projectName: project?.name, error: skema?.bukti, events: record.events, link: `${base}/recordings/${projectId}/${runId}` });
 }
 
+/** Assignee, due date and estimate: each is optional and left out when empty. */
+function taskFields(body: Record<string, unknown>): Record<string, unknown> {
+  const { assigneeId: who, dueDate: due, point } = body;
+  const fields: Record<string, unknown> = {};
+  if (who !== undefined && who !== '') {
+    if (typeof who !== 'string' || !PROJECT_ID_RE.test(who)) throw httpError(400, 'Orang yang ditugaskan tidak valid.');
+    fields.assignee_id = who;
+  }
+  if (due !== undefined && due !== '') {
+    const day = typeof due === 'string' && /^20\d\d-\d\d-\d\d$/.test(due) ? new Date(`${due}T00:00:00Z`) : null;
+    if (!day || Number.isNaN(day.getTime()) || day.toISOString().slice(0, 10) !== due) throw httpError(400, 'Tenggat tidak valid.');
+    fields.due_date = due;
+  }
+  if (point !== undefined && point !== null) {
+    const tenths = typeof point === 'number' ? Math.round(point * 10) : NaN;
+    if (!(tenths >= POINT_MIN * 10 && tenths <= POINT_MAX * 10) || Math.abs(tenths - (point as number) * 10) > 1e-6) {
+      throw httpError(400, 'Poin harus 0,1 sampai 8, dengan kelipatan 0,1.');
+    }
+    fields.point = tenths / 10;
+  }
+  return fields;
+}
+
 async function createTask(cfg: Config, env: WorkerEnv, user: PublicUser, body: Record<string, unknown>): Promise<{ ok: true; url: string | null }> {
   await failedRun(env, body.projectId, body.runId, user);
   const title = typeof body.title === 'string' ? redactText(body.title).replace(/\s+/g, ' ').trim() : '';
@@ -592,7 +629,7 @@ async function createTask(cfg: Config, env: WorkerEnv, user: PublicUser, body: R
   if (description.length > TASK_DESCRIPTION_MAX) throw httpError(400, `Deskripsi maksimal ${TASK_DESCRIPTION_MAX} karakter.`);
   const project = body.timeboxProjectId ?? '';
   if (typeof project !== 'string' || !PROJECT_ID_RE.test(project)) throw httpError(400, 'Proyek Timebox tidak valid.');
-  const task = { content: title, ...(description ? { description } : {}), ...(project ? { project_id: project } : {}) };
+  const task = { content: title, ...(description ? { description } : {}), ...(project ? { project_id: project } : {}), ...taskFields(body) };
   const result = await callAsUser(cfg, user.id, { tool: 'add_tasks', args: { tasks: [task] }, writes: true, rest: (key) => callRest(cfg, key, '/app/v1/tasks', task) });
   return { ok: true, ...parseCreatedTask(result, cfg.base) };
 }
@@ -666,7 +703,7 @@ async function handleCallback(request: Request, url: URL, env: WorkerEnv): Promi
   }
 }
 
-const LIMITS: Record<string, number> = { status: 60, draft: 60, projects: 30, connect: 10, key: 10, disconnect: 10, 'folder-project': 30, tasks: 20 };
+const LIMITS: Record<string, number> = { status: 60, draft: 60, projects: 30, people: 60, connect: 10, key: 10, disconnect: 10, 'folder-project': 30, tasks: 20 };
 
 /** null = not a Timebox route. Signed-in session only: an API key never reaches a user's Timebox account. */
 export async function handleTimeboxRoutes(request: Request, url: URL, env: WorkerEnv): Promise<Response | null> {
@@ -675,7 +712,7 @@ export async function handleTimeboxRoutes(request: Request, url: URL, env: Worke
   const action = url.pathname.slice('/api/replay/timebox/'.length);
   if (action === 'callback' && request.method === 'GET') return handleCallback(request, url, env);
   if (!Object.hasOwn(LIMITS, action)) return reply({ error: 'Endpoint tidak ditemukan.' }, 404);
-  const reads = action === 'status' || action === 'draft' || action === 'projects';
+  const reads = action === 'status' || action === 'draft' || action === 'projects' || action === 'people';
   if (request.method !== (reads ? 'GET' : 'POST')) return reply({ error: 'Metode tidak didukung.' }, 405);
   if (!reads && !originOk(request)) return reply({ error: 'Asal permintaan tidak diizinkan.' }, 403);
   const auth = await requireAuth(request, env.DB);
@@ -722,7 +759,14 @@ export async function handleTimeboxRoutes(request: Request, url: URL, env: Worke
     }
     if (action === 'projects') {
       const folderProject = await folderDefault(env, url, user);
-      return reply({ folderProject, projects: parseProjects((await callAsUser(cfg, user.id, { tool: 'get_overview', args: {}, rest: (key) => readOverview(cfg, key) })).data) });
+      const { data } = await callAsUser(cfg, user.id, { tool: 'get_overview', args: {}, rest: (key) => readOverview(cfg, key) });
+      return reply({ folderProject, me: ownId(data), projects: parseProjects(data) });
+    }
+    if (action === 'people') {
+      const project = url.searchParams.get('project') || '';
+      if (!project || !PROJECT_ID_RE.test(project)) return reply({ error: 'Proyek Timebox tidak valid.' }, 400);
+      const { data } = await callAsUser(cfg, user.id, { tool: 'list_people', args: { project_id: project }, rest: (key) => callRest(cfg, key, `/app/v1/projects/${project}/people`) });
+      return reply({ people: parsePeople(data) });
     }
     return reply(await createTask(cfg, env, user, body));
   } catch (e) {

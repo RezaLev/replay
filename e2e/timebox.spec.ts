@@ -71,14 +71,19 @@ test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({
   });
 
   await test.step('Tugas dibuat di proyek pilihan, dengan tautan ke tugasnya', async () => {
+    await expect(dialog.getByLabel('Ditugaskan ke')).toBeDisabled(); // Inbox: nobody to choose
     await dialog.getByLabel('Proyek Timebox').selectOption({ label: 'Tim QA · Web' });
+    await expect(dialog.getByLabel('Ditugaskan ke').locator('option')).toHaveText(['Belum ditugaskan', 'Adi', 'Reza (Anda)']);
+    await dialog.getByLabel('Ditugaskan ke').selectOption({ label: 'Adi' });
+    await dialog.getByLabel('Tenggat').fill('2027-01-05');
+    await dialog.getByLabel('Poin (jam)').fill('1.5');
     await shot('connected');
     mock.expireAccess(); // the server renews the token by itself
     await dialog.getByRole('button', { name: 'Buat tugas', exact: true }).click();
     await expect(dialog.getByRole('status')).toContainText('Tugas dibuat di Web');
     await expect(dialog.getByRole('link', { name: 'Buka tugas di Timebox' })).toHaveAttribute('href', `${mock.base}/app/task/t-1`);
     expect(mock.tasks).toHaveLength(1);
-    expect(mock.tasks[0]).toMatchObject({ content: 'Bayar kartu gagal', project_id: 'p-web' });
+    expect(mock.tasks[0]).toMatchObject({ content: 'Bayar kartu gagal', project_id: 'p-web', assignee_id: 'u-adi', due_date: '2027-01-05', point: 1.5 });
     await shot('created');
     await dialog.getByRole('button', { name: 'Selesai' }).click();
   });

@@ -399,6 +399,31 @@ test('default project of a folder: the owner sets it, everyone who makes a task 
   assert.equal(sqlite.prepare('SELECT COUNT(*) AS n FROM folder_timebox').get()!.n, 0);
 });
 
+test('assignee, due date and points: the same over OAuth and with an API key', async () => {
+  mock.keys.set(API_KEY, ['create', 'read']);
+  for (const via of ['oauth', 'key']) {
+    if (via === 'oauth') await connect('owner');
+    else await api('owner', 'key', { key: API_KEY });
+    assert.equal((await api('owner', 'projects')).body.me, 'u-me', via);
+    // sorted, without the account of a team key, and without email addresses
+    assert.deepEqual((await api('owner', 'people?project=p-web')).body, { people: [{ id: 'u-adi', name: 'Adi' }, { id: 'u-me', name: 'Reza' }] }, via);
+    assert.deepEqual((await api('owner', 'people?project=p-inbox')).body, { people: [] }, via);
+    mock.tasks.length = 0;
+    assert.equal((await api('owner', 'tasks', task({ timeboxProjectId: 'p-web', assigneeId: 'u-adi', dueDate: '2027-02-28', point: 0.3 }))).status, 200, via);
+    assert.deepEqual({ ...mock.tasks[0], id: 0 }, { id: 0, content: 'Tes gagal: login', description: 'Langkah', project_id: 'p-web', assignee_id: 'u-adi', due_date: '2027-02-28', point: 0.3 }, via);
+    await api('owner', 'tasks', task({ assigneeId: '', dueDate: '', point: null }));
+    assert.deepEqual(Object.keys(mock.tasks[1]).sort(), ['content', 'description', 'id'], via);
+  }
+  mock.tasks.length = 0;
+  for (const bad of [{ assigneeId: 'a b' }, { assigneeId: 5 }, { dueDate: '2027-02-30' }, { dueDate: 'besok' }, { dueDate: 5 }, { point: 0 }, { point: 8.1 }, { point: 0.25 }, { point: '2' }, { point: -1 }]) {
+    assert.equal((await api('owner', 'tasks', task(bad))).status, 400, JSON.stringify(bad));
+  }
+  assert.equal(mock.tasks.length, 0);
+  assert.equal((await api('owner', 'people?project=../../x')).status, 400);
+  assert.equal((await api('owner', 'people')).status, 400);
+  assert.equal((await api('single', 'people?project=p-web')).body.code, 'not_connected');
+});
+
 test('access: only people who can read the recording, only failed ones, never an API key', async () => {
   for (const user of ['owner', 'folder', 'single', 'boss']) {
     await connect(user);

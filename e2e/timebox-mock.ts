@@ -48,6 +48,16 @@ const PROJECTS = [
   { id: 'p-inbox', name: 'Inbox', is_inbox: true, is_joined: true, workspace_name: null },
 ];
 
+const ME = 'u-me';
+/** A project nobody else sees has no people. */
+const PEOPLE: Record<string, unknown[]> = {
+  'p-web': [
+    { user_id: ME, name: 'Reza', email: 'reza@timebox.test' },
+    { user_id: 'u-bot', name: 'Replay Bot', email: '' },
+    { user_id: 'u-adi', name: 'Adi', email: 'adi@timebox.test' },
+  ],
+};
+
 export async function startTimeboxMock(port = 0): Promise<TimeboxMock> {
   const clients = new Map<string, string[]>();
   const codes = new Map<string, { client: string; redirect: string; challenge: string }>();
@@ -135,7 +145,9 @@ export async function startTimeboxMock(port = 0): Promise<TimeboxMock> {
       if (!access) return no(401, 'unauthorized', 'Unauthorized', { detail: ['Invalid API key'] });
       const route = `${req.method} ${url.pathname}`;
       if (!access.includes(route.startsWith('GET') ? 'read' : 'create')) return no(403, 'api_key_access', 'Forbidden');
-      if (route === 'GET /app/v1/overview') return json(200, { data: { user: {}, projects: PROJECTS }, message: 'OK' });
+      if (route === 'GET /app/v1/overview') return json(200, { data: { user: { id: ME }, projects: PROJECTS }, message: 'OK' });
+      const ofProject = /^GET \/app\/v1\/projects\/([\w-]+)\/people$/.exec(route)?.[1];
+      if (ofProject) return json(200, { data: PEOPLE[ofProject] ?? [], message: 'OK' });
       if (route !== 'POST /app/v1/tasks') return no(404, 'not_found', 'Not found');
       const mode = mock.failNext;
       mock.failNext = '';
@@ -175,7 +187,8 @@ export async function startTimeboxMock(port = 0): Promise<TimeboxMock> {
 
       let result: Record<string, unknown>;
       const ok = (data: unknown) => ({ ...(mock.protocol === 'stateless' ? { resultType: 'complete' } : {}), content: [{ type: 'text', text: JSON.stringify(data) }], ...(mock.structured ? { structuredContent: data } : {}), isError: false });
-      if (rpc.params?.name === 'get_overview') result = ok({ today: '2026-12-31', projects: PROJECTS, tasks: [{ id: 't-0', content: 'lain' }] });
+      if (rpc.params?.name === 'get_overview') result = ok({ today: '2026-12-31', user: { id: ME }, projects: PROJECTS, tasks: [{ id: 't-0', content: 'lain' }] });
+      else if (rpc.params?.name === 'list_people') result = ok({ people: PEOPLE[(rpc.params.arguments as { project_id: string }).project_id] ?? [] });
       else if (rpc.params?.name === 'add_tasks') {
         const mode = mock.failNext;
         mock.failNext = '';

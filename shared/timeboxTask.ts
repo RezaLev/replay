@@ -5,6 +5,9 @@ import { redactText } from './redactText.ts';
 
 export const TASK_TITLE_MAX = 500; // Timebox: "the title, 1-500 characters"
 export const TASK_DESCRIPTION_MAX = 10_000;
+/** Timebox: the estimate in hours, 0.1 to 8 in steps of 0.1. */
+export const POINT_MIN = 0.1;
+export const POINT_MAX = 8;
 const MAX_STEPS = 30;
 const MAX_REQUESTS = 5;
 const MAX_CONSOLE = 3;
