@@ -154,9 +154,23 @@ function App() {
   }, [route, libraryLoading, authUser]);
 
   useEffect(() => {
-    fetch('/api/auth/me').then(r => r.ok ? r.json() : Promise.reject())
-      .then(d => { setAuthUser(d.user); refreshProjects(); })
-      .catch(() => { location.href = '/login'; });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const toLogin = () => { location.href = '/login'; };
+    const check = async (retries: number) => {
+      try {
+        const r = await fetch('/api/auth/me');
+        if (r.status >= 500) throw new Error(`HTTP ${r.status}`);
+        if (!r.ok) return toLogin();
+        setAuthUser((await r.json()).user);
+        refreshProjects();
+      } catch {
+        // No answer is not "signed out": Safari and Firefox also end up here when the user already opens another page.
+        if (retries > 0) timer = setTimeout(() => check(retries - 1), 1000);
+        else toLogin();
+      }
+    };
+    check(3);
+    return () => clearTimeout(timer);
   }, []);
 
   useEffect(() => {

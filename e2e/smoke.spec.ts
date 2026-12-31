@@ -64,3 +64,16 @@ test('smoke: login admin, library, unggah rekaman, tampilan folder', async ({ pa
     await expect(page).toHaveURL(/\/$/);
   });
 });
+
+test('cek login terputus: tetap di halaman yang dibuka; hanya jawaban 401 yang mengirim ke login', async ({ page, context }) => {
+  await login(page);
+  let calls = 0;
+  await page.route('**/api/auth/me', (r) => (++calls === 1 ? r.abort() : r.continue()));
+  await page.goto('/panduan');
+  await expect(page.getByRole('navigation').first()).toBeVisible();
+  expect(calls).toBeGreaterThan(1);
+  await expect(page).toHaveURL(/\/panduan$/);
+  await context.clearCookies();
+  await page.goto('/panduan');
+  await expect(page).toHaveURL(/\/login/);
+});
