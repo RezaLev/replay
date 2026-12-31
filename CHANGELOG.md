@@ -2,6 +2,22 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.16.0 (2026-12-31): Tren, diskusi, dugaan AI, dan hapus otomatis
+
+Kit `185dfb5b3101`
+
+- **Tempat sampah sekarang dikosongkan otomatis: rekaman terhapus permanen setelah 30 hari di sana.** Rekaman yang sudah ada di Tempat sampah mendapat 30 hari penuh sejak versi ini.
+- **Hapus otomatis per folder** lewat menu ⋯ folder: rekaman yang lebih lama dari 30, 60, 90, 180, atau 365 hari pindah ke Tempat sampah. Bawaannya mati, dan rekaman yang diarsipkan tidak ikut.
+- **Tab Tren di folder**: tingkat keberhasilan per minggu, tes yang paling sering gagal, dan tes yang makin lambat.
+- **Diskusi di langkah rekaman**: balas catatan dan sebut orang dengan `@`. Diskusi tidak tampil di tautan publik.
+- **Dugaan AI untuk rekaman gagal.** Tombol **Salin prompt analisis** memberi agent Anda bahan untuk mencari penyebabnya. Hasilnya tampil di halaman rekaman, dan tiap buktinya bisa diklik ke detik terkait.
+- **Email saat ada tes gagal**: satu email per batch, diatur di menu ⋯ folder → **Notifikasi email**. Bawaannya mati, dan penerimanya boleh orang yang tidak punya akun Replay.
+- **Buat tugas Timebox dari rekaman gagal**, bila server mengaktifkannya. Di server lain ada tombol **Salin untuk Timebox**.
+- **Status Tidak stabil hanya melihat 5 percobaan terakhir**, jadi tes yang sudah diperbaiki tidak terus ditandai.
+- Di ponsel, judul rekaman tampil sampai dua baris dan tidak lagi cepat terpotong.
+- Server Node tidak lagi mati saat koneksi ke Postgres terputus, misalnya ketika Postgres di-restart.
+- Perbarui kit agar agent Anda bisa menyimpan dugaan penyebab. Cara merekam tidak berubah.
+
 ## 1.15.0 (2026-12-30): Rekaman yang dihapus bisa dipulihkan
 
 Kit `fd390793c036`
