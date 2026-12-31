@@ -2,6 +2,10 @@
 
 Perubahan Replay per versi, terbaru di atas. Isi file ini tampil di halaman Changelog; cara merilis ada di docs/operations.md.
 
+## 1.19.0 (2026-12-31): Proyek Timebox per folder
+
+- **Tiap folder bisa punya proyek Timebox default**, lewat menu ⋯ folder → **Proyek Timebox**. Proyek itu langsung terpilih saat membuat tugas dari rekaman gagal di folder tersebut, juga untuk orang yang Anda beri akses. Menunya muncul setelah Timebox terhubung.
+
 ## 1.18.0 (2026-12-31): Timebox bisa dengan API key
 
 - **Timebox bisa dihubungkan dengan API key**, selain lewat halaman izin. Buat key di Timebox (Settings → API keys, akses create dan read), lalu tempel lewat **Pakai API key** di Pengaturan atau di dialog Buat tugas Timebox. Key disimpan terenkripsi.
