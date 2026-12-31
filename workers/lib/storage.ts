@@ -18,6 +18,7 @@ import {
   type GuideData,
   type GuideUpload,
 } from '../../shared/guide.ts';
+import { orderedEvents, parseFailureAnalysis } from '../../shared/failureAnalysis.ts';
 import { normalizeRunStatus } from '../../shared/status.ts';
 import { isAppium } from '../../shared/recordingKind.ts';
 import { RUN_ORDER_SQL } from '../../shared/runOrder.ts';
@@ -892,6 +893,8 @@ export interface ManageRunInput {
   expiresIn?: string;
   index?: number;
   note?: string;
+  /** action=failure-analysis: {cause, evidence, suggestion, agent}; an empty cause removes it. */
+  analysis?: unknown;
 }
 
 export async function manageRunAction(
@@ -1004,6 +1007,9 @@ export async function manageRunAction(
     if (!validGuideNote(index, note)) throw httpError(400, 'Deskripsi langkah tidak valid.');
     const notes = withGuideNote(record.guideNotes, index, note as string);
     if (notes) record.guideNotes = notes; else delete record.guideNotes;
+  } else if (action === 'failure-analysis') {
+    const analysis = parseFailureAnalysis(input.analysis, record);
+    if (analysis) record.failureAnalysis = analysis; else delete record.failureAnalysis;
   } else {
     throw httpError(400, 'Aksi tidak dikenal.');
   }
@@ -1094,19 +1100,21 @@ interface RawEventLike {
 }
 
 function summarizeRunFailure(projectName: string, record: RunRecord) {
-  const raw = (Array.isArray(record.events) ? record.events : []) as RawEventLike[];
+  const raw = orderedEvents(record.events as RawEventLike[] | undefined); // player order, so `index` = the player's step number
   const annotations = record.annotations || {};
   const steps = raw
-    .filter((e) => typeof e?.langkah === 'string')
-    .map((e, index) => ({
+    .filter(({ item: e }) => typeof e?.langkah === 'string')
+    .map(({ item: e, event }, index) => ({
       index,
+      event,
       langkah: e.langkah!,
       waktu: e.waktu || e.timestamp || e.time || null,
       ...(annotations[index] ? { note: annotations[index] } : {}),
     }));
   const failedRequests = raw
-    .filter((e) => e?.metode && e?.url && (e.status ?? 0) >= 400)
-    .map((e) => ({
+    .filter(({ item: e }) => e?.metode && e?.url && (e.status ?? 0) >= 400)
+    .map(({ item: e, event }) => ({
+      event,
       metode: e.metode,
       url: e.url,
       status: e.status,
@@ -1115,8 +1123,9 @@ function summarizeRunFailure(projectName: string, record: RunRecord) {
       response: e.response ?? null,
     }));
   const consoleErrors = raw
-    .filter((e) => (e?.type === 'console' || e?.jenis === 'console') && (e.level === 'error' || e.level === 'warning'))
-    .map((e) => ({
+    .filter(({ item: e }) => (e?.type === 'console' || e?.jenis === 'console') && (e.level === 'error' || e.level === 'warning'))
+    .map(({ item: e, event }) => ({
+      event,
       level: e.level,
       message: e.message || e.pesan || '',
       waktu: e.waktu || e.timestamp || e.time || null,
@@ -1575,6 +1584,7 @@ export async function commitUpload(
     events,
     ...(annotations ? { annotations } : {}),
     ...(guideNotes ? { guideNotes } : {}),
+    // failureAnalysis is not carried over: it describes the previous result.
   };
 
   await bucket.put(runJsonKey(row.project_id, row.run_id), JSON.stringify(record, null, 2), {

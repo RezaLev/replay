@@ -22,6 +22,7 @@ import FolderDialog from './FolderDialog.tsx';
 import Toast, { type ToastMessage } from './Toast.tsx';
 import { copyRunCommand } from './RerunButton.tsx';
 import { isAppium } from '../shared/recordingKind.ts';
+import { analysisPrompt, cleanFailureAnalysis } from '../shared/failureAnalysis.ts';
 import GettingStarted, { markStep, useGettingStarted } from './GettingStarted.tsx';
 import {
   ManageDialog,
@@ -191,6 +192,7 @@ function App() {
           events: data.events || [],
           annotations: data.annotations || {},
           guideNotes: cleanGuideNotes(data.guideNotes),
+          analysis: cleanFailureAnalysis(data.failureAnalysis),
           meta: { projectId, runId },
           videoSrc: data.video,
           appium: isAppium(data),
@@ -337,6 +339,27 @@ function App() {
     if (!res.ok) throw Error(result.error || 'Deskripsi gagal disimpan.');
     setRecording(r => (r ? { ...r, guideNotes: withGuideNote(r.guideNotes, index, note) || {} } : r));
     showToast(note.trim() ? 'Deskripsi disimpan.' : 'Deskripsi dihapus.');
+  }
+
+  async function deleteAnalysis(meta: { projectId: string; runId: string }) {
+    const res = await fetch('/api/replay/recordings/action', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'failure-analysis', ...meta, analysis: { cause: '' } }),
+    });
+    const result = await res.json().catch(() => ({}));
+    if (!res.ok) throw Error(result.error || 'Analisis gagal dihapus.');
+    setRecording(r => (r?.meta?.runId === meta.runId ? { ...r, analysis: null } : r));
+    showToast('Analisis dihapus.');
+  }
+
+  async function copyAnalysisPrompt(meta: { projectId: string; runId: string }) {
+    try {
+      await navigator.clipboard.writeText(analysisPrompt(meta.projectId, meta.runId));
+      showToast('Prompt disalin. Muat ulang halaman ini setelah agent selesai.');
+    } catch {
+      showToast('Gagal menyalin ke clipboard.', 'error');
+    }
   }
 
   async function logout() {
@@ -544,6 +567,8 @@ function App() {
                   playlist={playlist}
                   onAnnotate={recording.demo || !recording.meta || !canManagePlayer ? null : (i, n) => annotate(i, n, recording.meta!)}
                   onGuideNote={recording.demo || !recording.meta || !canManagePlayer ? null : (i, n) => saveGuideNote(i, n, recording.meta!)}
+                  onDeleteAnalysis={recording.meta && canManagePlayer && !playerRun?.deleted ? () => deleteAnalysis(recording.meta!) : null}
+                  onCopyAnalysisPrompt={recording.meta && canManagePlayer && !playerRun?.deleted ? () => copyAnalysisPrompt(recording.meta!) : null}
                   onBack={() => navigate({ view: 'library', tab: 'recordings', folderId: activeFolderId })}
                 />
               </>
