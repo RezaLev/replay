@@ -458,7 +458,7 @@ export function createPostgresPoolFromEnv(env: Record<string, string | undefined
   const connectionString = env.DATABASE_URL || env.POSTGRES_URL;
   const sslMode = (env.PGSSL || env.PGSSLMODE || '').toLowerCase();
   const ssl = sslMode === 'true' || sslMode === 'require' ? { rejectUnauthorized: false } : undefined;
-  return new pg.Pool({
+  const pool = new pg.Pool({
     ...(connectionString
       ? { connectionString }
       : {
@@ -471,4 +471,10 @@ export function createPostgresPoolFromEnv(env: Record<string, string | undefined
     ssl,
     max: env.PGPOOL_MAX ? Number(env.PGPOOL_MAX) : 10,
   });
+  // Postgres restarting or dropping connections emits 'error' on the pool (idle ones) or on the client (between two queries
+  // of a transaction). Without a listener Node exits; with one, the pool opens new connections for the next queries.
+  const lost = (err: Error) => console.error('Koneksi Postgres terputus:', err.message);
+  pool.on('error', lost);
+  pool.on('connect', (client) => client.on('error', lost));
+  return pool;
 }

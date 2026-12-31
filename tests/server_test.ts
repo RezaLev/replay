@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { createNodeAppHandler, toWebRequest } from '../server/app.ts';
 import { createSmtpMailerFromEnv, readSmtpConfigFromEnv } from '../server/email.ts';
 import pg from 'pg';
-import { createPostgresD1Adapter, ensurePostgresSchema, toPostgresSql, type PgPoolLike, type PgQueryable } from '../server/postgres.ts';
+import { createPostgresD1Adapter, createPostgresPoolFromEnv, ensurePostgresSchema, toPostgresSql, type PgPoolLike, type PgQueryable } from '../server/postgres.ts';
 import { importScenarios, reportData } from '../workers/lib/storage.ts';
 import { presignR2PutUrl } from '../workers/lib/sigv4.ts';
 import type {
@@ -191,6 +191,42 @@ test('PostgresD1Adapter binds queries and wraps batch in a transaction', async (
     ['BEGIN', 'INSERT INTO projects VALUES ($1, $2)', 'INSERT INTO runs VALUES ($1, $2)', 'ROLLBACK'],
   );
   assert.equal(released, 2);
+});
+
+test('a Postgres restart does not take the server down: dropped connections are replaced', async (t) => {
+  const adminUrl = process.env.TEST_PG_ADMIN_URL || 'postgres://postgres@127.0.0.1:5432/postgres';
+  const admin = new pg.Client({ connectionString: adminUrl, connectionTimeoutMillis: 2000 });
+  try {
+    await admin.connect();
+  } catch {
+    return t.skip(`Postgres is not reachable (TEST_PG_ADMIN_URL, default 127.0.0.1:5432)`);
+  }
+  const logged = t.mock.method(console, 'error', () => {});
+  const pool = createPostgresPoolFromEnv({ DATABASE_URL: adminUrl });
+  try {
+    const pid = async (q: { query: pg.Pool['query'] }) => Number((await q.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+    // Ends one connection the way a restart does. An 'error' event nobody listens to would end this process.
+    const drop = async (backend: number) => {
+      const before = logged.mock.callCount();
+      await admin.query('SELECT pg_terminate_backend($1)', [backend]);
+      for (let i = 0; i < 200 && logged.mock.callCount() === before; i++) await new Promise((r) => setTimeout(r, 10));
+      assert.ok(logged.mock.callCount() > before);
+    };
+    const idle = await pid(pool);
+    await drop(idle);
+    assert.notEqual(await pid(pool), idle);
+
+    const client = await pool.connect(); // in a transaction, between two queries
+    await client.query('BEGIN');
+    const busy = await pid(client);
+    await drop(busy);
+    await assert.rejects(client.query('SELECT 1'));
+    client.release();
+    assert.notEqual(await pid(pool), busy);
+  } finally {
+    await pool.end();
+    await admin.end();
+  }
 });
 
 test('pertama tercatat: an old Postgres database upgrades at boot without losing rows; the date survives re-imports', async (t) => {
