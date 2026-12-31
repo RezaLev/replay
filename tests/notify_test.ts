@@ -286,6 +286,34 @@ scenario('a refused email is retried at most twice, without mailing the others a
   assert.deepEqual(await w.sweep(retry1), { sent: 0, failed: 0 });
 });
 
+scenario('suggestions: people the owner already knows, never other accounts, and who still needs access', async (w) => {
+  const suggested = async (as = 'owner') => ((await w.api(null, as)).body as unknown as { suggestions: { email: string; kind: string; access: boolean }[] }).suggestions;
+  const item = (email: string, kind: string, access: boolean) => ({ email, kind, access });
+  for (const name of ['member', 'elsewhere', 'viewer', 'stranger']) await w.user(name);
+  await w.user('blocked', 'user', 'blocked');
+  await w.user('invited', 'user', 'pending');
+  for (const name of ['member', 'blocked', 'invited']) await w.share(name);
+  const [other, foreign] = [randomHex(8), randomHex(8)];
+  for (const [id, by] of [[other, 'owner'], [foreign, 'stranger']]) {
+    await w.exec("INSERT INTO projects (id, name, path, owner_user_id, created_at) VALUES (?, 'Lain', ?, ?, 'x')", id, `/${id}`, by);
+    for (const email of [`klien-${by}@luar.test`, `henti-${by}@luar.test`]) await w.exec("INSERT INTO notify_recipients (project_id, email, created_at) VALUES (?, ?, 'x')", id, email);
+  }
+  const shareIn = (id: string, project: string, type: string, scope: string, who: string) =>
+    w.exec("INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES (?, ?, ?, ?, ?, 'owner', 'x')", id, type, project, scope, who);
+  await shareIn('e', other, 'folder', '', 'elsewhere');
+  await shareIn('v', w.projectId, 'recording', '1'.repeat(20), 'viewer'); // one recording is not the folder
+  await w.exec("INSERT INTO notify_optouts (project_id, email, created_at) VALUES (?, 'henti-owner@luar.test', 'x')", w.projectId);
+
+  const known = [item('member@team.test', 'user', true), item('owner@team.test', 'user', true), item('klien-owner@luar.test', 'outside', true), item('elsewhere@team.test', 'user', false), item('viewer@team.test', 'user', false)];
+  assert.deepEqual(await suggested(), known);
+  for (const s of known) assert.equal((await w.api({ action: 'add', email: s.email })).status, s.access ? 200 : 400, s.email);
+  assert.equal((await w.api(null, 'member')).status, 403);
+  assert.equal(await suggested('member'), undefined);
+
+  await w.exec("UPDATE users SET role = 'admin' WHERE id = 'owner'"); // may list every account anyway
+  assert.deepEqual((await suggested()).map((s) => s.email).sort(), ['admin@team.test', ...known.map((s) => s.email), 'stranger@team.test'].sort());
+});
+
 scenario('a Replay user who lost access, is blocked or was deleted gets nothing', async (w) => {
   await w.enable();
   for (const name of ['keeps', 'revoked', 'blocked', 'deleted']) {

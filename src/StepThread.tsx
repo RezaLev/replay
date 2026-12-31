@@ -143,6 +143,11 @@ function Composer({ talk, index, autoFocus, onClose }: { talk: DiscussionControl
   const active = Math.min(picked, matches.length - 1);
 
   const listed = matches.length > 0;
+  /** Why "@…" offers nobody; nothing while a full address of the list is typed. */
+  const nobody = !mention || mention.from === dismissed || listed ? ''
+    : !talk.people.length ? 'Belum ada orang lain yang bisa disebut. Bagikan rekaman atau foldernya dulu, lalu coba lagi.'
+      : talk.people.some(p => p.toLowerCase() === mention.query) ? ''
+        : `Tidak ada orang yang cocok dengan “${mention.query}”.`;
   useEffect(() => { if (listed) document.getElementById(listId)?.scrollIntoView({ block: 'nearest' }); }, [listId, listed]);
   useEffect(() => { document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: 'nearest' }); }, [listId, active]);
   /** Field and Kirim button in view, also after a new reply pushed them down. */
@@ -175,7 +180,8 @@ function Composer({ talk, index, autoFocus, onClose }: { talk: DiscussionControl
       if ((e.key === 'Enter' || e.key === 'Tab') && !e.shiftKey) { e.preventDefault(); pick(matches[active]); return; }
       if (e.key === 'Escape') { e.preventDefault(); setDismissed(mention!.from); return; }
     }
-    if (e.key === 'Escape' && !text.trim()) onClose();
+    if (e.key === 'Escape' && nobody) { e.preventDefault(); setDismissed(mention!.from); }
+    else if (e.key === 'Escape' && !text.trim()) onClose();
     else if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); void send(); }
   };
 
@@ -200,6 +206,7 @@ function Composer({ talk, index, autoFocus, onClose }: { talk: DiscussionControl
           ))}
         </ul>
       )}
+      <p className="st-nobody" role="status">{nobody}</p>
       {error && <p className="rp-note-error" role="alert">{error}</p>}
       <div className="st-send">
         <p id={`${listId}-hint`}>{text.length > COMMENT_MAX_LENGTH - 200 ? `${text.length}/${COMMENT_MAX_LENGTH} karakter` : 'Tidak tampil di tautan publik.'}</p>

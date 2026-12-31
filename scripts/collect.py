@@ -262,6 +262,13 @@ def drop_uploaded(folder, reply, meta, video):
         return False
     return True
 
+FAILED_UPLOADS = []  # titles of failed tests uploaded by this process
+
+def offer_analysis():
+    """Last line for the agent that runs this: failed tests are on the server, so ask the user (SKILL.md 3b). Nobody to ask in CI."""
+    if FAILED_UPLOADS and os.environ.get('CI', '').strip().lower() in ('', '0', 'false'):
+        print(f'Replay: {len(FAILED_UPLOADS)} rekaman tes gagal sudah ada di server. Tawarkan ke pengguna untuk menganalisis penyebabnya (SKILL.md 3b).', file=sys.stderr)
+
 def save_run(folder, project_meta, meta, skema, guide, gimages, video):
     """Write one recording to its local folder (video already there) and upload it when REPLAY_URL/REPLAY_API_KEY are set.
     After a complete upload an installed kit deletes the folder again, see drop_uploaded."""
@@ -280,6 +287,7 @@ def save_run(folder, project_meta, meta, skema, guide, gimages, video):
             up = upload_remote(remote_url, remote_key, project_meta, meta, folder / video if video else None)
             if isinstance(up, dict) and up.get('url'):
                 print(f'Replay: terunggah -> {remote_url.rstrip("/")}{up["url"]}', file=sys.stderr)
+                if meta.get('status') in ('failed', 'timedOut', 'interrupted'): FAILED_UPLOADS.append(meta.get('title'))
             drop_uploaded(folder, up, meta, video)
         except (OSError, urllib.error.URLError, ValueError, KeyError) as err:
             print(f'Replay: gagal unggah ke {remote_url} ({err}); tersimpan lokal.', file=sys.stderr)
@@ -328,5 +336,5 @@ def collect(report, project, title, root=None):
         save_run(folder, project_meta, meta, redact_values(skema,secrets), (trace or {}).get('guide'), (trace or {}).get('guideImages') or {}, video); count+=1
     return count
 if __name__=='__main__':
-    try: print(f'Replay: {collect(Path(sys.argv[1]).resolve(),Path(sys.argv[2]),sys.argv[3])} rekaman diproses',file=sys.stderr)
+    try: print(f'Replay: {collect(Path(sys.argv[1]).resolve(),Path(sys.argv[2]),sys.argv[3])} rekaman diproses',file=sys.stderr); offer_analysis()
     except (OSError,ValueError,KeyError,TypeError,IndexError) as e: print(f'Replay: gagal menyimpan hasil: {e}',file=sys.stderr);sys.exit(1)

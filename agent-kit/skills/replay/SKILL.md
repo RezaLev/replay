@@ -63,7 +63,7 @@ Jika hanya ingin memproses file `report.json` Playwright yang sudah ada:
 python3 "<skill-dir>/scripts/collect.py" /path/ke/report.json /path/ke/repo "Judul pengujian"
 ```
 
-`collect.py` mengunggah gambar Panduan lewat URL presigned (`guideUploadUrls`) lalu mencetak `Replay: terunggah -> <url>`. Setelah itu tetap lakukan verifikasi di bagian 3, dan analisis tes yang gagal (3b).
+`collect.py` mengunggah gambar Panduan lewat URL presigned (`guideUploadUrls`) lalu mencetak `Replay: terunggah -> <url>`. Setelah itu tetap lakukan verifikasi di bagian 3, lalu tawarkan analisis bila ada tes yang gagal (3b).
 
 **Salinan lokal dihapus otomatis** setelah jawaban server membuktikan rekamannya lengkap (video, log, skema, langkah dan gambar Panduan). Rekaman yang gagal terunggah, belum terbukti lengkap (`Replay: salinan lokal disimpan, belum terbukti ada di server: …`), atau punya catatan lokal tetap ada di `<skill-dir>/recordings/`. `REPLAY_KEEP_LOCAL=1` mematikan penghapusan ini. Rekaman lama dari unggahan sebelumnya tidak ikut dihapus.
 
@@ -208,9 +208,15 @@ Jangan melaporkan "berhasil" sebelum memeriksa hasilnya.
 
 Bila ada yang kurang, sampaikan ke pengguna apa yang hilang dan sebabnya (mis. trace tidak aktif, gambar gagal di-PUT, API key tidak ada) — jangan diam-diam melaporkan sukses.
 
-### 3b. Analisis tes yang gagal
+### 3b. Tawarkan analisis tes yang gagal
 
-Untuk **setiap** tes gagal yang baru Anda jalankan dan unggah (butuh MCP; lewati bila pengguna memang mengharapkan tes itu gagal):
+Bila ada tes gagal yang baru Anda jalankan dan unggah, laporkan dulu hasilnya, lalu **tanya pengguna sekali** untuk semuanya, mis. "3 tes gagal: A, B, C. Mau saya analisis sekalian penyebabnya? Hasilnya tersimpan di halaman rekaman." Pakai alat tanya-jawab bila ada (pilihan: semua, sebagian, tidak). **Jangan menganalisis sebelum pengguna setuju.**
+
+- Tidak perlu bertanya: pengguna sudah meminta analisis di permintaannya (langsung kerjakan), atau sudah menolaknya di sesi ini.
+- Jangan menawarkan bila tes itu memang diharapkan gagal, MCP tidak tersedia, atau tidak ada pengguna yang bisa menjawab (CI, agent terjadwal).
+- Tes yang diulang otomatis: cukup percobaan gagal yang terakhir; lewati bila akhirnya lulus.
+
+Bila pengguna setuju, untuk tiap rekaman yang dipilih:
 
 1. Panggil `get_failure_summary` (`projectId`, `runId`; keduanya ada di URL rekaman `/recordings/<projectId>/<runId>`).
 2. Periksa kode aplikasi dan tesnya bila tersedia, lalu tentukan penyebab yang paling mungkin.

@@ -4,7 +4,7 @@ Usage: collect_mobile.py <folder> <project root> <title> [status of tests that d
 import hashlib, json, re, shutil, struct, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from collect import GUIDE_IMAGE_MAX, local_project, new_batch_id, save_run
+from collect import GUIDE_IMAGE_MAX, local_project, new_batch_id, offer_analysis, save_run
 from localize import MASK, plain_error
 from trace_capture import _redact as redact_values, iso, scrub
 
@@ -248,5 +248,5 @@ def collect_mobile(source, project, title, fallback='unknown', root=None):
 
 
 if __name__ == '__main__':
-    try: print(f'Replay: {collect_mobile(Path(sys.argv[1]).resolve(), Path(sys.argv[2]), sys.argv[3], *sys.argv[4:5])} rekaman diproses', file=sys.stderr)
+    try: print(f'Replay: {collect_mobile(Path(sys.argv[1]).resolve(), Path(sys.argv[2]), sys.argv[3], *sys.argv[4:5])} rekaman diproses', file=sys.stderr); offer_analysis()
     except (OSError, ValueError, KeyError, TypeError, IndexError) as e: print(f'Replay: gagal menyimpan hasil: {type(e).__name__}: {e}', file=sys.stderr); sys.exit(1)

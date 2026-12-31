@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import './styles/admin.css';
 import './styles/notify.css';
 import type { Project } from './types';
@@ -9,12 +9,20 @@ interface Recipient {
   state: 'active' | 'no-access' | 'unsubscribed';
 }
 
+interface Suggestion {
+  email: string;
+  kind: Recipient['kind'];
+  access: boolean;
+}
+
 interface NotifySettings {
   available: boolean;
   enabled: boolean;
   max: number;
   recipients: Recipient[];
   added?: Recipient;
+  /** Only when the settings are loaded, not after a change. */
+  suggestions?: Suggestion[];
 }
 
 const NOTE: Record<Recipient['state'], string> = {
@@ -30,6 +38,10 @@ export default function NotifyBox({ project }: { project: Project }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [added, setAdded] = useState<Recipient | null>(null);
+  const [suggestions, setSuggestions] = useState<Suggestion[]>([]);
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(-1); // option picked with the arrow keys; -1: Enter adds what is typed
+  const listId = useId();
 
   async function call(init?: RequestInit): Promise<NotifySettings | null> {
     setError('');
@@ -38,6 +50,7 @@ export default function NotifyBox({ project }: { project: Project }) {
       const body = await res.json();
       if (!res.ok) throw Error(body.error || 'Pengaturan notifikasi gagal dimuat.');
       setData(body);
+      if (body.suggestions) setSuggestions(body.suggestions);
       return body;
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Pengaturan notifikasi gagal dimuat.');
@@ -59,6 +72,8 @@ export default function NotifyBox({ project }: { project: Project }) {
     });
     if (body && action === 'add') {
       setEmail('');
+      setOpen(false);
+      setActive(-1);
       setAdded(body.added || null);
     }
     setPending(false);
@@ -72,7 +87,12 @@ export default function NotifyBox({ project }: { project: Project }) {
 
   const isPublic = project.publicVisibility === 'public';
   const full = data.recipients.length >= data.max;
-  const add = () => email.trim() && !pending && !full && act('add', email.trim());
+  const add = (address = email.trim()) => address && !pending && !full && act('add', address);
+  const query = email.trim().toLowerCase();
+  const matches = suggestions.filter((s) => s.email.includes(query) && s.email !== query && !data.recipients.some((r) => r.email === s.email));
+  const pickable = matches.filter((s) => s.access); // sorted first by the server
+  const listed = open && !full && matches.length > 0;
+  const unknown = open && !full && !listed && query !== '' && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(query);
   const owner = project.ownerEmail;
   return (
     <div className="private-share-box">
@@ -89,24 +109,57 @@ export default function NotifyBox({ project }: { project: Project }) {
         <strong>Penerima ({data.recipients.length}/{data.max})</strong>
         <small>Pengguna Replay harus sudah punya akses ke folder ini. Email di luar Replay menerima tautan publik folder, jadi bisa melihat seluruh isinya.</small>
       </div>
-      <div className="private-share-input">
+      <div className="private-share-input notify-search">
         <input
+          role="combobox"
+          aria-expanded={listed}
+          aria-controls={listed ? listId : undefined}
+          aria-activedescendant={listed && active >= 0 ? `${listId}-${active}` : undefined}
+          aria-autocomplete="list"
+          autoComplete="off"
           className="ui-input"
           type="email"
           value={email}
           disabled={full}
-          placeholder={full ? `Maksimal ${data.max} penerima` : 'Email penerima'}
+          placeholder={full ? `Maksimal ${data.max} penerima` : 'Cari atau tulis email penerima'}
           aria-label="Email penerima notifikasi"
-          onChange={(e) => setEmail(e.target.value)}
+          onChange={(e) => { setEmail(e.target.value); setOpen(true); setActive(-1); }}
+          onFocus={() => setOpen(true)}
+          onClick={() => setOpen(true)}
+          onBlur={() => { setOpen(false); setActive(-1); }}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (e.nativeEvent.isComposing) return;
+            const move = e.key === 'ArrowDown' ? 1 : e.key === 'ArrowUp' ? -1 : 0;
+            if (move && pickable.length) {
               e.preventDefault();
-              add();
+              if (!open) return setOpen(true);
+              const next = active < 0 && move < 0 ? pickable.length - 1 : (active + move + pickable.length) % pickable.length;
+              setActive(next);
+              document.getElementById(`${listId}-${next}`)?.scrollIntoView({ block: 'nearest' });
+            } else if (e.key === 'Enter') {
+              e.preventDefault();
+              add(listed ? pickable[active]?.email : undefined);
+            } else if (e.key === 'Escape' && listed) {
+              e.preventDefault(); // closes the list, not the dialog
+              setOpen(false);
+              setActive(-1);
             }
           }}
         />
-        <button type="button" className="ui-btn" disabled={pending || full || !email.trim()} onClick={add}>Tambah</button>
+        <button type="button" className="ui-btn" disabled={pending || full || !email.trim()} onClick={() => add()}>Tambah</button>
+        {listed && (
+          <ul id={listId} role="listbox" aria-label="Email yang sudah ada" className="notify-people">
+            {matches.map((s, i) => (
+              <li key={s.email} id={`${listId}-${i}`} role="option" aria-selected={i === active} aria-disabled={!s.access} onPointerDown={(e) => e.preventDefault()} onClick={() => s.access && add(s.email)}>
+                <span className="ui-avatar" aria-hidden="true">{s.email.slice(0, 1)}</span>
+                <span className="notify-people-email">{s.email}</span>
+                <small>{!s.access ? 'Belum punya akses ke folder' : s.kind === 'outside' ? 'Di luar Replay' : s.email === owner ? 'Anda' : ''}</small>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
+      {unknown && <p className="notify-unknown" role="status">Tidak ada email yang cocok. Untuk menambah email baru, tulis alamat lengkapnya lalu klik Tambah.</p>}
       {owner && !full && !data.recipients.some((r) => r.email === owner) && (
         <button type="button" className="ui-btn ui-btn-ghost notify-me" disabled={pending} onClick={() => act('add', owner)}>Tambahkan email saya</button>
       )}

@@ -82,6 +82,42 @@ test('notifikasi email: batch gagal → satu email per penerima, tautan sesuai h
     await shots(page, 'dialog');
   });
 
+  await test.step('Cari email yang sudah ada: klik, keyboard, belum punya akses, dan tidak ditemukan', async () => {
+    const list = dialog.getByRole('listbox', { name: 'Email yang sudah ada' });
+    const option = (text: string) => list.getByRole('option').filter({ hasText: text });
+    await dialog.getByRole('button', { name: `Hapus penerima ${memberEmail}` }).click();
+    await expect(dialog.getByRole('listitem').filter({ hasText: memberEmail })).toHaveCount(0);
+    await dialog.getByRole('button', { name: 'Tutup' }).focus();
+    await page.reload();
+    const again = await openNotify(page, projectName);
+    await expect(list).toHaveCount(0);
+    await field.click();
+    await expect(option(memberEmail)).toBeVisible();
+    await expect(option(outsider)).toHaveCount(0); // sudah jadi penerima
+    await field.fill(suffix.toUpperCase());
+    await expect(list.getByRole('option')).toHaveCount(2);
+    await expect(option(`tanpa-${suffix}`)).toContainText('Belum punya akses ke folder');
+    await expect(option(`tanpa-${suffix}`)).toHaveAttribute('aria-disabled', 'true');
+    await shots(page, 'saran');
+    await field.press('Escape'); // menutup daftar, bukan dialog
+    await expect(list).toHaveCount(0);
+    await expect(again).toBeVisible();
+    await field.press('ArrowDown');
+    await field.press('ArrowDown');
+    await field.press('Enter');
+    await expect(dialog.getByRole('listitem').filter({ hasText: memberEmail })).toBeVisible();
+    await expect(field).toHaveValue('');
+    await dialog.getByRole('button', { name: `Hapus penerima ${memberEmail}` }).click();
+    await field.fill('anggota-');
+    await option(memberEmail).click();
+    await expect(dialog.getByRole('listitem').filter({ hasText: memberEmail })).toBeVisible();
+    await field.fill('zzz-tidak-ada');
+    await expect(dialog.getByText('Tidak ada email yang cocok')).toBeVisible();
+    await field.fill('zzz-tidak-ada@luar.test'); // alamat lengkap: tinggal klik Tambah
+    await expect(dialog.getByText('Tidak ada email yang cocok')).toHaveCount(0);
+    await field.fill('');
+  });
+
   await test.step('Bukan pemilik: tidak ada menu dan API menolak', async () => {
     const member = await apiSession(memberEmail, password);
     expect((await member.get(`/api/replay/notify?projectId=${projectId}`)).status()).toBe(403);

@@ -896,6 +896,22 @@ class DropUploadedTest(unittest.TestCase):
         kept, err = self.save()
         self.assertFalse(kept); self.assertIn('terunggah -> https://replay.example/recordings/p/r', err)
 
+    def test_failed_tests_on_the_server_end_with_one_offer_to_analyse(self):
+        meta = lambda status: {'id': 'r', 'title': status, 'status': status, 'events': []}
+        def run(statuses, env, fail=False):
+            err = io.StringIO()
+            upload = mock.Mock(side_effect=collect.urllib.error.URLError('boom') if fail else None, return_value=self.REPLY)
+            with tempfile.TemporaryDirectory() as d, mock.patch.dict(collect.os.environ, env, clear=True), mock.patch('sys.stderr', err), \
+                    mock.patch.object(collect, 'upload_remote', upload), mock.patch.object(collect, 'FAILED_UPLOADS', []):
+                for s in statuses: collect.save_run(Path(d), {'name': 'p', 'path': '/p'}, meta(s), {}, None, {}, None)
+                collect.offer_analysis()
+            return err.getvalue().count('Tawarkan ke pengguna'), err.getvalue()
+        server = {'REPLAY_URL': 'https://replay.example', 'REPLAY_API_KEY': 'rk_x'}
+        count, err = run(['failed', 'passed', 'timedOut'], server)
+        self.assertEqual(count, 1); self.assertIn('2 rekaman tes gagal', err)
+        for statuses, env, fail in ((['passed'], server, False), (['failed'], {**server, 'CI': 'true'}, False), (['failed'], {}, False), (['failed'], server, True)):
+            self.assertEqual(run(statuses, env, fail)[0], 0, (statuses, env, fail))
+
     def test_incomplete_or_unproven_upload_keeps_it_and_says_why(self):
         for reply, why in (({'hasVideo': False}, 'video'), ({'eventCount': 0}, 'log'), ({'skema': False}, 'skema'), ({'guideSteps': 1}, 'langkah panduan'),
                            ({'guideImages': 0}, 'gambar panduan'), ({'guideMissingImages': ['001.webp']}, 'gambar panduan'), ({'ok': False}, 'jawaban server')):

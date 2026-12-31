@@ -30,6 +30,8 @@
 .st-people li { display: flex; align-items: center; gap: 8px; min-height: 36px; padding: 4px 8px; border-radius: var(--radius-sm); font-size: 13px; cursor: pointer; }
 .st-people li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
 .st-people li[aria-selected="true"], .st-people li:hover { background: var(--accent); }
+.st-nobody { font-size: 13px; line-height: 1.45; color: var(--muted-foreground); overflow-wrap: anywhere; }
+.st-panel .st-nobody:not(:empty) { margin-top: 6px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--popover); }
 .st-send { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; }
 .st-send p { font-size: 12px; color: var(--muted-foreground); }
 /* No hover on touch: the button of an empty step stays visible. */

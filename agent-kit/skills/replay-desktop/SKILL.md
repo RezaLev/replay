@@ -5,7 +5,7 @@ description: Jalankan dan rekam pengujian aplikasi desktop ke Replay, yaitu apli
 
 # Replay Desktop — Pengujian Aplikasi Desktop
 
-Hasilnya sama dengan tes web: video, Timeline, Skema, dan Panduan bergambar, di folder repo yang sama. Skill ini memakai script di skill **`replay`** yang harus terpasang di sebelahnya; `<replay-dir>` di bawah adalah folder skill itu. Verifikasi unggahan, MCP, dan debugging ada di `SKILL.md` skill `replay`. Setelah tes gagal terunggah, analisis juga penyebabnya (bagian 3b di sana).
+Hasilnya sama dengan tes web: video, Timeline, Skema, dan Panduan bergambar, di folder repo yang sama. Skill ini memakai script di skill **`replay`** yang harus terpasang di sebelahnya; `<replay-dir>` di bawah adalah folder skill itu. Verifikasi unggahan, MCP, dan debugging ada di `SKILL.md` skill `replay`. Setelah tes gagal terunggah, tawarkan ke pengguna untuk menganalisis penyebabnya (bagian 3b di sana).
 
 ## 1. Tentukan jenis aplikasinya
 

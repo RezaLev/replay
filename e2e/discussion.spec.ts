@@ -39,6 +39,17 @@ test('diskusi langkah: dua pengguna saling membalas, sebut orang, catatan lama t
       const r = await uploadRecording({ projectName: `Diskusi ${id}`, title: 'checkout.spec.ts › Bayar pesanan', duration: 14000, videoPath: 'public/assets/demo.webm', as: { email: owner.email, password: PASSWORD } });
       const noted = await owner.api.post('/api/replay/recordings/action', { data: { action: 'annotate', projectId: r.projectId, runId: r.runId, index: 1, note: NOTE } });
       expect(noted.ok(), await noted.text()).toBeTruthy();
+      // Belum dibagikan ke siapa pun: @ menjelaskan kenapa tidak ada pilihan.
+      const page = owner.page;
+      await page.goto(r.url);
+      await step(page, 1).hover();
+      await toggle(page, 1).click();
+      await field(page, 1).pressSequentially('Hai @');
+      await expect(step(page, 1).getByRole('status')).toContainText('Belum ada orang lain yang bisa disebut');
+      await shot(page, '1280-tanpa-orang');
+      await field(page, 1).press('Escape'); // menutup keterangan, bukan diskusinya
+      await expect(step(page, 1).getByRole('status')).toBeEmpty();
+      await field(page, 1).fill('');
       for (const email of [guest.email, third.email]) {
         const shared = await owner.api.post('/api/replay/shares', { data: { projectId: r.projectId, runId: r.runId, email } });
         expect(shared.ok(), await shared.text()).toBeTruthy();
@@ -116,6 +127,10 @@ test('diskusi langkah: dua pengguna saling membalas, sebut orang, catatan lama t
       await expect(people).toHaveCount(0);
       await expect(field(page, 2)).toBeFocused();
       await page.keyboard.press('Backspace');
+      await page.keyboard.type('@zzz');
+      await expect(step(page, 2).getByRole('status')).toHaveText('Tidak ada orang yang cocok dengan “zzz”.');
+      for (let i = 0; i < 4; i++) await page.keyboard.press('Backspace');
+      await expect(step(page, 2).getByRole('status')).toBeEmpty();
       await page.keyboard.type('@ta');
       await expect(people.getByRole('option')).toHaveCount(1);
       await page.keyboard.press('Enter');

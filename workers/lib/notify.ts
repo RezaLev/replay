@@ -63,6 +63,55 @@ async function readRecipients(db: D1Database, projectId: string): Promise<Notify
   });
 }
 
+export interface NotifySuggestion {
+  email: string;
+  kind: 'user' | 'outside';
+  /** false: a Replay account that has to get the folder shared first. */
+  access: boolean;
+}
+
+/**
+ * Addresses the owner can pick instead of typing them: accounts that already see something of theirs, and outside
+ * addresses they mail from another folder. Only an admin, who can list all accounts anyway, is offered the others.
+ */
+async function readSuggestions(db: D1Database, projectId: string, actor: AccessActor): Promise<NotifySuggestion[]> {
+  const optedOut = (email: string) => `EXISTS (SELECT 1 FROM notify_optouts o WHERE o.project_id = ? AND o.email = ${email})`;
+  const [users, outside] = await Promise.all([
+    db
+      .prepare(
+        `SELECT s.email, s.access FROM (
+           SELECT u.email,
+             CASE WHEN u.id = ? OR u.role = 'admin' OR EXISTS (
+               SELECT 1 FROM user_shares f WHERE f.resource_type = 'folder' AND f.project_id = ? AND f.shared_with_user_id = u.id
+             ) THEN 1 ELSE 0 END AS access
+           FROM users u
+           WHERE u.status = 'active' AND NOT ${optedOut('u.email')} AND (? = 1 OR u.id = ? OR EXISTS (
+             SELECT 1 FROM user_shares k JOIN projects mine ON mine.id = k.project_id
+             WHERE k.shared_with_user_id = u.id AND mine.owner_user_id = ?
+           ))
+         ) s ORDER BY s.access DESC, s.email LIMIT 300`,
+      )
+      .bind(actor.userId, projectId, projectId, actor.role === 'admin' ? 1 : 0, actor.userId, actor.userId)
+      .all<{ email: string; access: number }>(),
+    db
+      .prepare(
+        `SELECT DISTINCT r.email FROM notify_recipients r
+         JOIN projects mine ON mine.id = r.project_id AND mine.owner_user_id = ?
+         LEFT JOIN users u ON u.email = r.email
+         WHERE (u.id IS NULL OR u.status = 'pending') AND NOT ${optedOut('r.email')}
+         ORDER BY r.email LIMIT 100`,
+      )
+      .bind(actor.userId, projectId)
+      .all<{ email: string }>(),
+  ]);
+  const accounts = users.results.map((u): NotifySuggestion => ({ email: u.email, kind: 'user', access: Number(u.access) === 1 }));
+  return [
+    ...accounts.filter((a) => a.access),
+    ...outside.results.map((r): NotifySuggestion => ({ email: r.email, kind: 'outside', access: true })),
+    ...accounts.filter((a) => !a.access),
+  ];
+}
+
 export async function notifySettings(env: Pick<WorkerEnv, 'DB' | 'MAILER'>, projectId: string, actor: AccessActor) {
   await assertProjectWriteAccess(env.DB, projectId, actor);
   const setting = await env.DB.prepare('SELECT enabled FROM folder_notify WHERE project_id = ?').bind(projectId).first<{ enabled: number }>();
@@ -142,7 +191,11 @@ export async function handleNotifyRoutes(request: Request, url: URL, env: Worker
   const { user } = auth.cred;
   const actor: AccessActor = { userId: user.id, role: user.role };
   try {
-    if (request.method === 'GET') return jsonResponse(await notifySettings(env, url.searchParams.get('projectId') || '', actor));
+    if (request.method === 'GET') {
+      const projectId = url.searchParams.get('projectId') || '';
+      const settings = await notifySettings(env, projectId, actor); // refuses anyone but the owner
+      return jsonResponse({ ...settings, suggestions: await readSuggestions(env.DB, projectId, actor) });
+    }
 
     if (!originOk(request)) return jsonResponse({ error: 'Asal permintaan tidak diizinkan.' }, 403);
     const raw = await readBodyText(request, 16384);
