@@ -46,6 +46,7 @@ test('diskusi langkah: dua pengguna saling membalas, sebut orang, catatan lama t
       await toggle(page, 1).click();
       await field(page, 1).pressSequentially('Hai @');
       await expect(step(page, 1).getByRole('status')).toContainText('Belum ada orang lain yang bisa disebut');
+      await expect(step(page, 1).getByRole('button', { name: 'Kirim' })).toBeInViewport({ ratio: 0.95 });
       await shot(page, '1280-tanpa-orang');
       await field(page, 1).press('Escape'); // menutup keterangan, bukan diskusinya
       await expect(step(page, 1).getByRole('status')).toBeEmpty();

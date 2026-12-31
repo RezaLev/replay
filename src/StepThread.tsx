@@ -152,6 +152,7 @@ function Composer({ talk, index, autoFocus, onClose }: { talk: DiscussionControl
   useEffect(() => { document.getElementById(`${listId}-${active}`)?.scrollIntoView({ block: 'nearest' }); }, [listId, active]);
   /** Field and Kirim button in view, also after a new reply pushed them down. */
   const show = () => box.current?.scrollIntoView({ block: 'nearest' });
+  useEffect(() => { if (nobody) show(); }, [nobody]);
 
   const pick = (email: string) => {
     const el = ref.current;

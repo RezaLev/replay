@@ -18,3 +18,9 @@
 .notify-people-email { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .notify-people small { flex: none; max-width: 45%; color: var(--muted-foreground); font-size: 12px; text-align: right; }
 .notify-unknown { margin: 0; color: var(--muted-foreground); font-size: 13px; line-height: 1.45; }
+@media (max-width: 600px) {
+  .notify-people li { flex-wrap: wrap; row-gap: 0; }
+  .notify-people-email { flex: 1 1 calc(100% - 34px); }
+  .notify-people small { max-width: none; margin-left: 34px; text-align: left; }
+  .notify-people small:empty { display: none; }
+}
