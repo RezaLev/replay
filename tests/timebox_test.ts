@@ -73,6 +73,7 @@ beforeEach(() => {
   Object.assign(mock, { protocol: 'stateless', sse: false, structured: true, failNext: '', links: true, tokenDelayMs: 0, tokenDown: false, iss: mock.base });
   mock.tasks.length = 0;
   mock.log.length = 0;
+  mock.keys.clear();
   sqlite = new DatabaseSync(':memory:');
   sqlite.exec('PRAGMA foreign_keys = ON');
   sqlite.exec(schema);
@@ -106,7 +107,7 @@ beforeEach(() => {
 });
 
 test('connect, list projects, create a task, disconnect', async () => {
-  assert.deepEqual((await api('owner', 'status')).body, { enabled: true, connected: false, since: null });
+  assert.deepEqual((await api('owner', 'status')).body, { enabled: true, connected: false, since: null, viaKey: false });
   const url = new URL(await startUrl('owner', `/recordings/${P}/${RUN}`));
   assert.equal(url.searchParams.get('redirect_uri'), `${ORIGIN}/api/replay/timebox/callback`);
   assert.equal(url.searchParams.get('resource'), `${mock.base}/mcp`);
@@ -298,6 +299,78 @@ test('failures while creating a task: refusals are told, a lost answer is never 
   assert.deepEqual((await api('owner', 'tasks', task())).body, { ok: true, url: null });
 });
 
+const API_KEY = `tbx_test_k3j9x2ma_${'9f86d081'.repeat(8)}`;
+
+test('API key: checked, encrypted, used over REST, removed', async () => {
+  mock.keys.set(API_KEY, ['create', 'read']);
+  assert.deepEqual(await api('owner', 'key', { key: ` ${API_KEY}\n` }), { status: 200, body: { ok: true } });
+  const saved = row('owner')!;
+  assert.doesNotMatch(JSON.stringify(saved), /tbx_/);
+  assert.equal(await unseal(timeboxConfig(env)!.key, saved.access_token, 'owner', 'access'), API_KEY);
+  const { body: status } = await api('owner', 'status');
+  assert.deepEqual([status.connected, status.viaKey], [true, true]);
+  assert.doesNotMatch(JSON.stringify(status), /tbx_/);
+
+  assert.deepEqual((await api('owner', 'projects')).body.projects.map((p: { id: string }) => p.id), ['p-inbox', 'p-web']);
+  const made = await api('owner', 'tasks', task({ timeboxProjectId: 'p-web' }));
+  assert.deepEqual(mock.tasks, [{ id: mock.tasks[0].id, content: 'Tes gagal: login', description: 'Langkah', project_id: 'p-web' }]);
+  assert.deepEqual(made.body, { ok: true, url: `${mock.base}/task/${mock.tasks[0].id}` });
+
+  assert.deepEqual((await api('owner', 'disconnect', {})).body, { ok: true, revoked: true });
+  assert.equal(row('owner'), undefined);
+  assert.equal(mock.log.some((l) => l.startsWith('mcp') || l.includes('/oauth/')), false);
+});
+
+test('API key: wrong keys are not stored; a missing right or an ended key is explained', async () => {
+  for (const bad of ['', 'abc', 'https://x.test', null, 5]) assert.equal((await api('owner', 'key', { key: bad })).status, 400);
+  assert.equal(mock.log.length, 0); // nothing was sent
+  const wrong = await api('owner', 'key', { key: API_KEY });
+  assert.equal(wrong.status, 400);
+  assert.match(wrong.body.error, /menolak API key/);
+  assert.doesNotMatch(wrong.body.error, /tbx_/);
+  mock.keys.set(API_KEY, ['create']);
+  assert.match((await api('owner', 'key', { key: API_KEY })).body.error, /akses read/);
+  assert.equal(row('owner'), undefined);
+
+  mock.keys.set(API_KEY, ['read']);
+  assert.equal((await api('owner', 'key', { key: API_KEY })).status, 200);
+  const denied = await api('owner', 'tasks', task());
+  assert.match(denied.body.error, /akses create/);
+  assert.equal((await api('owner', 'status')).body.connected, true);
+
+  mock.keys.clear();
+  assert.equal((await api('owner', 'tasks', task())).body.code, 'reconnect');
+  assert.equal((await api('owner', 'status')).body.connected, false);
+});
+
+test('API key: refusals are told without secrets, a lost answer is never repeated', async () => {
+  mock.keys.set(API_KEY, ['create', 'read']);
+  await api('owner', 'key', { key: API_KEY });
+  mock.failNext = 'entry';
+  const refused = await api('owner', 'tasks', task());
+  assert.match(refused.body.error, /project is read-only/);
+  assert.doesNotMatch(refused.body.error, /abc123/);
+  for (const mode of ['lost', '500'] as const) {
+    mock.failNext = mode;
+    mock.log.length = 0;
+    assert.equal((await api('owner', 'tasks', task())).body.code, 'uncertain');
+    assert.deepEqual(mock.log, ['POST /app/v1/tasks']);
+  }
+});
+
+test('API key: replaces an OAuth connection and ends it; a session of the same site is needed', async () => {
+  await connect('owner');
+  const alive = mock.aliveGrants();
+  mock.keys.set(API_KEY, ['create', 'read']);
+  assert.equal((await api(null, 'key', { key: API_KEY })).status, 401);
+  assert.equal((await call('owner', '/api/replay/timebox/key', { body: { key: API_KEY }, headers: { Origin: 'https://evil.test' } })).status, 403);
+  assert.equal((await api('owner', 'status')).body.viaKey, false);
+  assert.equal((await api('owner', 'key', { key: API_KEY })).status, 200);
+  assert.equal(mock.aliveGrants(), alive - 1);
+  await connect('owner'); // and back again
+  assert.equal((await api('owner', 'status')).body.viaKey, false);
+});
+
 test('access: only people who can read the recording, only failed ones, never an API key', async () => {
   for (const user of ['owner', 'folder', 'single', 'boss']) {
     await connect(user);
@@ -426,6 +499,8 @@ test('answers of an unknown shape: links only to Timebox, projects under data', 
   assert.equal(link('https://timebox.id/task/7'), 'https://timebox.id/task/7');
   for (const bad of ['javascript:alert(1)', 'https://eviltimebox.id/task/7', 'http://app.timebox.id/task/7', 'https://u:p@app.timebox.id/']) assert.equal(link(bad), null);
   assert.equal(parseCreatedTask({ data: null, text: 'Dibuat: https://app.timebox.id/task/abc.' }, 'https://api.timebox.id').url, 'https://app.timebox.id/task/abc');
+  const id = '015fd70f-3053-75ff-afb0-1c0b671fc761';
+  assert.equal(parseCreatedTask({ data: { id, content: 'x' }, text: '' }, 'https://api.timebox.id').url, `https://app.timebox.id/task/${id}`);
   assert.equal(parseProjects({ data: { projects: [{ id: 1, name: 'A' }] } })[0].id, '1');
   assert.throws(() => parseProjects('x'));
 });

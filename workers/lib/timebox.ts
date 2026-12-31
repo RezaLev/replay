@@ -4,11 +4,12 @@ import { redactText } from '../../shared/redactText.ts';
 import { getCookie, originOk, rateLimited, requireAuth, SESSION_COOKIE } from './auth.ts';
 import { brandFromEnv } from './mailer.ts';
 import { readRun, type AccessActor } from './storage.ts';
-import { callTool, readCapped, rejected, TimeboxError, unreachable, USER_AGENT, type ToolResult } from './timeboxMcp.ts';
+import { CALL_TIMEOUT_MS, callTool, MAX_RESPONSE_BYTES, readCapped, refuse, rejected, TimeboxError, uncertain, unreachable, USER_AGENT, type ToolResult } from './timeboxMcp.ts';
 import { base64UrlEncode, errStatus, httpError, jsonResponse, randomToken, readBodyText, sha256Hex, type PublicUser } from './types.ts';
 
 // Timebox (timebox.id) integration: each user connects their own account (OAuth 2.1 authorization code + PKCE, public
-// client) and creates tasks from failed recordings. Tokens stay on the server, encrypted, and no response contains one.
+// client) or pastes an API key made in Timebox, and creates tasks from failed recordings. Tokens and keys stay on the
+// server, encrypted, and no response contains one.
 // Off unless TIMEBOX_TOKEN_KEY and a public URL are configured; the UI then only offers "Salin untuk Timebox".
 
 const DEFAULT_BASE = 'https://api.timebox.id';
@@ -23,6 +24,10 @@ const EXPIRY_MARGIN_MS = 60_000;
 const REFRESH_LEASE_MS = 15_000;
 const REFRESH_POLL_MS = 200;
 const RETURN_RE = /^(?:\/settings|\/recordings\/[a-f0-9]{16}\/[a-f0-9]{20})$/;
+/** `tbx_<env>_<key_id>_<secret>`, see https://api.timebox.id/docs */
+const API_KEY_RE = /^tbx_[A-Za-z0-9]{1,20}_[A-Za-z0-9_-]{8,200}$/;
+/** client_id of a connection made with an API key: access_token is the key, and there is nothing to refresh or revoke. */
+const VIA_KEY = 'api-key';
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 type TimeboxEnv = Pick<WorkerEnv, 'DB' | 'SHARE_PUBLIC_URL' | 'TIMEBOX_TOKEN_KEY' | 'TIMEBOX_BASE_URL' | 'APP_NAME' | 'APP_ORG'>;
@@ -252,8 +257,9 @@ async function tokenRequest(cfg: Config, clientId: string, params: Record<string
   throw unreachable();
 }
 
-/** Best effort. true = Timebox confirmed. */
+/** Best effort. true = Timebox confirmed. An API key cannot end itself: its owner does that in Timebox. */
 async function revokeTokens(cfg: Config, clientId: string, tokens: { access: string | null; refresh: string | null }): Promise<boolean> {
+  if (clientId === VIA_KEY) return true;
   const one = async (token: string | null, hint: string) =>
     !token || (await oauthPost(cfg, '/oauth/revoke', new URLSearchParams({ token, token_type_hint: hint, client_id: clientId })).then((r) => r.ok, () => false));
   const done = await Promise.all([one(tokens.refresh, 'refresh_token'), one(tokens.access, 'access_token')]);
@@ -379,16 +385,80 @@ async function runRefresh(cfg: Config, conn: Connection): Promise<Connection> {
   return next;
 }
 
-/** Calls a Timebox tool as the user, refreshing the access token when it has run out or is refused. */
-async function callAsUser(cfg: Config, userId: string, tool: string, args: Record<string, unknown>, opts?: { writes?: boolean }): Promise<ToolResult> {
-  let conn = await loadConnection(cfg, userId);
+// ---- API key (REST) ----
+
+/** The MCP server only takes OAuth tokens, so a key goes to the REST API. Same rules as callTool: a write is never repeated. */
+async function callRest(cfg: Config, key: string, path: string, body?: unknown): Promise<Record<string, unknown>> {
+  const lost = body ? uncertain : unreachable;
+  let res: Response;
+  try {
+    res = await fetch(cfg.base + path, {
+      method: body ? 'POST' : 'GET',
+      redirect: 'manual', // never carry the key to another address
+      signal: AbortSignal.timeout(CALL_TIMEOUT_MS),
+      headers: { 'X-API-Key': key, 'User-Agent': USER_AGENT, Accept: 'application/json', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+  } catch {
+    throw lost();
+  }
+  let json: unknown = null;
+  try { json = JSON.parse((await readCapped(res, MAX_RESPONSE_BYTES)) || ''); } catch { /* cut off or not JSON */ }
+  const answer = isObject(json) ? json : {};
+  if (res.status === 403 && answer.code === 'api_key_access') {
+    throw new TimeboxError('forbidden', 502, `API key Timebox Anda belum punya akses ${body ? 'create' : 'read'}. Ubah aksesnya di Timebox, lalu coba lagi.`);
+  }
+  refuse(res);
+  if (res.status >= 300 && res.status < 500) throw rejected(reasonOf(Object.values(isObject(answer.errors) ? answer.errors : {})[0]) || (typeof answer.message === 'string' ? answer.message : ''));
+  if (!res.ok || !isObject(answer.data)) throw lost();
+  return answer.data;
+}
+
+const readOverview = (cfg: Config, key: string) => callRest(cfg, key, '/app/v1/overview');
+
+/** Tries the key before storing it, so a wrong one is reported right away. */
+async function connectKey(cfg: Config, userId: string, raw: unknown): Promise<void> {
+  const key = typeof raw === 'string' ? raw.trim() : '';
+  if (!API_KEY_RE.test(key)) throw httpError(400, 'Ini bukan API key Timebox. Key-nya diawali tbx_.');
+  try {
+    await readOverview(cfg, key);
+  } catch (e) {
+    throw e instanceof TimeboxError && e.code === 'unauthorized' ? httpError(400, 'Timebox menolak API key ini. Periksa apakah key-nya lengkap, belum kedaluwarsa, dan belum dicabut.') : e;
+  }
+  await saveConnection(cfg, userId, VIA_KEY, { access: key, refresh: null, expiresAt: 0, scope: null });
+}
+
+/** One Timebox operation, called as an MCP tool with an OAuth token or as a REST request with an API key. */
+interface Operation {
+  tool: string;
+  args: Record<string, unknown>;
+  writes?: boolean;
+  rest: (key: string) => Promise<unknown>;
+}
+
+async function callAsUser(cfg: Config, userId: string, op: Operation): Promise<ToolResult> {
+  const conn = await loadConnection(cfg, userId);
   if (!conn) throw new TimeboxError('not_connected', 409, 'Hubungkan akun Timebox Anda dulu.');
+  if (conn.client_id !== VIA_KEY) return callWithToken(cfg, conn, op);
+  const { access: key } = await openTokens(cfg, conn);
+  try {
+    if (!key) throw new TimeboxError('unauthorized', 401, 'API key tidak terbaca.'); // TIMEBOX_TOKEN_KEY was changed
+    return { data: await op.rest(key), text: '' };
+  } catch (e) {
+    if (!(e instanceof TimeboxError) || e.code !== 'unauthorized') throw e;
+    await dropConnection(cfg, conn);
+    throw new TimeboxError('reconnect', 409, 'API key Timebox sudah tidak berlaku. Hubungkan lagi dengan key yang baru.');
+  }
+}
+
+/** Calls a Timebox tool as the user, refreshing the access token when it has run out or is refused. */
+async function callWithToken(cfg: Config, conn: Connection, { tool, args, writes }: Operation): Promise<ToolResult> {
   if (Number(conn.expires_at) - EXPIRY_MARGIN_MS <= Date.now()) conn = await refreshConnection(cfg, conn);
   for (let attempt = 0; ; attempt++) {
     const { access } = await openTokens(cfg, conn);
     try {
       if (!access) throw new TimeboxError('unauthorized', 401, 'Token tidak terbaca.'); // TIMEBOX_TOKEN_KEY was changed
-      return await callTool(`${cfg.base}/mcp`, access, tool, args, opts);
+      return await callTool(`${cfg.base}/mcp`, access, tool, args, { writes });
     } catch (e) {
       if (!(e instanceof TimeboxError) || e.code !== 'unauthorized') throw e;
       if (attempt > 0) {
@@ -442,6 +512,14 @@ function timeboxLink(base: string, raw: unknown): string | null {
   }
 }
 
+/** Timebox's answers have no link to the task. Its app is at app.<domain>, with tasks at /task/<id>. */
+function taskAddress(base: string, id: string): string | null {
+  if (!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id)) return null;
+  const u = new URL(`/task/${id}`, base);
+  u.hostname = u.hostname.replace(/^api\./, 'app.');
+  return u.href;
+}
+
 /** First readable text inside an error entry of unknown shape. */
 function reasonOf(error: unknown): string {
   if (typeof error === 'string') return error;
@@ -479,7 +557,7 @@ export function parseCreatedTask(result: ToolResult, base: string): { url: strin
   if (!task && failure) throw rejected(failure);
   const fields = task ? [task.url, task.link, task.web_url, task.app_url] : [];
   const inText = result.text.match(/https?:\/\/[^\s"'<>)\]\\]+\/task\/[A-Za-z0-9_-]+/)?.[0];
-  return { url: [...fields, inText].map((l) => timeboxLink(base, l)).find(Boolean) ?? null };
+  return { url: [...fields, inText].map((l) => timeboxLink(base, l)).find(Boolean) ?? (task ? taskAddress(base, idOf(task.id) || idOf(task.task_id)) : null) };
 }
 
 // ---- Routes: /api/replay/timebox/* ----
@@ -512,13 +590,8 @@ async function createTask(cfg: Config, env: WorkerEnv, user: PublicUser, body: R
   if (description.length > TASK_DESCRIPTION_MAX) throw httpError(400, `Deskripsi maksimal ${TASK_DESCRIPTION_MAX} karakter.`);
   const project = body.timeboxProjectId ?? '';
   if (typeof project !== 'string' || !/^[A-Za-z0-9_-]{0,100}$/.test(project)) throw httpError(400, 'Proyek Timebox tidak valid.');
-  const result = await callAsUser(
-    cfg,
-    user.id,
-    'add_tasks',
-    { tasks: [{ content: title, ...(description ? { description } : {}), ...(project ? { project_id: project } : {}) }] },
-    { writes: true },
-  );
+  const task = { content: title, ...(description ? { description } : {}), ...(project ? { project_id: project } : {}) };
+  const result = await callAsUser(cfg, user.id, { tool: 'add_tasks', args: { tasks: [task] }, writes: true, rest: (key) => callRest(cfg, key, '/app/v1/tasks', task) });
   return { ok: true, ...parseCreatedTask(result, cfg.base) };
 }
 
@@ -564,7 +637,7 @@ async function handleCallback(request: Request, url: URL, env: WorkerEnv): Promi
   }
 }
 
-const LIMITS: Record<string, number> = { status: 60, draft: 60, projects: 30, connect: 10, disconnect: 10, tasks: 20 };
+const LIMITS: Record<string, number> = { status: 60, draft: 60, projects: 30, connect: 10, key: 10, disconnect: 10, tasks: 20 };
 
 /** null = not a Timebox route. Signed-in session only: an API key never reaches a user's Timebox account. */
 export async function handleTimeboxRoutes(request: Request, url: URL, env: WorkerEnv): Promise<Response | null> {
@@ -601,7 +674,7 @@ export async function handleTimeboxRoutes(request: Request, url: URL, env: Worke
     const cfg = timeboxConfig(env);
     if (action === 'status') {
       const conn = cfg ? await loadConnection(cfg, user.id) : null;
-      return reply({ enabled: Boolean(cfg), connected: Boolean(conn), since: conn?.created_at ?? null });
+      return reply({ enabled: Boolean(cfg), connected: Boolean(conn), since: conn?.created_at ?? null, viaKey: conn?.client_id === VIA_KEY });
     }
     if (!cfg) return reply({ error: 'Sambungan ke Timebox belum diaktifkan di server ini.', code: 'off' }, 404);
     if (action === 'connect') {
@@ -609,8 +682,12 @@ export async function handleTimeboxRoutes(request: Request, url: URL, env: Worke
       if (url.host !== new URL(cfg.publicUrl).host) return reply({ error: `Buka Replay lewat ${cfg.publicUrl} untuk menghubungkan Timebox.` }, 400);
       return reply({ url: await startConnect(cfg, user, getCookie(request, SESSION_COOKIE) || '', body.returnTo) });
     }
+    if (action === 'key') {
+      await connectKey(cfg, user.id, body.key);
+      return reply({ ok: true });
+    }
     if (action === 'disconnect') return reply({ ok: true, revoked: await removeConnection(cfg, user.id) });
-    if (action === 'projects') return reply({ projects: parseProjects((await callAsUser(cfg, user.id, 'get_overview', {})).data) });
+    if (action === 'projects') return reply({ projects: parseProjects((await callAsUser(cfg, user.id, { tool: 'get_overview', args: {}, rest: (key) => readOverview(cfg, key) })).data) });
     return reply(await createTask(cfg, env, user, body));
   } catch (e) {
     if (e instanceof TimeboxError) return reply({ error: e.message, code: e.code }, e.status);

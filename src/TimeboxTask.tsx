@@ -6,7 +6,7 @@ import UiDialog from './UiDialog.tsx';
 import { buildTaskDraft, TASK_DESCRIPTION_MAX, TASK_TITLE_MAX, taskClipboardText, type TaskDraft } from '../shared/timeboxTask.ts';
 
 type Notify = (text: string, tone?: 'ok' | 'error') => void;
-export interface TimeboxStatus { enabled: boolean; connected: boolean; since: string | null }
+export interface TimeboxStatus { enabled: boolean; connected: boolean; since: string | null; viaKey?: boolean }
 interface TimeboxProject { id: string; name: string; team: string | null; inbox: boolean }
 
 const API = '/api/replay/timebox/';
@@ -31,6 +31,32 @@ export const timeboxDisconnect = () => api<{ revoked: boolean }>('disconnect', {
 /** Leaves the page for Timebox's consent screen; the server sends the browser back to `returnTo`. */
 export async function timeboxConnect(returnTo: string): Promise<void> {
   location.assign((await api<{ url: string }>('connect', { returnTo })).url);
+}
+
+/** "Pakai API key": the other way to connect. Not a <form>, because it also sits inside the task dialog's form. */
+export function TimeboxKeyForm({ onDone, onCancel }: { onDone: () => void; onCancel: () => void }) {
+  const [key, setKey] = useState('');
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  async function save() {
+    if (!key.trim() || pending) return;
+    setPending(true); setError('');
+    try { await api('key', { key }); onDone(); } catch (e) { setError(e instanceof Error ? e.message : 'Permintaan gagal. Coba lagi.'); setPending(false); }
+  }
+  return (
+    <div className="tb-key" role="group" aria-label="Hubungkan dengan API key">
+      <label className="ui-field"><span>API key Timebox</span>
+        <input className="ui-input" type="password" autoComplete="off" spellCheck={false} autoFocus placeholder="tbx_…" maxLength={300} value={key} aria-describedby="tb-key-help"
+          onChange={e => setKey(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); void save(); } }} />
+      </label>
+      <p id="tb-key-help">Buat di Timebox: <strong>Settings → API keys</strong>, dengan akses <strong>create</strong> dan <strong>read</strong>. Key disimpan terenkripsi dan tidak ditampilkan lagi.</p>
+      {error && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
+      <div className="tb-key-actions">
+        <button type="button" className="ui-btn" disabled={pending} onClick={onCancel}>Batal</button>
+        <button type="button" className="ui-btn ui-btn-primary" disabled={!key.trim() || pending} onClick={save}>{pending ? 'Memeriksa…' : 'Simpan key'}</button>
+      </div>
+    </div>
+  );
 }
 
 const RESULTS: Record<string, string> = {
@@ -90,6 +116,7 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
   const [projects, setProjects] = useState<TimeboxProject[] | null>(null);
   const [project, setProject] = useState('');
   const [pending, setPending] = useState<'' | 'create' | 'connect'>('');
+  const [keyForm, setKeyForm] = useState(false);
   const [error, setError] = useState(notice);
   const [copied, setCopied] = useState(false);
   const [created, setCreated] = useState<{ url: string | null; where: string } | null>(null);
@@ -180,6 +207,8 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
             </div>
           ) : loading ? (
             <div className="tb-state" role="status"><span className="spinner" /> Menyiapkan tugas…</div>
+          ) : keyForm ? (
+            <TimeboxKeyForm onCancel={() => setKeyForm(false)} onDone={() => { setKeyForm(false); setError(''); setProjects(null); setStatus({ ...status, connected: true, viaKey: true }); }} />
           ) : <>
             {!status.enabled && <p className="ui-dialog-text">Salin teks ini, lalu tempel sebagai tugas baru di Timebox.</p>}
             {draft && <>
@@ -203,18 +232,21 @@ export default function TimeboxTaskDialog({ target, onClose, onNotify }: { targe
             {status.enabled && !status.connected && (
               <div className="tb-connect">
                 <p>Hubungkan akun Timebox Anda agar tugas bisa dibuat langsung dari sini.</p>
-                <button type="button" className="ui-btn" disabled={Boolean(pending)} onClick={connect}><Icon name="link" size={15} />{pending === 'connect' ? 'Membuka Timebox…' : 'Hubungkan Timebox'}</button>
+                <div className="tb-connect-actions">
+                  <button type="button" className="ui-btn" disabled={Boolean(pending)} onClick={connect}><Icon name="link" size={15} />{pending === 'connect' ? 'Membuka Timebox…' : 'Hubungkan Timebox'}</button>
+                  <button type="button" className="ui-btn" disabled={Boolean(pending)} onClick={() => { setError(''); setKeyForm(true); }}>Pakai API key</button>
+                </div>
               </div>
             )}
           </>}
-          {error && !created && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
+          {error && !created && !keyForm && <p className="ui-callout ui-callout-bad" role="alert">{error}</p>}
         </div>
-        <div className="ui-dialog-foot tb-foot">
+        {!keyForm && <div className="ui-dialog-foot tb-foot">
           {created ? <button type="button" className="ui-btn ui-btn-primary" onClick={onClose}>Selesai</button> : <>
             {copyButton}
             {connected && <button className="ui-btn ui-btn-primary" disabled={!draft?.title.trim() || !projects || Boolean(pending)}>{pending === 'create' ? 'Membuat…' : 'Buat tugas'}</button>}
           </>}
-        </div>
+        </div>}
       </form>
     </UiDialog>
   );

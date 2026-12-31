@@ -8,8 +8,8 @@ import { redactText } from '../../shared/redactText.ts';
 
 const MODERN = '2026-07-28';
 const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
-const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
-const CALL_TIMEOUT_MS = 20_000;
+export const MAX_RESPONSE_BYTES = 2 * 1024 * 1024;
+export const CALL_TIMEOUT_MS = 20_000;
 /** JSON-RPC errors that mean "not handled": wrong version, unknown method, not initialized. The tool did not run. */
 const NOT_HANDLED = new Set([-32600, -32601, -32002, -32020, -32022]);
 /** Some firewalls refuse requests without a User-Agent (Workers send none). */
@@ -131,7 +131,7 @@ export function rejected(detail: string): TimeboxError {
   return new TimeboxError('rejected', 502, short ? `Timebox menolak permintaan ini: ${short}` : 'Timebox menolak permintaan ini.');
 }
 
-const uncertain = () =>
+export const uncertain = () =>
   new TimeboxError('uncertain', 502, 'Timebox tidak memberi jawaban yang jelas. Periksa dulu di Timebox apakah tugasnya sudah dibuat sebelum mencoba lagi.');
 
 /** Servers known to need the handshake, so later calls in this instance skip the refused first request. */
@@ -209,7 +209,7 @@ export async function callTool(endpoint: string, token: string, name: string, ar
 }
 
 /** Statuses that are a definite "no": nothing ran on the other side. */
-function refuse(res: Response): void {
+export function refuse(res: Response): void {
   if (![401, 403, 429].includes(res.status)) return;
   void res.body?.cancel().catch(() => undefined);
   if (res.status === 401) throw new TimeboxError('unauthorized', 401, 'Sambungan Timebox ditolak.');

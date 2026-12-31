@@ -116,6 +116,36 @@ test('hubungkan Timebox, buat tugas dari rekaman gagal, lalu putuskan', async ({
     await expect(section).toContainText('Belum terhubung');
     expect(mock.aliveGrants()).toBe(0);
   });
+
+  await test.step('API key: yang salah ditolak, yang benar bisa membuat tugas', async () => {
+    const key = `tbx_test_k3j9x2ma_${'9f86d081'.repeat(8)}`;
+    await page.goto(run.url);
+    await page.getByRole('button', { name: 'Buat tugas Timebox' }).click();
+    await dialog.getByRole('button', { name: 'Pakai API key' }).click();
+    await dialog.getByLabel('API key Timebox').fill(key);
+    await dialog.getByLabel('API key Timebox').press('Enter');
+    await expect(dialog.getByRole('alert')).toContainText('menolak API key');
+    await shot('key-dialog');
+    mock.keys.set(key, ['create', 'read']);
+    await dialog.getByRole('button', { name: 'Simpan key' }).click();
+    await dialog.getByLabel('Proyek Timebox').selectOption({ label: 'Tim QA · Web' });
+    const before = mock.tasks.length;
+    await dialog.getByRole('button', { name: 'Buat tugas', exact: true }).click();
+    await expect(dialog.getByRole('link', { name: 'Buka tugas di Timebox' })).toHaveAttribute('href', new RegExp(`^${mock.base}/task/[a-f0-9-]{36}$`));
+    expect(mock.tasks).toHaveLength(before + 1);
+
+    await page.goto('/settings');
+    const section = page.getByRole('region', { name: 'Timebox' });
+    await expect(section).toContainText('dengan API key');
+    await section.getByRole('button', { name: 'Putuskan' }).click();
+    await section.getByRole('button', { name: 'Ya, putuskan' }).click();
+    await expect(page.getByText('API key dihapus dari Replay.')).toBeVisible();
+    await section.getByRole('button', { name: 'Pakai API key' }).click();
+    await shot('settings');
+    await section.getByLabel('API key Timebox').fill(key);
+    await section.getByRole('button', { name: 'Simpan key' }).click();
+    await expect(section).toContainText('dengan API key');
+  });
 });
 
 test('integrasi mati di server: hanya tombol salin; rekaman berhasil tidak punya tombol tugas', async ({ page }) => {

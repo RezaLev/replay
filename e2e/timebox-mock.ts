@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 
@@ -27,6 +27,8 @@ export interface TimeboxMock {
   failNext: '' | 'lost' | 'entry' | 'tool' | '500';
   /** Tasks carry a url. */
   links: boolean;
+  /** API keys and what each may do. */
+  keys: Map<string, string[]>;
   tokenDelayMs: number;
   tokenDown: boolean;
   iss: string | null;
@@ -127,6 +129,23 @@ export async function startTimeboxMock(port = 0): Promise<TimeboxMock> {
       return json(200, {});
     }
 
+    if (url.pathname.startsWith('/app/v1/')) {
+      const access = mock.keys.get(String(req.headers['x-api-key'] || ''));
+      const no = (status: number, code: string, message: string, errors?: unknown) => json(status, { data: null, message, code, ...(errors ? { errors } : {}) });
+      if (!access) return no(401, 'unauthorized', 'Unauthorized', { detail: ['Invalid API key'] });
+      const route = `${req.method} ${url.pathname}`;
+      if (!access.includes(route.startsWith('GET') ? 'read' : 'create')) return no(403, 'api_key_access', 'Forbidden');
+      if (route === 'GET /app/v1/overview') return json(200, { data: { user: {}, projects: PROJECTS }, message: 'OK' });
+      if (route !== 'POST /app/v1/tasks') return no(404, 'not_found', 'Not found');
+      const mode = mock.failNext;
+      mock.failNext = '';
+      if (mode === '500') return json(500, {});
+      if (mode === 'entry' || mode === 'tool') return no(400, 'validation_failed', 'Invalid request payload', { project_id: ['project is read-only, token=abc123'] });
+      const made = { id: randomUUID(), ...(JSON.parse(raw) as Record<string, unknown>) };
+      mock.tasks.push(made);
+      return mode === 'lost' ? void res.destroy() : json(201, { data: made, message: 'Task created' });
+    }
+
     if (url.pathname === '/mcp') {
       const bearer = (req.headers.authorization || '').replace(/^Bearer /, '');
       const grant = grants.find((g) => g.alive && g.access.has(bearer) && !g.expired.has(bearer));
@@ -195,6 +214,7 @@ export async function startTimeboxMock(port = 0): Promise<TimeboxMock> {
     structured: true,
     failNext: '',
     links: true,
+    keys: new Map(),
     tokenDelayMs: 0,
     tokenDown: false,
     iss: null,
