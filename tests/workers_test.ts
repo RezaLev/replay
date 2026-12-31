@@ -2071,6 +2071,18 @@ test('import skenario: catalog lands in the upload/init folder, replace/merge, a
     assert.deepEqual([hapus.hasil, hapus.runId, hapus.notRun, hapus.langkah], ['skipped', '', true, ['Buka keranjang', 'Klik Hapus']]);
     assert.equal(full.body.scenarios.find((s) => s.name === 'Login berhasil')!.notRun, undefined);
 
+    // The query hands every attempt to the report, most recently received first (decides between equal start times).
+    const attempt = sqlite.prepare("INSERT INTO runs (project_id, id, title, status, started_at, created_at) VALUES (?, ?, ?, ?, ?, ?)");
+    const loginHasil = async () => (await report(owner)).body.scenarios.find((s) => s.name === 'Login berhasil')!;
+    attempt.run(projectId, 'old-fail', A, 'failed', null, '2026-12-01T00:00:00.000Z');
+    assert.equal((await loginHasil()).hasil, 'flaky');
+    for (let i = 1; i <= 4; i++) attempt.run(projectId, `pass-${i}`, A, 'passed', '2026-12-21T00:00:00.000Z', `2026-12-2${i}T00:00:00.000Z`);
+    assert.equal((await loginHasil()).hasil, 'passed');
+    attempt.run(projectId, 'tie-old', A, 'failed', '2026-12-23T00:00:00.000Z', '2026-12-23T00:00:01.000Z');
+    attempt.run(projectId, 'tie-new', A, 'passed', '2026-12-23T00:00:00.000Z', '2026-12-23T00:00:02.000Z');
+    assert.deepEqual([(await loginHasil()).hasil, (await loginHasil()).runId], ['flaky', 'tie-new']);
+    sqlite.prepare("DELETE FROM runs WHERE project_id = ? AND id != ?").run(projectId, runA);
+
     // Folder share and admin see the catalog; a recording-only share sees just its run; strangers nothing.
     const share = sqlite.prepare(
       'INSERT INTO user_shares (id, resource_type, project_id, run_scope, shared_with_user_id, granted_by_user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',

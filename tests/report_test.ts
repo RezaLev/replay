@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildReport } from '../shared/report/build.ts';
+import { buildReport, FLAKY_WINDOW } from '../shared/report/build.ts';
 import { cleanCatalog, cleanCatalogMode } from '../shared/report/catalog.ts';
 import { strFromU8, unzipSync } from 'fflate';
 import { exportReport, rateText, toCsv, toMd, toXlsx } from '../shared/report/format.ts';
@@ -58,6 +58,65 @@ test('buildReport: a run missing from the catalog still shows; no catalog = old 
   const md = new TextDecoder().decode(toMd(only));
   assert.match(md, /Tingkat keberhasilan: \*\*—\*\*/);
   assert.match(md, /Belum ada pengecekan yang dijalankan\./);
+});
+
+const T = 'a.spec.ts › A';
+/** Statuses newest first, one hour apart; handed over oldest first so the sort matters. */
+const attempts = (...statuses: string[]) =>
+  statuses
+    .map((status, i) => run(`r${i + 1}`, T, status, new Date(Date.parse('2026-12-22T12:00:00Z') - i * 3600_000).toISOString()))
+    .reverse();
+const only = (inputs: SkemaInput[]) => {
+  const { scenarios, summary } = buildReport('p', 'P', inputs);
+  assert.equal(scenarios.length, 1);
+  return { hasil: scenarios[0].hasil, runId: scenarios[0].runId, summary };
+};
+
+test('buildReport: flaky looks at the 5 newest attempts, the latest included', () => {
+  assert.equal(FLAKY_WINDOW, 5);
+  const [p, f] = ['passed', 'failed'];
+  assert.equal(only(attempts(p, f)).hasil, 'flaky');
+  assert.equal(only(attempts(p, f, p, p, p, p)).hasil, 'flaky'); // position 2
+  assert.equal(only(attempts(p, p, p, p, f, p)).hasil, 'flaky'); // position 5
+  const old = only(attempts(p, p, p, p, p, f, f)); // position 6 and older
+  assert.deepEqual([old.hasil, old.runId, old.summary.rate], ['passed', 'r1', 100]);
+  assert.equal(only(attempts(f, p, p, p, p, p)).hasil, 'failed');
+  assert.equal(only(attempts(p, p, 'unknown')).hasil, 'flaky'); // unknown is never a pass
+  // Every export writes the same status.
+  const text = (inputs: SkemaInput[], to: typeof toCsv) => new TextDecoder().decode(to(buildReport('p', 'P', inputs)));
+  assert.match(text(attempts(p, p, p, p, f), toCsv), /"Tidak stabil"/);
+  assert.match(text(attempts(p, p, p, p, p, f), toCsv), /"Berhasil"/);
+  assert.match(text(attempts(p, p, p, p, f), toMd), /- Tidak stabil: \*\*1\*\*/);
+  assert.match(text(attempts(p, p, p, p, p, f), toMd), /- Tidak stabil: \*\*0\*\*/);
+});
+
+test('buildReport: skipped attempts do not use up the flaky window; a skipped latest stays "not run"', () => {
+  const [p, f, s] = ['passed', 'failed', 'skipped'];
+  assert.equal(only(attempts(p, s, p, s, p, s, p, f)).hasil, 'flaky'); // 8th attempt, 5th that ran
+  assert.equal(only(attempts(p, s, p, s, p, s, p, p, f)).hasil, 'passed'); // 6th that ran
+  assert.equal(only(attempts(p, s, s, s, s, s)).hasil, 'passed');
+  assert.equal(only(attempts(s, f, p)).hasil, 'skipped');
+});
+
+test('buildReport: attempts are ordered by instant, whatever their UTC offset', () => {
+  // As text the failed one (+07:00, 03:00 UTC) sorts newest, but the passed one ran an hour later.
+  const flaky = only([run('f', T, 'failed', '2026-12-22T10:00:00+07:00'), run('p', T, 'passed', '2026-12-22T04:00:00Z')]);
+  assert.deepEqual([flaky.hasil, flaky.runId], ['flaky', 'p']);
+  // Text order would put this failure (21:00 UTC the day before) inside the window; it is the 6th.
+  const passes = [0, 1, 2, 3, 4].map((h) => run(`p${h}`, T, 'passed', `2026-12-22T0${h}:00:00.000Z`));
+  assert.equal(only([run('f', T, 'failed', '2026-12-22T04:00:00+07:00'), ...passes]).hasil, 'passed');
+  // Text order would drop this failure (04:30 UTC) out of the window; it is the 2nd.
+  assert.equal(only([...passes, run('f', T, 'failed', '2026-12-21T23:30:00-05:00'), run('p5', T, 'passed', '2026-12-22T05:00:00Z')]).hasil, 'flaky');
+});
+
+test('buildReport: attempts without a readable start count as the oldest, then keep the order they came in', () => {
+  const undated = (id: string, status: string, startedAt?: string | null) => ({ ...run(id, T, status, ''), startedAt });
+  const dated = (n: number) => attempts(...Array<string>(n).fill('passed'));
+  assert.equal(only([undated('f', 'failed'), ...dated(5)]).hasil, 'passed');
+  assert.equal(only([undated('f', 'failed', null), ...dated(4)]).hasil, 'flaky');
+  assert.equal(only([undated('f', 'failed', 'rusak'), ...dated(1)]).runId, 'r1');
+  assert.deepEqual([only([undated('a', 'passed'), undated('b', 'failed', null)])].map((r) => [r.runId, r.hasil]), [['a', 'flaky']]);
+  assert.deepEqual([only([undated('b', 'failed', null), undated('a', 'passed')])].map((r) => [r.runId, r.hasil]), [['b', 'failed']]);
 });
 
 test('exports carry not-run rows as "Belum dijalankan" with their planned steps', async () => {

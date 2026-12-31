@@ -883,7 +883,7 @@ export async function reportData(projectId: string): Promise<ReportData> {
   const project = (await library()).find((p) => p.id === projectId);
   if (!project) throw httpError(404, 'Proyek tidak ditemukan.');
   const inputs: SkemaInput[] = [];
-  for (const run of project.runs) {
+  for (const run of [...project.runs].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''))) {
     if (run.archivedAt) continue;
     let skema = null;
     try {

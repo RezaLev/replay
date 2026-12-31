@@ -1922,7 +1922,8 @@ export async function reportData(db: D1Database, projectId: string, actor: Acces
       .prepare(
         `SELECT r.id, r.title, r.status, r.started_at, r.duration, s.langkah, s.ekspektasi, s.bukti
          FROM runs r LEFT JOIN scenarios s ON s.project_id = r.project_id AND s.run_id = r.id
-         WHERE r.project_id = ? AND r.deleted_at IS NULL AND r.archived_at IS NULL`,
+         WHERE r.project_id = ? AND r.deleted_at IS NULL AND r.archived_at IS NULL
+         ORDER BY r.created_at DESC`,
       )
       .bind(projectId)
       .all());
@@ -1934,7 +1935,8 @@ export async function reportData(db: D1Database, projectId: string, actor: Acces
          JOIN runs r ON r.project_id = us.project_id AND r.id = us.run_scope
          LEFT JOIN scenarios s ON s.project_id = r.project_id AND s.run_id = r.id
          WHERE us.resource_type = 'recording' AND us.project_id = ? AND us.shared_with_user_id = ?
-           AND r.deleted_at IS NULL AND r.archived_at IS NULL`,
+           AND r.deleted_at IS NULL AND r.archived_at IS NULL
+         ORDER BY r.created_at DESC`,
       )
       .bind(projectId, actor?.userId ?? '')
       .all());
